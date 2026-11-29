@@ -1,0 +1,394 @@
+// Assets: who can see and change what, the catalogue, details, creating and editing, the workflow, versions and
+// extra files. Roles are enforced here (server-side); the browser only hides what people can't do.
+//   Workflow: draft → review → published → archived (soft; nothing is ever hard-deleted).
+//   Viewers see published assets whose rights haven't expired. Contributors also see their own drafts.
+//   Brand admins and owners see everything (expired and archived assets flagged).
+import { atLeast } from './auth.js';
+import { bad, forbidden, HttpError, notFound } from './http.js';
+import { BINDING_INPUT_LIMIT, makeMaster, transformInput, TRANSFORMABLE } from './render.js';
+import { claimUpload } from './uploads.js';
+import { audit, newId, nowIso, parseJson, str, today } from './util.js';
+
+export const STATUSES = ['draft', 'review', 'published', 'archived'];
+export const BACKGROUNDS = ['paper', 'white', 'off-white', 'lichen', 'dark-green', 'off-black', 'black', 'photo-light', 'photo-dark'];
+const TYPE_RE = /^[a-z][a-z0-9-]{1,23}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export const isExpired = (a) => !!(a.rights_expires && a.rights_expires < today());
+
+export function canSee(user, a) {
+  if (!a) return false;
+  if (atLeast(user, 'admin')) return true;
+  if (a.status === 'published' && !isExpired(a)) return true;
+  return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
+}
+export function canEdit(user, a) {
+  if (atLeast(user, 'admin')) return true;
+  return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
+}
+
+export async function loadAsset(env, id) {
+  return env.DB.prepare('SELECT * FROM assets WHERE id = ?').bind(String(id)).first();
+}
+export async function loadVisible(env, user, id) {
+  const a = await loadAsset(env, id);
+  if (!a || !canSee(user, a)) throw notFound('That asset doesn\'t exist, or isn\'t available to you.');
+  return a;
+}
+async function loadEditable(env, user, id) {
+  const a = await loadVisible(env, user, id);
+  if (!canEdit(user, a)) throw forbidden(a.status === 'published' ? 'Only Brand admins can change published assets.' : 'You can only edit your own drafts.');
+  return a;
+}
+export async function loadVersion(env, a, vid) {
+  const v = await env.DB.prepare('SELECT * FROM asset_versions WHERE id = ? AND asset_id = ?').bind(String(vid || a.current_version_id), a.id).first();
+  if (!v) throw notFound('Version not found.');
+  return v;
+}
+
+// Light view of an asset for the catalogue and grids.
+function light(a, tags, cols, user) {
+  const out = {
+    id: a.id, type: a.type, title: a.title, description: a.description.slice(0, 240), status: a.status,
+    family: a.family, variant: a.variant, tags: tags || [], collections: cols || [],
+    orientation: a.orientation, width: a.width, height: a.height, format: a.format, is_vector: !!a.is_vector,
+    has_alpha: !!a.has_alpha, best_on: parseJson(a.best_on, []), color_names: a.color_names, colors: parseJson(a.colors, []),
+    featured: !!a.featured, sort: a.sort, downloads: a.download_count, created_at: a.created_at,
+    published_at: a.published_at, updated_at: a.updated_at, rights_expires: a.rights_expires, expired: isExpired(a),
+    contains_minors: !!a.contains_minors, folder_path: a.folder_path, v: a.current_version_id,
+    has_thumb: !!(a.thumb_key || a.is_vector), needs_preview: !a.thumb_key && !a.is_vector && a.type !== 'font' && a.vid != null,
+    mine: a.created_by === user.email,
+  };
+  if (atLeast(user, 'admin')) out.created_by = a.created_by;
+  return out;
+}
+
+/** Everything the person may browse (scope browse) or manage (scope manage), with tags and collections. */
+export async function catalog(env, user, scope = 'browse') {
+  let where; const binds = [];
+  if (scope === 'manage') {
+    if (!atLeast(user, 'contributor')) throw forbidden();
+    if (atLeast(user, 'admin')) where = '1 = 1';
+    else { where = 'a.created_by = ? AND a.status != \'archived\''; binds.push(user.email); }
+  } else if (atLeast(user, 'admin')) where = 'a.status = \'published\'';
+  else { where = 'a.status = \'published\' AND (a.rights_expires IS NULL OR a.rights_expires = \'\' OR a.rights_expires >= ?)'; binds.push(today()); }
+  const rows = (await env.DB.prepare(`SELECT a.*, v.id AS vid, v.thumb_key FROM assets a LEFT JOIN asset_versions v ON v.id = a.current_version_id WHERE ${where} ORDER BY a.featured DESC, a.sort ASC, a.published_at DESC, a.created_at DESC LIMIT 5000`).bind(...binds).all()).results;
+  const ids = new Set(rows.map((r) => r.id));
+  const tags = new Map(); const cols = new Map();
+  for (const t of (await env.DB.prepare('SELECT asset_id, tag FROM asset_tags').all()).results) if (ids.has(t.asset_id)) (tags.get(t.asset_id) || tags.set(t.asset_id, []).get(t.asset_id)).push(t.tag);
+  for (const c of (await env.DB.prepare('SELECT asset_id, collection_id FROM asset_collections').all()).results) if (ids.has(c.asset_id)) (cols.get(c.asset_id) || cols.set(c.asset_id, []).get(c.asset_id)).push(c.collection_id);
+  return rows.map((a) => light(a, tags.get(a.id), cols.get(a.id), user));
+}
+
+function full(a) {
+  return {
+    ...a, best_on: parseJson(a.best_on, []), colors: parseJson(a.colors, []), meta: parseJson(a.meta, {}),
+    is_vector: !!a.is_vector, has_alpha: !!a.has_alpha, contains_minors: !!a.contains_minors, featured: !!a.featured,
+    expired: isExpired(a),
+  };
+}
+function versionView(v) {
+  return {
+    id: v.id, version: v.version, original_name: v.original_name, original_type: v.original_type, original_size: v.original_size,
+    has_master: !!v.master_key, master_type: v.master_type, master_size: v.master_size, has_preview: !!v.preview_key,
+    has_thumb: !!v.thumb_key, width: v.width, height: v.height, sha256: v.sha256, note: v.note, created_by: v.created_by, created_at: v.created_at,
+  };
+}
+
+export async function detail(env, user, id, ctx) {
+  const a = await loadVisible(env, user, id);
+  const [version, tags, cols, files] = await Promise.all([
+    a.current_version_id ? env.DB.prepare('SELECT * FROM asset_versions WHERE id = ?').bind(a.current_version_id).first() : null,
+    env.DB.prepare('SELECT tag FROM asset_tags WHERE asset_id = ? ORDER BY tag').bind(a.id).all(),
+    env.DB.prepare('SELECT c.id, c.slug, c.name FROM asset_collections ac JOIN collections c ON c.id = ac.collection_id WHERE ac.asset_id = ? ORDER BY c.name').bind(a.id).all(),
+    env.DB.prepare('SELECT id, kind, label, name, type, size, meta, sort, created_at FROM asset_files WHERE asset_id = ? AND archived_at IS NULL ORDER BY sort, label').bind(a.id).all(),
+  ]);
+  const editable = canEdit(user, a);
+  const versions = editable || atLeast(user, 'admin')
+    ? (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results.map(versionView) : null;
+  // Related: other variants of the same family first ("other colours of this logo"), then the same collections ("same shoot").
+  const related = [];
+  const seen = new Set([a.id]);
+  const push = (rows) => { for (const r of rows) if (!seen.has(r.id) && canSee(user, r) && r.status !== 'archived') { seen.add(r.id); related.push({ id: r.id, title: r.title, type: r.type, variant: r.variant, family: r.family, v: r.current_version_id, is_vector: !!r.is_vector, best_on: parseJson(r.best_on, []), status: r.status, same_family: !!(a.family && r.family === a.family) }); } };
+  if (a.family) push((await env.DB.prepare('SELECT * FROM assets WHERE family = ? ORDER BY sort, title LIMIT 24').bind(a.family).all()).results);
+  const colIds = cols.results.map((c) => c.id);
+  if (colIds.length && related.length < 12) {
+    push((await env.DB.prepare(`SELECT a.* FROM assets a JOIN asset_collections ac ON ac.asset_id = a.id WHERE ac.collection_id IN (${colIds.map(() => '?').join(',')}) AND a.status = 'published' ORDER BY a.download_count DESC, a.published_at DESC LIMIT 24`).bind(...colIds).all()).results);
+  }
+  const inputInfo = version ? transformInput(version) : { problem: 'No file yet.' };
+  if (ctx && ctx.waitUntil) ctx.waitUntil(env.DB.prepare('UPDATE assets SET view_count = view_count + 1 WHERE id = ?').bind(a.id).run().catch(() => {}));
+  return {
+    asset: full(a), version: version ? versionView(version) : null, versions,
+    tags: tags.results.map((t) => t.tag), collections: cols.results,
+    files: files.results.map((f) => ({ ...f, meta: parseJson(f.meta, {}) })),
+    related: related.slice(0, 12),
+    can: { edit: editable, publish: atLeast(user, 'admin'), archive: atLeast(user, 'admin'), submit: editable && a.status === 'draft' },
+    render: { server: !inputInfo.problem, reason: inputInfo.problem || null, vector: !!a.is_vector },
+  };
+}
+
+// ---------- validation of editable fields ----------
+function cleanColors(v) {
+  if (!Array.isArray(v)) return [];
+  return v.slice(0, 12).map((c) => ({
+    name: str(c && c.name, 60), hex: /^#[0-9a-fA-F]{6}$/.test(c && c.hex) ? c.hex.toUpperCase() : '',
+    rgb: str(c && c.rgb, 40), cmyk: str(c && c.cmyk, 40), pantone: str(c && c.pantone, 60),
+  })).filter((c) => c.name || c.hex);
+}
+function cleanTags(v) {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.map((t) => str(t, 40).toLowerCase().replace(/\s+/g, ' ')).filter(Boolean))].slice(0, 40);
+}
+
+/** Validated column values from a body (only the keys present). */
+export function fieldsFrom(b, user, { creating = false } = {}) {
+  const f = {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+  if (has('title') || creating) { f.title = str(b.title, 160); if (!f.title) throw bad('Give the asset a title.'); }
+  if (has('type') || creating) { f.type = str(b.type, 24).toLowerCase(); if (!TYPE_RE.test(f.type)) throw bad('Type must be a short word like logo, font or photo.'); }
+  for (const k of ['description', 'use_when', 'dont_use', 'allowed_uses', 'people_note']) if (has(k)) f[k] = str(b[k], 4000);
+  for (const k of ['clear_space', 'min_size', 'credit', 'rights_holder', 'color_names', 'folder_path']) if (has(k)) f[k] = str(b[k], 400);
+  for (const k of ['family', 'variant']) if (has(k)) f[k] = str(b[k], 80) || null;
+  if (has('guidelines_url')) {
+    f.guidelines_url = str(b.guidelines_url, 500);
+    if (f.guidelines_url && !/^https:\/\/[^\s<>"]+$/.test(f.guidelines_url)) throw bad('The guidelines link must start with https://');
+  }
+  if (has('rights_expires')) {
+    f.rights_expires = str(b.rights_expires, 10) || null;
+    if (f.rights_expires && !DATE_RE.test(f.rights_expires)) throw bad('Rights expiry must be a date (YYYY-MM-DD).');
+  }
+  if (has('contains_minors')) f.contains_minors = b.contains_minors ? 1 : 0;
+  if (has('best_on')) f.best_on = JSON.stringify(Array.isArray(b.best_on) ? b.best_on.filter((x) => BACKGROUNDS.includes(x)) : []);
+  if (has('colors')) f.colors = JSON.stringify(cleanColors(b.colors));
+  if (has('meta')) f.meta = JSON.stringify(b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? b.meta : {}).slice(0, 8000);
+  for (const k of ['focal_x', 'focal_y']) if (has(k)) { const n = Number(b[k]); if (!(n >= 0 && n <= 1)) throw bad('Focal point must be between 0 and 1.'); f[k] = n; }
+  if (has('featured') || has('sort')) {
+    if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins can feature or order assets.');
+    if (has('featured')) f.featured = b.featured ? 1 : 0;
+    if (has('sort')) f.sort = Number.isInteger(b.sort) ? b.sort : 0;
+  }
+  return f;
+}
+
+async function setTags(env, id, tags) {
+  await env.DB.batch([env.DB.prepare('DELETE FROM asset_tags WHERE asset_id = ?').bind(id), ...tags.map((t) => env.DB.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)').bind(id, t))]);
+}
+async function setCollections(env, id, colIds) {
+  const valid = colIds.length ? (await env.DB.prepare(`SELECT id FROM collections WHERE id IN (${colIds.map(() => '?').join(',')})`).bind(...colIds).all()).results.map((r) => r.id) : [];
+  await env.DB.batch([env.DB.prepare('DELETE FROM asset_collections WHERE asset_id = ?').bind(id), ...valid.map((c) => env.DB.prepare('INSERT OR IGNORE INTO asset_collections (asset_id, collection_id, added_at) VALUES (?, ?, ?)').bind(id, c, nowIso()))]);
+  return valid;
+}
+const orientationOf = (w, h) => (!w || !h ? null : Math.abs(w - h) / Math.max(w, h) < 0.03 ? 'square' : w > h ? 'landscape' : 'portrait');
+
+/** Attach uploaded files as a new version of asset `a`. Returns the version row values. */
+async function claimFiles(env, user, b) {
+  return {
+    original: await claimUpload(env, user, b.original),
+    thumb: await claimUpload(env, user, b.thumb, { optional: true }),
+    preview: await claimUpload(env, user, b.preview, { optional: true }),
+    master: await claimUpload(env, user, b.master, { optional: true }),
+  };
+}
+async function addVersion(env, user, a, b, versionNo, claimed) {
+  const { original, thumb, preview, master } = claimed || (await claimFiles(env, user, b));
+  const w = Number.isInteger(b.width) && b.width > 0 ? b.width : null;
+  const h = Number.isInteger(b.height) && b.height > 0 ? b.height : null;
+  const isSvg = original.type === 'image/svg+xml';
+  const v = {
+    id: newId(), asset_id: a.id, version: versionNo, original_key: original.key, original_name: original.name, original_type: original.type,
+    original_size: original.size, master_key: master ? master.key : null, master_type: master ? master.type : null, master_size: master ? master.size : null,
+    preview_key: preview ? preview.key : isSvg ? original.key : null, thumb_key: thumb ? thumb.key : isSvg ? original.key : null,
+    width: w, height: h, sha256: /^[0-9a-f]{64}$/.test(b.sha256 || '') ? b.sha256 : null, note: str(b.note, 500), created_by: user.email, created_at: nowIso(),
+  };
+  await env.DB.prepare(`INSERT INTO asset_versions (${Object.keys(v).join(', ')}) VALUES (${Object.keys(v).map(() => '?').join(', ')})`).bind(...Object.values(v)).run();
+  await env.DB.prepare('UPDATE assets SET current_version_id = ?, width = ?, height = ?, format = ?, orientation = ?, sha256 = ?, is_vector = ?, has_alpha = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+    .bind(v.id, w, h, original.type, orientationOf(w, h), v.sha256, isSvg ? 1 : 0, b.has_alpha || isSvg ? 1 : 0, user.email, nowIso(), a.id).run();
+  return v;
+}
+
+export async function createAsset(env, user, b) {
+  if (!atLeast(user, 'contributor')) throw forbidden('Ask a Brand admin to make you a Contributor to upload assets.');
+  const f = fieldsFrom(b, user, { creating: true });
+  const id = newId(10);
+  const now = nowIso();
+  let status = b.status === 'review' ? 'review' : b.status === 'published' && atLeast(user, 'admin') ? 'published' : 'draft';
+  const row = { description: '', use_when: '', dont_use: '', best_on: '[]', colors: '[]', meta: '{}', ...f, id, status, created_by: user.email, created_at: now, updated_by: user.email, updated_at: now };
+  if (status === 'review') row.submitted_at = now;
+  if (status === 'published') { row.published_at = now; row.published_by = user.email; }
+  // Collection defaults (rights wording, people/consent note) fill fields the uploader left empty.
+  const colIds = Array.isArray(b.collections) ? b.collections.map(String).slice(0, 20) : [];
+  if (colIds.length) {
+    const cols = (await env.DB.prepare(`SELECT * FROM collections WHERE id IN (${colIds.map(() => '?').join(',')})`).bind(...colIds).all()).results;
+    for (const c of cols) {
+      if (!row.allowed_uses && c.rights_default) row.allowed_uses = c.rights_default;
+      if (!row.people_note && c.people_note_default) row.people_note = c.people_note_default;
+      if (!('contains_minors' in f) && c.minors_default) row.contains_minors = 1;
+    }
+  }
+  const claimed = b.original ? await claimFiles(env, user, b) : null; // before inserting: a bad upload leaves nothing behind
+  await env.DB.prepare(`INSERT INTO assets (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).bind(...Object.values(row)).run();
+  if (claimed) await addVersion(env, user, row, b, 1, claimed);
+  await setTags(env, id, cleanTags(b.tags));
+  if (colIds.length) await setCollections(env, id, colIds);
+  await audit(env.DB, user.email, 'asset.create', id, { title: row.title, type: row.type, status });
+  return { id, status };
+}
+
+export async function updateAsset(env, user, id, b) {
+  const a = await loadEditable(env, user, id);
+  const f = fieldsFrom(b, user);
+  if (Object.keys(f).length) {
+    f.updated_by = user.email; f.updated_at = nowIso();
+    await env.DB.prepare(`UPDATE assets SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(f), a.id).run();
+  }
+  if (Array.isArray(b.tags)) await setTags(env, a.id, cleanTags(b.tags));
+  if (Array.isArray(b.collections)) await setCollections(env, a.id, b.collections.map(String).slice(0, 20));
+  await audit(env.DB, user.email, 'asset.edit', a.id, { fields: Object.keys(f).filter((k) => !k.startsWith('updated_')) });
+  return { ok: true };
+}
+
+const TRANSITIONS = {
+  submit: { from: ['draft'], to: 'review', role: 'contributor' },
+  withdraw: { from: ['review'], to: 'draft', role: 'contributor' },
+  approve: { from: ['draft', 'review'], to: 'published', role: 'admin' },
+  return: { from: ['review'], to: 'draft', role: 'admin' },
+  unpublish: { from: ['published'], to: 'draft', role: 'admin' },
+  archive: { from: ['draft', 'review', 'published'], to: 'archived', role: 'admin' },
+  restore: { from: ['archived'], to: 'draft', role: 'admin' },
+};
+
+async function transition(env, user, a, action, note) {
+  const t = TRANSITIONS[action];
+  if (!t) throw bad('Unknown action.');
+  if (!atLeast(user, t.role)) throw forbidden(t.role === 'admin' ? 'Only Brand admins can do that.' : 'You can\'t do that.');
+  if (t.role === 'contributor' && !canEdit(user, a)) throw forbidden('You can only submit your own drafts.');
+  if (!t.from.includes(a.status)) throw bad(`A ${a.status} asset can't be ${action === 'approve' ? 'approved' : action + 'ed'}.`);
+  if (action === 'approve' && !a.current_version_id) throw bad('Add a file before publishing.');
+  const now = nowIso();
+  const sets = { status: t.to, updated_by: user.email, updated_at: now };
+  if (t.to === 'review') sets.submitted_at = now;
+  if (t.to === 'published') { sets.published_at = now; sets.published_by = user.email; }
+  if (t.to === 'archived') sets.archived_at = now;
+  await env.DB.prepare(`UPDATE assets SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), a.id).run();
+  await audit(env.DB, user.email, `asset.${action}`, a.id, { from: a.status, to: t.to, note: str(note, 500) || undefined });
+  return t.to;
+}
+
+export async function changeStatus(env, user, id, b) {
+  const a = await loadVisible(env, user, id);
+  return { status: await transition(env, user, a, str(b.action, 20), b.note) };
+}
+
+/** Bulk: { ids, action?, patch?: { add_tags, remove_tags, add_collections, remove_collections, ...fields } }. */
+export async function bulk(env, user, b) {
+  if (!atLeast(user, 'contributor')) throw forbidden();
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 500) : [];
+  if (!ids.length) throw bad('Select at least one asset.');
+  const patch = b.patch && typeof b.patch === 'object' ? b.patch : null;
+  const fields = patch ? fieldsFrom(Object.fromEntries(Object.entries(patch).filter(([k]) => !['add_tags', 'remove_tags', 'add_collections', 'remove_collections', 'title', 'type'].includes(k))), user) : {};
+  const done = []; const skipped = [];
+  for (const id of ids) {
+    try {
+      const a = await loadVisible(env, user, id);
+      if (patch) {
+        if (!canEdit(user, a)) throw forbidden('Not yours to edit.');
+        if (Object.keys(fields).length) await env.DB.prepare(`UPDATE assets SET ${Object.keys(fields).map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`).bind(...Object.values(fields), user.email, nowIso(), a.id).run();
+        const stmts = [];
+        for (const t of cleanTags(patch.add_tags)) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)').bind(a.id, t));
+        for (const t of cleanTags(patch.remove_tags)) stmts.push(env.DB.prepare('DELETE FROM asset_tags WHERE asset_id = ? AND tag = ?').bind(a.id, t));
+        for (const c of (patch.add_collections || []).map(String)) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO asset_collections (asset_id, collection_id, added_at) SELECT ?, id, ? FROM collections WHERE id = ?').bind(a.id, nowIso(), c));
+        for (const c of (patch.remove_collections || []).map(String)) stmts.push(env.DB.prepare('DELETE FROM asset_collections WHERE asset_id = ? AND collection_id = ?').bind(a.id, c));
+        if (stmts.length) await env.DB.batch(stmts);
+      }
+      if (b.action) await transition(env, user, a, str(b.action, 20), b.note);
+      done.push(id);
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      skipped.push({ id, reason: e.message });
+    }
+  }
+  await audit(env.DB, user.email, 'asset.bulk', null, { action: b.action || null, fields: Object.keys(fields), count: done.length });
+  return { done, skipped };
+}
+
+export async function newVersion(env, user, id, b) {
+  const a = await loadEditable(env, user, id);
+  const max = await env.DB.prepare('SELECT COALESCE(MAX(version), 0) AS n FROM asset_versions WHERE asset_id = ?').bind(a.id).first();
+  const v = await addVersion(env, user, a, b, max.n + 1);
+  await audit(env.DB, user.email, 'asset.version', a.id, { version: v.version, name: v.original_name });
+  return { version_id: v.id, version: v.version };
+}
+
+export async function restoreVersion(env, user, id, vid) {
+  const a = await loadEditable(env, user, id);
+  const v = await loadVersion(env, a, vid);
+  await env.DB.prepare('UPDATE assets SET current_version_id = ?, width = ?, height = ?, format = ?, orientation = ?, sha256 = ?, is_vector = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+    .bind(v.id, v.width, v.height, v.original_type, orientationOf(v.width, v.height), v.sha256, v.original_type === 'image/svg+xml' ? 1 : 0, user.email, nowIso(), a.id).run();
+  await audit(env.DB, user.email, 'asset.version_restore', a.id, { version: v.version });
+  return { ok: true, version: v.version };
+}
+
+/** Attach thumbnail/preview/web master made later (e.g. after a server-made master). */
+export async function attachDerivatives(env, user, id, vid, b) {
+  const a = await loadEditable(env, user, id);
+  const v = await loadVersion(env, a, vid);
+  const sets = {};
+  for (const k of ['thumb', 'preview', 'master']) {
+    const u = await claimUpload(env, user, b[k], { optional: true });
+    if (u) { sets[`${k}_key`] = u.key; if (k === 'master') { sets.master_type = u.type; sets.master_size = u.size; } }
+  }
+  if (Number.isInteger(b.width) && Number.isInteger(b.height)) { sets.width = b.width; sets.height = b.height; }
+  if (!Object.keys(sets).length) throw bad('Nothing to attach.');
+  await env.DB.prepare(`UPDATE asset_versions SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), v.id).run();
+  if (sets.width && v.id === a.current_version_id) await env.DB.prepare('UPDATE assets SET width = ?, height = ?, orientation = ? WHERE id = ?').bind(sets.width, sets.height, orientationOf(sets.width, sets.height), a.id).run();
+  await audit(env.DB, user.email, 'asset.derivatives', a.id, { version: v.version, added: Object.keys(sets) });
+  return { ok: true };
+}
+
+/** Server-made web master (Cloudflare Images) for TIFF/HEIC originals up to 20 MB. Counts as one transformation. */
+export async function serverMaster(env, user, id, vid) {
+  const a = await loadEditable(env, user, id);
+  const v = await loadVersion(env, a, vid);
+  if (v.master_key) return { ok: true, already: true };
+  if (!TRANSFORMABLE.has(v.original_type) || v.original_size > BINDING_INPUT_LIMIT) throw bad('Cloudflare can\'t read this original. Upload a JPEG web master instead.');
+  const bytes = await makeMaster(env, v);
+  const key = `m/${v.id}.jpg`;
+  await env.FILES.put(key, bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+  await env.DB.prepare('UPDATE asset_versions SET master_key = ?, master_type = ?, master_size = ? WHERE id = ?').bind(key, 'image/jpeg', bytes.byteLength, v.id).run();
+  await audit(env.DB, user.email, 'asset.server_master', a.id, { version: v.version });
+  return { ok: true };
+}
+
+export async function addFile(env, user, id, b) {
+  const a = await loadEditable(env, user, id);
+  const u = await claimUpload(env, user, b.upload);
+  const kind = ['format', 'font', 'zip', 'other'].includes(b.kind) ? b.kind : 'format';
+  const ext = (u.name.match(/\.([a-z0-9]{1,6})$/i) || [])[1];
+  const label = str(b.label, 80) || (ext ? ext.toUpperCase() : u.name);
+  const fid = newId();
+  const meta = b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? JSON.stringify(b.meta).slice(0, 2000) : '{}';
+  await env.DB.prepare('INSERT INTO asset_files (id, asset_id, kind, label, key, name, type, size, meta, sort, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(fid, a.id, kind, label, u.key, u.name, u.type, u.size, meta, Number.isInteger(b.sort) ? b.sort : 0, user.email, nowIso()).run();
+  await audit(env.DB, user.email, 'asset.file_add', a.id, { file: fid, label });
+  return { id: fid };
+}
+
+export async function archiveFile(env, user, id, fid) {
+  const a = await loadEditable(env, user, id);
+  const r = await env.DB.prepare('UPDATE asset_files SET archived_at = ? WHERE id = ? AND asset_id = ? AND archived_at IS NULL').bind(nowIso(), String(fid), a.id).run();
+  if (!r.meta || !r.meta.changes) throw notFound('File not found.');
+  await audit(env.DB, user.email, 'asset.file_archive', a.id, { file: fid });
+  return { ok: true };
+}
+
+/** Which of these SHA-256 hashes are already in the library (duplicate detection on import). */
+export async function checkHashes(env, user, hashes) {
+  const hs = (Array.isArray(hashes) ? hashes : []).filter((h) => /^[0-9a-f]{64}$/.test(h)).slice(0, 500);
+  const out = {};
+  for (let i = 0; i < hs.length; i += 80) {
+    const chunk = hs.slice(i, i + 80);
+    const rows = (await env.DB.prepare(`SELECT v.sha256, a.id, a.title, a.status, a.created_by, a.rights_expires FROM asset_versions v JOIN assets a ON a.id = v.asset_id WHERE v.sha256 IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all()).results;
+    for (const r of rows) out[r.sha256] = canSee(user, r) ? { id: r.id, title: r.title, status: r.status } : { hidden: true };
+  }
+  return { dupes: out };
+}

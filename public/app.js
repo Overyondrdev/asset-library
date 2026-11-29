@@ -1,0 +1,556 @@
+// Yondr Asset Library: the app shell (header, menu, router) and the browse pages (home, categories, search,
+// collections, my downloads, requests). Asset pages: js/detail.js. Management: js/manage.js. Upload: js/import.js.
+import {
+  $, $$, api, applyStyles, can, closeX, debounce, devAs, esc, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, grid, html,
+  ICON, initials, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
+  ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeByPath, typeLabel, TYPES, BACKGROUNDS, hooks, bgClass,
+} from './js/core.js';
+
+const main = $('#main');
+const LOGO_GUIDE = 'https://drive.google.com/file/d/1um0iD7Xb15Z3caI0hH_Kn5oba7IWQ7IP/view';
+
+// ---------- router ----------
+const ROUTES = [
+  [/^\/$/, () => homeView()],
+  [/^\/c\/([a-z-]+)$/, (m) => categoryView(m[1])],
+  [/^\/search$/, () => searchView()],
+  [/^\/collections$/, () => collectionsView()],
+  [/^\/collections\/([a-z0-9-]+)$/, (m) => collectionView(m[1])],
+  [/^\/a\/([a-z0-9]+)$/, async (m) => (await import('./js/detail.js')).assetView(main, m[1])],
+  [/^\/downloads$/, () => downloadsView()],
+  [/^\/requests$/, () => requestsView()],
+  [/^\/upload$/, async () => (await import('./js/import.js')).importView(main)],
+  [/^\/manage$/, async () => (await import('./js/manage.js')).manageView(main)],
+  [/^\/insights$/, async () => (await import('./js/manage.js')).insightsView(main)],
+  [/^\/people$/, async () => (await import('./js/manage.js')).peopleView(main)],
+  [/^\/settings$/, async () => (await import('./js/manage.js')).settingsView(main)],
+];
+let routeSeq = 0;
+async function route() {
+  const seq = ++routeSeq;
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  closeDrawer();
+  updateNav(path);
+  $('[data-top-search]').hidden = path === '/';
+  const hit = ROUTES.find(([re]) => re.test(path));
+  try {
+    if (!hit) return notFoundView();
+    await hit[1](path.match(hit[0]));
+  } catch (e) {
+    if (seq !== routeSeq) return;
+    showError(e);
+    render(main, html`<div class="wrap"><div class="empty section"><h1>That didn't work</h1><p>${e.message || 'Something went wrong.'}</p><a class="btn primary" href="/" data-link>Back to the library</a></div></div>`);
+  }
+  if (seq === routeSeq) focusMain();
+}
+function focusMain() {
+  const h = $('h1', main);
+  if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+}
+function go(path, { replace = false } = {}) {
+  if (replace) history.replaceState(null, '', path); else history.pushState(null, '', path);
+  window.scrollTo(0, 0);
+  route();
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (a.target || a.hasAttribute('download')) return;
+  const href = a.getAttribute('href');
+  if (!href || !href.startsWith('/') || href.startsWith('//') || href.startsWith('/files/') || href.startsWith('/api/')) return;
+  e.preventDefault();
+  go(href);
+});
+window.addEventListener('popstate', route);
+
+// ---------- header ----------
+const NAV = [['/c/logos', 'Logos'], ['/c/typography', 'Typography'], ['/c/photography', 'Photography'], ['/collections', 'Collections']];
+function navLinks(path) {
+  return NAV.map(([href, label]) => html`<a href="${href}" data-link ${path === href || path.startsWith(`${href}/`) ? html`aria-current="page"` : ''}>${label}</a>`);
+}
+function menuItems() {
+  const me = state.me; const c = me.counts || {};
+  return html`
+    <a href="/downloads" data-link>My downloads</a>
+    <a href="/requests" data-link>My requests</a>
+    ${can('contributor') ? html`<hr /><a href="/upload" data-link>Upload assets</a>
+      <a href="/manage" data-link>${can('admin') ? 'Review & manage' : 'My uploads'} ${(can('admin') ? c.review : c.my_drafts) ? html`<span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a>` : ''}
+    ${can('admin') ? html`<a href="/requests?all=1" data-link>Asset requests ${c.open_requests ? html`<span class="count">${c.open_requests}</span>` : ''}</a>
+      <a href="/insights" data-link>Insights</a><a href="/people" data-link>People &amp; roles</a><a href="/settings" data-link>Settings &amp; usage</a>` : ''}
+    <hr /><a href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin + '/')}">Sign out</a>`;
+}
+function renderHeader() {
+  const me = state.me;
+  render($('[data-nav]'), html`${navLinks(location.pathname)}`);
+  render($('[data-actions]'), html`
+    <button type="button" class="btn ghost sm hide-sm" data-request>Can't find it?</button>
+    ${can('contributor') ? html`<a class="btn primary sm hide-sm" href="/upload" data-link>${ICON.upload} Upload</a>` : ''}
+    <div class="menu hide-sm">
+      <button type="button" class="avatar" data-usermenu aria-expanded="false" aria-haspopup="true" aria-label="Your menu (${me.email})">${initials(me.email, me.name)}</button>
+      <div class="menu-pop" data-userpop hidden>
+        <div class="who"><b>${me.name || me.email}</b>${ROLE_LABEL[me.role]}</div>
+        ${menuItems()}
+      </div>
+    </div>`);
+  const btn = $('[data-usermenu]'); const pop = $('[data-userpop]');
+  const setOpen = (open) => { pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) { const f = $('a, button', pop); if (f) f.focus(); } };
+  btn.addEventListener('click', () => setOpen(pop.hidden));
+  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setOpen(false); btn.focus(); } });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) setOpen(false); });
+  pop.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
+  $('[data-request]').addEventListener('click', () => openRequestDialog({}));
+  // Footer
+  render($('[data-foot]'), html`
+    <a href="${LOGO_GUIDE}" target="_blank" rel="noopener">Logo guidelines ${ICON.ext}</a>
+    <a href="/requests" data-link>Request an asset</a>
+    <a href="mailto:marketing@overyondr.com">Questions? marketing@overyondr.com</a>
+    ${IS_LOCAL ? html`<label class="small">Act as (local only) <select data-devas>
+      ${['', 'cy.staff@overyondr.com', 'cora.contrib@overyondr.com', 'ben.admin@overyondr.com', 'ada.owner@overyondr.com'].map((e) => html`<option value="${e}" ${devAs() === e ? 'selected' : ''}>${e || 'DEV_EMAIL'}</option>`)}
+    </select></label>` : ''}`);
+  const sel = $('[data-devas]');
+  if (sel) sel.addEventListener('change', () => {
+    try { localStorage.setItem('devAs', sel.value); } catch { /* ignore */ }
+    document.cookie = `dev_as=${encodeURIComponent(sel.value)}; path=/; SameSite=Lax`;
+    location.reload();
+  });
+}
+function updateNav(path) {
+  const nav = $('[data-nav]');
+  if (nav && state.me) render(nav, html`${navLinks(path)}`);
+}
+// Drawer (phones and tablets)
+function openDrawer() {
+  const d = $('[data-drawer]');
+  render(d, html`<div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
+    <div class="drawer-head"><b>${state.me.name || state.me.email}</b>${closeX}</div>
+    <form role="search" data-drawer-search class="top-search show-sm"><label class="sr" for="drawer-q">Search</label>${ICON.search}<input id="drawer-q" type="search" placeholder="Find a logo, font or photo…" /></form>
+    <span class="group">Browse</span>
+    <a href="/" data-link>Home</a>${navLinks(location.pathname)}
+    <button type="button" class="link" data-request>Can't find it? Request an asset</button>
+    <span class="group">You</span>${menuItems()}
+  </div>`);
+  d.hidden = false;
+  $('[data-menu]').setAttribute('aria-expanded', 'true');
+  d.querySelector('[data-close]').addEventListener('click', closeDrawer);
+  d.querySelector('[data-request]').addEventListener('click', () => { closeDrawer(); openRequestDialog({}); });
+  d.querySelector('[data-drawer-search]').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#drawer-q').value.trim(); go(`/search?q=${encodeURIComponent(q)}`); });
+  d.addEventListener('click', (e) => { if (e.target === d) closeDrawer(); });
+  d.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDrawer();
+    if (e.key === 'Tab') { // keep focus inside
+      const f = $$('a, button, input', d); const first = f[0]; const last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  $('#drawer-q').focus();
+}
+function closeDrawer() {
+  const d = $('[data-drawer]');
+  if (!d || d.hidden) return;
+  d.hidden = true; d.innerHTML = '';
+  const b = $('[data-menu]'); b.setAttribute('aria-expanded', 'false'); b.focus();
+}
+$('[data-menu]').addEventListener('click', openDrawer);
+$('[data-top-search]').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#top-q').value.trim(); go(`/search?q=${encodeURIComponent(q)}`); });
+(() => { const top = $('#top'); const on = () => top.classList.toggle('scrolled', window.scrollY > 8); on(); window.addEventListener('scroll', on, { passive: true }); })();
+
+// ---------- banners ----------
+function usageBanner() {
+  const u = state.me && state.me.usage;
+  if (!u || !u.warning) return '';
+  return html`<div class="banner ${u.capped ? 'red' : ''}" role="status">${ICON.warn}<p>${u.capped
+    ? html`<b>New image sizes are paused.</b> This month's ${fmtNum(u.cap)} new transformations have been used. Cached sizes and originals still download. ${state.me.role === 'owner' ? html`<a href="/settings" data-link>Raise the cap</a>` : 'An owner can raise the cap in Settings.'}`
+    : html`<b>${u.pct}% of this month's image transformations used</b> (${fmtNum(u.count)} of ${fmtNum(u.cap)}). New sizes stop at the cap. <a href="/settings" data-link>See usage</a>`}</p></div>`;
+}
+
+// ---------- home ----------
+const SUGGESTIONS = ['Wordmark', 'Lichen', 'Fraunces', 'Inter Tight', 'Education', 'Concert', 'Product'];
+async function homeView() {
+  const assets = await loadCatalog();
+  const byType = (t) => assets.filter((a) => a.type === t);
+  const photo = byType('photo').find((a) => a.has_thumb);
+  const top = [...assets].filter((a) => a.downloads > 0).sort((a, b) => b.downloads - a.downloads).slice(0, 8);
+  const recent = [...assets].sort((a, b) => (b.published_at || '').localeCompare(a.published_at || '')).slice(0, 8);
+  const featured = state.collections.filter((c) => c.featured && c.count > 0).slice(0, 6);
+  render(main, html`<div class="wrap">
+    ${usageBanner()}
+    <section class="hero" aria-labelledby="hero-h">
+      <img class="hero-mark" src="/brand/yondr-lichen.svg" alt="" />
+      <p class="eyebrow">Yondr Asset Library</p>
+      <h1 id="hero-h">Every approved Yondr asset, ready to use.</h1>
+      <p class="lead">Find the right logo, font or photo, see how to use it, and download it in the size and format you need.</p>
+      <div class="search-wrap" data-hero-search>
+        <form class="hero-search" role="search" data-hero-form>
+          ${ICON.search}
+          <label class="sr" for="hero-q">Search the library</label>
+          <input id="hero-q" type="search" placeholder="Find a logo, font or photo…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hero-suggest" aria-autocomplete="list" />
+          <button class="btn lichen" type="submit">Search</button>
+        </form>
+        <div class="suggest" id="hero-suggest" role="listbox" aria-label="Suggestions" hidden></div>
+      </div>
+      <div class="chips" aria-label="Popular searches">${SUGGESTIONS.map((s) => html`<a class="chip" href="/search?q=${encodeURIComponent(s)}" data-link>${s}</a>`)}</div>
+    </section>
+
+    <section class="section" aria-labelledby="cats-h">
+      <div class="section-head"><h2 id="cats-h">Browse by type</h2></div>
+      <div class="cats">
+        <a class="cat logos" href="/c/logos" data-link><span class="art"><img src="/brand/yondr-off-white.svg" alt="" /></span><h3>Logos</h3><p>${plural(byType('logo').length, 'asset')} · ${TYPES.logo.blurb}</p></a>
+        <a class="cat type" href="/c/typography" data-link><span class="art" aria-hidden="true"><span class="ser">Aa</span><span>Aa</span></span><h3>Typography</h3><p>${plural(byType('font').length, 'family', 'families')} · ${TYPES.font.blurb}</p></a>
+        <a class="cat photo" href="/c/photography" data-link><span class="art">${photo ? html`<img src="${thumbUrl(photo)}" alt="" loading="lazy" />` : ''}</span><h3>Photography</h3><p>${plural(byType('photo').length, 'photo')} · ${TYPES.photo.blurb}</p></a>
+      </div>
+      <div class="soon-grid" aria-label="Coming soon">
+        ${Object.entries(TYPES).filter(([, t]) => !t.live).map(([k, t]) => {
+          const n = byType(k).length;
+          return n ? html`<a class="soon-tile" href="/c/${t.path}" data-link><b>${t.label}</b><span class="pill">${plural(n, 'asset')}</span></a>`
+            : html`<div class="soon-tile"><b>${t.label}</b><span class="pill soon">Coming soon</span></div>`;
+        })}
+      </div>
+    </section>
+
+    ${featured.length ? html`<section class="section" aria-labelledby="fc-h"><div class="section-head"><h2 id="fc-h">Featured collections</h2><a href="/collections" data-link>All collections</a></div>${collectionCards(featured)}</section>` : ''}
+    ${top.length ? html`<section class="section" aria-labelledby="mu-h"><div class="section-head"><h2 id="mu-h">Most used</h2><a href="/search?sort=popular" data-link>See all</a></div>${grid(top, { label: 'Most used', compact: true })}</section>` : ''}
+    ${recent.length ? html`<section class="section" aria-labelledby="ra-h"><div class="section-head"><h2 id="ra-h">Recently added</h2><a href="/search?sort=new" data-link>See all</a></div>${grid(recent, { label: 'Recently added', compact: true })}</section>`
+      : html`<section class="section"><div class="empty"><h2>The library is being filled</h2><p>Logos, fonts and photos appear here as soon as the brand team publishes them.</p></div></section>`}
+
+    <section class="section" aria-labelledby="tips-h">
+      <div class="section-head"><h2 id="tips-h">Using Yondr assets well</h2><a href="${LOGO_GUIDE}" target="_blank" rel="noopener">Logo guidelines ${ICON.ext}</a></div>
+      <div class="tips">
+        <div class="tip"><b>Pick the right colourway</b><p>Every logo page says which backgrounds it's made for. Preview it on Paper, Dark Green or a photo before you download.</p></div>
+        <div class="tip"><b>Download the size you need</b><p>Choose a preset (social, slide, email) or type your own size. You get the right pixels and format, no resizing afterwards.</p></div>
+        <div class="tip"><b>Check photo rights</b><p>Each photo shows who owns it and where it may be used. Photos with students need consent checked before any external use.</p></div>
+      </div>
+    </section>
+  </div>`);
+  keyboardGrid(main.firstElementChild);
+  heroSearch(assets);
+}
+
+function heroSearch(assets) {
+  const input = $('#hero-q'); const box = $('#hero-suggest');
+  let items = []; let sel = -1;
+  const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); sel = -1; input.removeAttribute('aria-activedescendant'); };
+  const show = () => {
+    const q = input.value.trim();
+    if (q.length < 1) return close();
+    items = search(assets, q).slice(0, 6);
+    render(box, html`${items.map((a, i) => html`<a id="sg-${i}" role="option" aria-selected="false" href="/a/${a.id}" data-link>
+      ${a.type === 'font' ? html`<span class="th" aria-hidden="true"></span>` : html`<img class="th" src="${thumbUrl(a)}" alt="" />`}
+      <span><span class="t">${a.title}</span><br /><span class="m">${typeLabel(a.type)}${a.variant ? ` · ${a.variant}` : ''}</span></span></a>`)}
+      <a id="sg-all" role="option" aria-selected="false" class="all" href="/search?q=${encodeURIComponent(q)}" data-link>${items.length ? `See all results for “${q}”` : `No quick matches. Search for “${q}”`}</a>`);
+    box.hidden = false; input.setAttribute('aria-expanded', 'true');
+  };
+  input.addEventListener('input', debounce(show, 60));
+  input.addEventListener('keydown', (e) => {
+    const opts = $$('[role=option]', box);
+    if (box.hidden || !opts.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+      opts.forEach((o, i) => o.setAttribute('aria-selected', String(i === sel)));
+      input.setAttribute('aria-activedescendant', opts[sel].id);
+    } else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); go(opts[sel].getAttribute('href')); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  $('[data-hero-form]').addEventListener('submit', (e) => { e.preventDefault(); const q = input.value.trim(); go(`/search?q=${encodeURIComponent(q)}`); });
+}
+
+// ---------- browse (category, search, collection) ----------
+const LIGHT = ['paper', 'white', 'off-white', 'lichen', 'photo-light'];
+const DARK = ['dark-green', 'off-black', 'black', 'photo-dark'];
+function readParams() {
+  const p = new URLSearchParams(location.search);
+  const list = (k) => (p.get(k) || '').split(',').filter(Boolean);
+  let view = p.get('view');
+  if (!view) { try { view = localStorage.getItem('view') || 'grid'; } catch { view = 'grid'; } }
+  return { q: p.get('q') || '', type: list('type'), bg: p.get('bg') || '', color: list('color'), o: list('o'), col: list('col'), tag: list('tag'), fmt: list('fmt'), people: p.get('people') || '', sort: p.get('sort') || '', view };
+}
+function writeParams(f) {
+  const p = new URLSearchParams();
+  if (f.q) p.set('q', f.q);
+  for (const k of ['type', 'color', 'o', 'col', 'tag', 'fmt']) if (f[k].length) p.set(k, f[k].join(','));
+  if (f.bg) p.set('bg', f.bg);
+  if (f.people) p.set('people', f.people);
+  if (f.sort) p.set('sort', f.sort);
+  const s = p.toString();
+  history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''));
+}
+function applyFilters(base, f, skip = '') {
+  let out = base;
+  if (f.q) out = search(out, f.q);
+  if (skip !== 'type' && f.type.length) out = out.filter((a) => f.type.includes(a.type));
+  if (skip !== 'bg' && f.bg) out = out.filter((a) => (a.best_on || []).some((b) => (f.bg === 'dark' ? DARK : LIGHT).includes(b)));
+  if (skip !== 'color' && f.color.length) out = out.filter((a) => (a.colors || []).some((c) => f.color.includes(c.name)));
+  if (skip !== 'o' && f.o.length) out = out.filter((a) => f.o.includes(a.orientation));
+  if (skip !== 'col' && f.col.length) out = out.filter((a) => (a.collections || []).some((c) => f.col.includes(c)));
+  if (skip !== 'tag' && f.tag.length) out = out.filter((a) => f.tag.every((t) => (a.tags || []).includes(t)));
+  if (skip !== 'fmt' && f.fmt.length) out = out.filter((a) => f.fmt.includes(fmtLabel(a.format)));
+  if (skip !== 'people' && f.people === 'none') out = out.filter((a) => !a.contains_minors);
+  return out;
+}
+function sortAssets(list, f) {
+  const s = f.sort || (f.q ? 'relevance' : 'popular');
+  const out = [...list];
+  if (s === 'popular') out.sort((a, b) => (b.featured - a.featured) || (b.downloads - a.downloads) || (a.sort - b.sort) || a.title.localeCompare(b.title));
+  if (s === 'new') out.sort((a, b) => (b.published_at || b.created_at || '').localeCompare(a.published_at || a.created_at || ''));
+  if (s === 'az') out.sort((a, b) => a.title.localeCompare(b.title));
+  return out;
+}
+function facetCounts(list, key) {
+  const m = new Map();
+  for (const a of list) for (const v of key(a)) if (v) m.set(v, (m.get(v) || 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+async function browse({ fixedType = null, fixedCol = null, title, intro, crumbs, eyebrow }) {
+  const assets = await loadCatalog();
+  const base = assets.filter((a) => (!fixedType || a.type === fixedType) && (!fixedCol || (a.collections || []).includes(fixedCol)));
+  const f = readParams();
+  const showMoreTags = { open: false };
+  render(main, html`<div class="wrap">
+    ${crumbs ? html`<ol class="crumbs" aria-label="Breadcrumb">${crumbs.map(([h, l]) => html`<li>${h ? html`<a href="${h}" data-link>${l}</a>` : l}</li>`)}</ol>` : ''}
+    <div class="page-head"><div>${eyebrow ? html`<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1>${intro ? html`<p>${intro}</p>` : ''}</div></div>
+    ${usageBanner()}
+    <div class="browse">
+      <aside class="filters" data-filters aria-label="Filters"></aside>
+      <div>
+        <div class="toolbar">
+          <div class="search-in grow">${ICON.search}<label class="sr" for="in-q">Search${fixedType ? ` ${TYPES[fixedType].label.toLowerCase()}` : ''}</label><input id="in-q" type="search" value="${f.q}" placeholder="${fixedType === 'photo' ? 'Search photos: school, concert, bag…' : fixedType === 'logo' ? 'Search logos: lichen, dark, wordmark…' : 'Search by name, tag, colour or collection…'}" autocomplete="off" /></div>
+          <button type="button" class="btn filter-btn" data-open-filters aria-expanded="false">${ICON.filter} Filters</button>
+          <label class="sr" for="sort">Sort</label>
+          <select id="sort" class="input" data-sort>
+            ${f.q ? html`<option value="relevance">Best match</option>` : ''}
+            <option value="popular">Most used</option><option value="new">Newest</option><option value="az">A–Z</option>
+          </select>
+          <div class="seg" role="group" aria-label="Layout">
+            <button type="button" data-view="grid" aria-pressed="${f.view !== 'list'}" aria-label="Grid">${ICON.grid}</button>
+            <button type="button" data-view="list" aria-pressed="${f.view === 'list'}" aria-label="List">${ICON.list}</button>
+          </div>
+        </div>
+        <div class="active-filters" data-active></div>
+        <p class="result-count" data-count aria-live="polite"></p>
+        <div data-results></div>
+      </div>
+    </div>
+  </div>`);
+  const sortSel = $('[data-sort]', main);
+  sortSel.value = f.sort || (f.q ? 'relevance' : 'popular');
+
+  const update = ({ keepFocus = true } = {}) => {
+    const activeId = keepFocus && document.activeElement && document.activeElement.id;
+    writeParams(f);
+    const list = sortAssets(applyFilters(base, f), f);
+    // Facets (each counted with the other filters applied)
+    const facet = (key, label, entries, { name = (v) => v, multi = true, limit = 8 } = {}) => {
+      if (!entries.length) return '';
+      const shown = key === 'tag' && !showMoreTags.open ? entries.slice(0, limit) : entries;
+      return html`<div class="facet"><h3 id="fh-${key}">${label}</h3><div role="group" aria-labelledby="fh-${key}">
+        ${shown.map(([v, n]) => {
+          const on = multi ? f[key].includes(v) : f[key] === v;
+          const id = `f-${key}-${String(v).replace(/[^\w-]/g, '_')}`;
+          return html`<label for="${id}"><input id="${id}" type="${multi ? 'checkbox' : 'radio'}" name="f-${key}" data-facet="${key}" value="${v}" ${on ? 'checked' : ''} /> ${name(v)} <span class="n">${n}</span></label>`;
+        })}
+        ${key === 'tag' && entries.length > limit ? html`<button type="button" class="more" data-more-tags>${showMoreTags.open ? 'Show fewer' : `Show all ${entries.length}`}</button>` : ''}
+        ${!multi && f[key] ? html`<button type="button" class="more" data-clear-facet="${key}">Any</button>` : ''}
+      </div></div>`;
+    };
+    const ex = (k) => applyFilters(base, f, k);
+    const bgEntries = [['light', ex('bg').filter((a) => (a.best_on || []).some((b) => LIGHT.includes(b))).length], ['dark', ex('bg').filter((a) => (a.best_on || []).some((b) => DARK.includes(b))).length]].filter((e) => e[1]);
+    const colName = (id) => (state.collections.find((c) => c.id === id) || {}).name || 'Collection';
+    const minors = ex('people').filter((a) => !a.contains_minors).length;
+    render($('[data-filters]', main), html`<h2>Filters</h2>
+      ${!fixedType ? facet('type', 'Type', facetCounts(ex('type'), (a) => [a.type]), { name: typeLabel }) : ''}
+      ${facet('bg', 'Works on', bgEntries, { multi: false, name: (v) => (v === 'dark' ? 'Dark backgrounds' : 'Light backgrounds') })}
+      ${facet('color', 'Colour', facetCounts(ex('color'), (a) => (a.colors || []).map((c) => c.name)))}
+      ${facet('o', 'Orientation', facetCounts(ex('o'), (a) => [a.orientation]), { name: (v) => v[0].toUpperCase() + v.slice(1) })}
+      ${!fixedCol ? facet('col', 'Collection', facetCounts(ex('col'), (a) => a.collections || []), { name: colName }) : ''}
+      ${facet('tag', 'Tags', facetCounts(ex('tag'), (a) => a.tags || []))}
+      ${facet('fmt', 'Format', facetCounts(ex('fmt'), (a) => [fmtLabel(a.format)]))}
+      ${base.some((a) => a.contains_minors) ? facet('people', 'People', minors ? [['none', minors]] : [], { multi: false, name: () => 'No students in photo' }) : ''}
+      <button type="button" class="btn primary close-filters" data-close-filters hidden>Show ${plural(list.length, 'result')}</button>`);
+    const active = [];
+    if (f.q) active.push(['q', f.q, `“${f.q}”`]);
+    for (const k of ['type', 'color', 'o', 'col', 'tag', 'fmt']) for (const v of f[k]) active.push([k, v, k === 'col' ? colName(v) : k === 'type' ? typeLabel(v) : v]);
+    if (f.bg) active.push(['bg', f.bg, f.bg === 'dark' ? 'Dark backgrounds' : 'Light backgrounds']);
+    if (f.people) active.push(['people', f.people, 'No students']);
+    render($('[data-active]', main), html`${active.map(([k, v, l]) => html`<button type="button" class="chip" data-remove="${k}" data-v="${v}" aria-label="Remove filter ${l}">${l} <span class="x" aria-hidden="true">×</span></button>`)}
+      ${active.length > 1 ? html`<button type="button" class="chip" data-clear-all>Clear all</button>` : ''}`);
+    $('[data-count]', main).textContent = `${plural(list.length, fixedType === 'font' ? 'family' : 'asset', fixedType === 'font' ? 'families' : 'assets')}${f.q ? ` for “${f.q}”` : ''}`;
+    render($('[data-results]', main), list.length ? grid(list, { view: f.view, label: title })
+      : html`<div class="empty"><h2>Nothing matches${f.q ? ` “${f.q}”` : ''}</h2><p>Try fewer filters or other words. Still missing? Ask the brand team for it.</p>
+          <p><button type="button" class="btn" data-clear-all>Clear filters</button> <button type="button" class="btn primary" data-request-q>Request this asset</button></p></div>`);
+    $('[data-close-filters]', main).hidden = !$('[data-filters]', main).classList.contains('open');
+    if (f.q) (keepFocus ? logSearch : logSearchNow)(f.q, list.length);
+    if (activeId && document.getElementById(activeId) && document.activeElement !== document.getElementById(activeId)) document.getElementById(activeId).focus();
+  };
+
+  const root = main.firstElementChild;
+  root.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('[data-facet]')) {
+      const k = t.dataset.facet;
+      if (Array.isArray(f[k])) f[k] = t.checked ? [...new Set([...f[k], t.value])] : f[k].filter((v) => v !== t.value);
+      else f[k] = t.checked ? t.value : '';
+      update();
+    }
+    if (t.matches('[data-sort]')) { f.sort = t.value; update(); }
+  });
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.remove) { const k = b.dataset.remove; if (Array.isArray(f[k])) f[k] = f[k].filter((v) => v !== b.dataset.v); else f[k] = ''; if (k === 'q') $('#in-q').value = ''; update({ keepFocus: false }); $('#in-q').focus(); }
+    if (b.hasAttribute('data-clear-all')) { Object.assign(f, { q: '', type: [], bg: '', color: [], o: [], col: [], tag: [], fmt: [], people: '' }); $('#in-q').value = ''; update({ keepFocus: false }); $('#in-q').focus(); }
+    if (b.dataset.clearFacet) { f[b.dataset.clearFacet] = ''; update(); }
+    if (b.hasAttribute('data-more-tags')) { showMoreTags.open = !showMoreTags.open; update(); }
+    if (b.dataset.view) { f.view = b.dataset.view; try { localStorage.setItem('view', f.view); } catch { /* ignore */ } $$('[data-view]', main).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); update(); }
+    if (b.hasAttribute('data-request-q')) openRequestDialog({ q: f.q, type: fixedType });
+    if (b.hasAttribute('data-open-filters')) { $('[data-filters]', main).classList.add('open'); b.setAttribute('aria-expanded', 'true'); update(); const first = $('[data-filters] input', main); if (first) first.focus(); }
+    if (b.hasAttribute('data-close-filters')) { $('[data-filters]', main).classList.remove('open'); $('[data-open-filters]', main).setAttribute('aria-expanded', 'false'); update(); $('[data-open-filters]', main).focus(); }
+  });
+  $('#in-q').addEventListener('input', debounce((e) => { f.q = e.target.value.trim(); if (f.q && !f.sort) sortSel.value = 'relevance'; update(); }, 120));
+  keyboardGrid(root);
+  update({ keepFocus: false });
+}
+
+async function categoryView(path) {
+  const hit = typeByPath(path);
+  if (!hit) return notFoundView();
+  const [key, t] = hit;
+  await loadCatalog();
+  if (!t.live && !state.catalog.some((a) => a.type === key)) {
+    render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li><li>${t.label}</li></ol>
+      <div class="empty section"><p class="eyebrow">Coming soon</p><h1>${t.label}</h1><p>${t.blurb} The brand team is preparing them; they'll appear here once approved.</p>
+      <p><button type="button" class="btn primary" data-req>Request something specific</button> <a class="btn" href="/" data-link>Back to the library</a></p></div></div>`);
+    $('[data-req]', main).addEventListener('click', () => openRequestDialog({ type: key }));
+    return;
+  }
+  const intro = { logo: 'Every approved colourway of the Yondr wordmark. Open one to see which backgrounds it suits, its colour codes and how to use it.', font: 'Yondr\'s two typefaces. Try them with your own words, see how they\'re used, and download them for your computer or the web.', photo: 'Approved photography. Each photo shows its credit, where it may be used and any consent notes. Download it at exactly the size you need.' }[key] || t.blurb;
+  await browse({ fixedType: key, title: t.label, intro, crumbs: [['/', 'Library'], [null, t.label]] });
+}
+async function searchView() {
+  const q = new URLSearchParams(location.search).get('q') || '';
+  $('#top-q').value = q;
+  await browse({ title: q ? 'Search results' : 'All assets', crumbs: [['/', 'Library'], [null, q ? 'Search' : 'All assets']] });
+}
+
+// ---------- collections ----------
+function collectionCards(cols) {
+  return html`<ul class="grid" aria-label="Collections">${cols.map((c) => html`<li><a class="tile" href="/collections/${c.slug}" data-link>
+    <div class="thumb ${c.cover && c.cover.vector ? `contain ${bgClass({ type: 'logo', is_vector: true, best_on: c.cover.best_on })}` : c.type_hint === 'font' ? 'bg-off-white' : ''}">${c.cover ? html`<img src="/files/a/${c.cover.id}/thumb${c.cover.v ? `?v=${c.cover.v}` : ''}" alt="" loading="lazy" />` : c.type_hint === 'font' && c.count ? html`<span class="font-spec" aria-hidden="true">Aa</span>` : html`<span class="placeholder">${c.count ? '' : 'Empty for now: assets appear here once imported'}</span>`}</div>
+    <span class="meta"><span class="t">${c.name}</span><span class="s">${plural(c.count, 'asset')}${c.type_hint ? ` · ${TYPES[c.type_hint] ? TYPES[c.type_hint].label : c.type_hint}` : ''}</span></span></a></li>`)}</ul>`;
+}
+async function collectionsView() {
+  await loadCatalog();
+  const cols = state.collections;
+  render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li><li>Collections</li></ol>
+    <div class="page-head"><div><h1>Collections</h1><p>Curated sets: approved shoots, themes and brand essentials.</p></div>
+    ${can('contributor') ? html`<button type="button" class="btn" data-new-col>${ICON.plus} New collection</button>` : ''}</div>
+    ${cols.length ? collectionCards(cols) : html`<div class="empty"><h2>No collections yet</h2></div>`}</div>`);
+  const nb = $('[data-new-col]', main);
+  if (nb) nb.addEventListener('click', async () => { (await import('./js/manage.js')).collectionDialog(null, () => { invalidate(); route(); }); });
+}
+async function collectionView(slug) {
+  await loadCatalog();
+  const c = state.collections.find((x) => x.slug === slug);
+  if (!c) return notFoundView();
+  await browse({ fixedCol: c.id, title: c.name, intro: c.description, eyebrow: 'Collection', crumbs: [['/', 'Library'], ['/collections', 'Collections'], [null, c.name]] });
+  if (can('admin')) {
+    const head = $('.page-head', main);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn'; b.textContent = 'Edit collection';
+    b.addEventListener('click', async () => (await import('./js/manage.js')).collectionDialog(c, () => { invalidate(); route(); }));
+    head.appendChild(b);
+  }
+  if (c.rights_default || c.people_note_default) {
+    const note = document.createElement('div');
+    note.className = 'banner green';
+    render(note, html`${ICON.info}<p>${c.rights_default ? html`<b>Usage:</b> ${c.rights_default} ` : ''}${c.people_note_default ? html`<br /><b>People:</b> ${c.people_note_default}` : ''}</p>`);
+    $('.page-head', main).after(note);
+  }
+}
+
+// ---------- my downloads ----------
+async function downloadsView() {
+  const { downloads } = await api('downloads/mine');
+  render(main, html`<div class="wrap"><div class="page-head"><div><h1>My downloads</h1><p>Everything you've downloaded, newest first. Open an asset to download it again.</p></div></div>
+    ${downloads.length ? html`<div class="tablewrap"><table><caption class="sr">Your downloads</caption><thead><tr><th scope="col"><span class="sr">Preview</span></th><th scope="col">Asset</th><th scope="col">What</th><th scope="col">When</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+      ${downloads.map((d) => html`<tr><td>${d.available && d.has_thumb && d.type !== 'font' ? html`<img class="th ${d.is_vector ? 'contain' : ''}" src="/files/a/${d.asset_id}/thumb?v=${d.v || ''}" alt="" loading="lazy" />` : ''}</td>
+        <td>${d.available ? html`<a href="/a/${d.asset_id}" data-link><b>${d.title}</b></a>` : html`<b>${d.title}</b> <span class="pill">No longer available</span>`}<br /><span class="small muted">${typeLabel(d.type)}</span></td>
+        <td>${d.kind === 'original' ? 'Original file' : d.kind === 'zip' ? 'Font family (ZIP)' : d.kind === 'file' ? `${(d.format || 'file').toUpperCase()} file` : html`${d.preset ? `${d.preset} · ` : ''}${d.width && d.height ? `${d.width}×${d.height}` : ''} ${(d.format || '').toUpperCase()}`}${d.bytes ? html`<br /><span class="small muted">${fmtBytes(d.bytes)}</span>` : ''}</td>
+        <td class="nowrap">${fmtDate(d.at)}<br /><span class="small muted">${fmtAgo(d.at)}</span></td>
+        <td>${d.available ? html`<a class="btn sm" href="/a/${d.asset_id}" data-link>Open</a>` : ''}</td></tr>`)}
+    </tbody></table></div>` : html`<div class="empty"><h2>Nothing downloaded yet</h2><p>Find a logo, font or photo and download it: it'll be listed here.</p><a class="btn primary" href="/" data-link>Browse the library</a></div>`}</div>`);
+}
+
+// ---------- requests ----------
+function openRequestDialog({ q = '', type = null } = {}) {
+  const { dlg, close } = openDialog(html`<form class="dlg" data-req-form novalidate>
+    <div class="dlg-head"><div><p class="eyebrow">Can't find it?</p><h2>Request an asset</h2></div>${closeX}</div>
+    <p class="muted">Tell the brand team what you need. They'll see it straight away and reply here (My requests).</p>
+    <div class="field"><label for="rq-what">What do you need?</label><input id="rq-what" class="input" name="what" required maxlength="300" value="${q ? `${q}` : ''}" placeholder="e.g. Yondr logo lockup with a school's crest" /></div>
+    <div class="row2">
+      <div class="field"><label for="rq-type">Type</label><select id="rq-type" class="input" name="asset_type"><option value="">Not sure</option>${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}" ${type === k ? 'selected' : ''}>${t.one}</option>`)}</select></div>
+      <div class="field"><label for="rq-by">Needed by <span class="muted">(optional)</span></label><input id="rq-by" class="input" type="date" name="needed_by" /></div>
+    </div>
+    <div class="field"><label for="rq-details">Details <span class="muted">(optional)</span></label><textarea id="rq-details" class="input" name="details" maxlength="3000" placeholder="Where will it be used? Size, format, audience…"></textarea></div>
+    <p class="field-error small" role="alert" data-err></p>
+    <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Send request</button></div>
+  </form>`, { label: 'Request an asset' });
+  dlg.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = Object.fromEntries(fd.entries());
+    if (!body.what || body.what.trim().length < 3) { $('[data-err]', dlg).textContent = 'Say what you need (a few words is fine).'; $('#rq-what').focus(); return; }
+    body.search_q = q || '';
+    try {
+      await api('requests', { method: 'POST', body });
+      close();
+      toast('Request sent to the brand team.', { action: 'See my requests', onAction: () => go('/requests') });
+    } catch (err) { $('[data-err]', dlg).textContent = err.message; }
+  });
+}
+const REQ_STATUS = { open: ['Open', 'warn'], in_progress: ['In progress', 'lichen'], done: ['Done', 'ok'], declined: ['Declined', 'danger'] };
+async function requestsView() {
+  const all = new URLSearchParams(location.search).get('all') === '1' && can('admin');
+  const { requests } = await api(`requests${all ? '?scope=all' : ''}`);
+  render(main, html`<div class="wrap"><div class="page-head"><div><h1>${all ? 'Asset requests' : 'My requests'}</h1><p>${all ? 'What colleagues asked for. Answer them, mark progress, and link the asset when it\'s in the library.' : 'Assets you asked the brand team for, and their answers.'}</p></div>
+    <div class="chips">${can('admin') ? html`<a class="chip" href="/requests" data-link aria-pressed="${!all}">Mine</a><a class="chip" href="/requests?all=1" data-link aria-pressed="${all}">Everyone's</a>` : ''}<button type="button" class="btn primary" data-new>${ICON.plus} New request</button></div></div>
+    ${requests.length ? html`<div class="list" role="list">${requests.map((r) => html`<div class="card" role="listitem" data-rid="${r.id}">
+      <div class="title-row"><h2 class="h3">${r.what}</h2><span class="pill ${REQ_STATUS[r.status][1]}">${REQ_STATUS[r.status][0]}</span></div>
+      <p class="small muted">${all ? html`${r.name || r.email} · ` : ''}${fmtDate(r.created_at)}${r.asset_type ? ` · ${typeLabel(r.asset_type)}` : ''}${r.needed_by ? html` · <b>needed by ${fmtDate(r.needed_by)}</b>` : ''}${r.search_q ? ` · searched “${r.search_q}”` : ''}</p>
+      ${r.details ? html`<p>${r.details}</p>` : ''}
+      ${r.response ? html`<div class="banner green"><p><b>Brand team:</b> ${r.response}</p></div>` : ''}
+      ${r.asset_id ? html`<p><a class="btn sm" href="/a/${r.asset_id}" data-link>Open the asset</a></p>` : ''}
+      ${all ? html`<form class="row2" data-answer="${r.id}">
+        <div class="field"><label for="st-${r.id}">Status</label><select id="st-${r.id}" class="input" name="status">${Object.entries(REQ_STATUS).map(([k, [l]]) => html`<option value="${k}" ${r.status === k ? 'selected' : ''}>${l}</option>`)}</select></div>
+        <div class="field"><label for="as-${r.id}">Asset link (id) <span class="muted">(optional)</span></label><input id="as-${r.id}" class="input" name="asset_id" value="${r.asset_id || ''}" placeholder="from the asset's address /a/…" /></div>
+        <div class="field" data-span><label for="rp-${r.id}">Reply</label><textarea id="rp-${r.id}" class="input" name="response">${r.response}</textarea></div>
+        <div><button class="btn primary sm" type="submit">Save</button></div></form>` : ''}
+    </div>`)}</div>` : html`<div class="empty"><h2>No requests ${all ? 'yet' : 'from you yet'}</h2><p>Can't find an asset? Ask for it and the brand team will see it.</p></div>`}</div>`);
+  $('[data-new]', main).addEventListener('click', () => openRequestDialog({}));
+  $$('[data-answer]', main).forEach((form) => form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(form).entries());
+    try { await api(`requests/${form.dataset.answer}`, { method: 'PATCH', body }); toast('Saved.'); await loadMe(); renderHeader(); route(); } catch (err) { showError(err); }
+  }));
+}
+
+function notFoundView() {
+  render(main, html`<div class="wrap"><div class="empty section"><h1>Page not found</h1><p>That page doesn't exist, or the link is out of date.</p><a class="btn primary" href="/" data-link>Back to the library</a></div></div>`);
+}
+
+// ---------- start ----------
+Object.assign(hooks, { go, route, request: openRequestDialog, refreshHeader: async () => { await loadMe(); renderHeader(); }, usageBanner });
+(async () => {
+  try {
+    await loadMe();
+    renderHeader();
+    await route();
+  } catch (e) {
+    showError(e);
+    render(main, html`<div class="wrap"><div class="empty section"><h1>Can't load the Asset Library</h1><p>${e.message}</p><button class="btn primary" type="button" data-retry>Try again</button></div></div>`);
+    $('[data-retry]', main).addEventListener('click', () => location.reload());
+  }
+})();
+// Silence unused-import lint in some editors (BACKGROUNDS, applyStyles, esc, STATUS_LABEL are used by other modules).
+void BACKGROUNDS; void applyStyles; void esc; void STATUS_LABEL;

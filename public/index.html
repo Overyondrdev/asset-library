@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Yondr Asset Library: https://assets.overyondrdev.com. Data from /api; app code in app.js (bulk import: import.js). -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Every approved Yondr logo, font and photo: see how to use it and download it in the size and format you need." />
+    <meta name="theme-color" content="#FAFBF7" />
+    <title>Asset Library · Yondr</title>
+    <link rel="icon" href="/brand/yondr-dark-green.svg" type="image/svg+xml" />
+    <link rel="preload" href="/brand/fonts/fraunces-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/brand/fonts/inter-tight-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/app.css?v=__HASH__" />
+    <link rel="modulepreload" href="/app.js?v=__HASH__" />
+    <script type="module" src="/app.js?v=__HASH__"></script>
+    <!-- Shared Yondr directory picker for person fields (<input data-people>; overyondr-website-v1 docs/PLATFORM.md §8). -->
+    <script src="https://auth.overyondrdev.com/people-picker.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top" id="top">
+      <div class="wrap top-row">
+        <div class="brand">
+          <a class="brand-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img src="/brand/yondr-dark-green.svg" alt="" width="96" height="23" /></a>
+          <a class="brand-app" href="/" data-link>Asset Library</a>
+        </div>
+        <form class="top-search" role="search" data-top-search hidden>
+          <label class="sr" for="top-q">Search the library</label>
+          <svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="top-q" type="search" name="q" placeholder="Find a logo, font or photo…" autocomplete="off" />
+        </form>
+        <nav class="top-nav" aria-label="Main" data-nav></nav>
+        <div class="top-actions" data-actions></div>
+        <button type="button" class="icon-btn menu-btn" data-menu aria-expanded="false" aria-controls="drawer" aria-label="Menu">
+          <svg class="i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="drawer" id="drawer" hidden data-drawer></div>
+    <main id="main" tabindex="-1"><div class="boot"><div class="spinner" role="status" aria-label="Loading"></div></div></main>
+    <footer class="site-foot">
+      <div class="wrap foot-row">
+        <p class="tagline">Be Here Now</p>
+        <small>© Yondr · For the Yondr team. Please don't share links outside Yondr.</small>
+        <nav aria-label="Footer" class="foot-nav" data-foot></nav>
+      </div>
+    </footer>
+    <div class="toasts" aria-live="polite" data-toasts></div>
+  </body>
+</html>

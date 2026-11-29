@@ -1,0 +1,65 @@
+# asset-library — instructions for Claude
+
+**Start with the [overyondrdev.com Handbook](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/handbook/README.md)**:
+the single source of truth for the platform. Read
+[docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/PLATFORM.md) before changing
+sign-in, deploys, DNS or Cloudflare settings, and
+[docs/OPERATIONS.md](https://github.com/Overyondrdev/overyondr-website-v1/blob/main/docs/OPERATIONS.md) for how
+sessions work.
+
+The Yondr Asset Library: Worker `yondr-asset-library` on **assets.overyondrdev.com**, D1 `yondr-asset-library`, private
+R2 `yondr-asset-library`, Cloudflare Images binding `IMAGES`. README.md has every feature, the resizing and cost-cap
+rules, data, roles, secrets and deploy.
+
+## Where things live
+| Path | What |
+| --- | --- |
+| `src/index.js` | Routing, sign-in gate on every request, static files, CSP |
+| `src/http.js` | CSRF rule (`X-Yondr-Assets: 1` + own Origin), JSON helpers |
+| `src/auth.js` | Who is signed in (`DEV_EMAIL` on localhost only), roles (`OWNER_EMAILS` secret + D1 `roles`) |
+| `src/assets.js` | Visibility and edit rules, catalogue, details, workflow, versions, extra files, duplicates |
+| `src/library.js` | Collections, downloads, searches, requests, Insights, People & roles |
+| `src/render.js`, `src/usage.js` | Cloudflare Images transformations, R2 rendition cache, monthly usage cap |
+| `src/uploads.js` | Single and multipart uploads to R2 |
+| `src/files.js` | Serving stored files (sandboxing CSP, attachments) |
+| `src/schema.js` | D1 schema, applied automatically; additive only (`ADDED_COLUMNS`) |
+| `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
+| `public/app.js`, `public/js/*.js` | The app (plain ES modules): shell + browse, `detail.js` (asset pages, download panel, type tester), `manage.js`, `import.js` (bulk import), `tiff.js` (TIFF decoder + EXIF), `core.js` |
+| `scripts/seed.mjs` | Seeds collections, the six wordmarks and the two typefaces (via wrangler; `--local` / `--remote`) |
+| `scripts/check.mjs` | Repo rules: syntax, Wrangler safety, additive SQL, CSP, no personal emails, secret scan |
+| `test/` | `node --test`; fake D1/R2/Images in `test/helpers.js`; TIFF fixtures written by libtiff |
+
+## Rules
+- **Sign-in on everything** except `/robots.txt`, `/brand/*` and the token-only `GET /api/ops/usage`. Pages → 302 to
+  `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback. `workers_dev` and `preview_urls` stay `false`.
+- **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of
+  its own when upstream changes.
+- **Roles are enforced in the Worker**; the page only hides. Only published, unexpired assets are visible to Viewers.
+- **Person fields use the shared directory picker** (overyondr-website-v1 docs/PLATFORM.md §8): `data-people` on the
+  input, `https://auth.overyondrdev.com/people-picker.js` in `public/index.html`, the auth host in the CSP's
+  `script-src`/`connect-src`. No `<datalist>`s or staff dropdowns.
+- **Data is additive**: new tables/nullable columns only; assets are archived, never deleted; stored files are never
+  deleted (`npm run check` enforces it). Locally use `--local`; remote database commands only with the owner's say-so.
+- **Cost guard**: every new Cloudflare Images derivative goes through `getOrCreateRendition`/`makeMaster` (cached,
+  counted, capped). Don't call `env.IMAGES` anywhere else, and keep vector rasterising and previews in the browser.
+- CSP-clean front end: no inline scripts or `style=` attributes (use `data-bg`/`data-w`… applied via the CSSOM);
+  render with the escaping `html` template from `public/js/core.js`. Accessible (keyboard, focus, labels, ARIA),
+  works at 375 px, `prefers-reduced-motion` respected, Yondr Brand Guidelines v1.0 (Fraunces + Inter Tight).
+- Never invent brand rules, statistics or licence terms: guidance comes from the brand guidelines or the brand team.
+- **Never commit secrets, personal email addresses or client data** (this repository is public). Owners are the
+  `OWNER_EMAILS` secret or D1 rows. Tests and examples use the fictional people allowed in `scripts/check.mjs`.
+- No runtime dependencies (ask first). `wrangler` is the only dev dependency. Keep `public/` under 1 MB.
+- **Docs move with code**: README.md (and the handbook in `overyondr-website-v1`, via the hub) in the same PR.
+
+## How to ship a change
+1. Branch from `main` (`feature/<name>`, `fix/<thing>`).
+2. `npm ci` (first time), `npm run check`, `npm test`, `npm run deploy:dry`. All must pass. Look at it in
+   `npm run dev` at desktop width and 375 px.
+3. Commit, push, open a PR into `main` using `.github/pull_request_template.md`. Never push or force-push `main`.
+4. **When the PR is ready, merge it yourself (squash) — don't wait for the owner** (owner's standing instruction,
+   OPERATIONS.md §2): ready = the **build** check green, branch up to date with `main`, docs updated, no open review
+   questions. Still **ask first** for: DNS or Access changes, moving or attaching domains, deleting data or databases,
+   sign-in or secret changes, new secrets or tokens, raising spend (e.g. Cloudflare Images plan), and anything the
+   owner asked to approve.
+5. Deploy: `npm run deploy` (README "Deploy"), then check https://assets.overyondrdev.com signed out (sign-in page)
+   and signed in, and say what you checked. Delete the merged branch.
