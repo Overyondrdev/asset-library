@@ -1,0 +1,96 @@
+// yondr-asset-library: the Yondr Asset Library on https://assets.overyondrdev.com.
+//   /, /c/*, /a/*, ...   the app (one page, app.js); every path needs the Yondr sign-in
+//   /api/*               the JSON API (./api.js; CSRF rule in ./http.js; roles in ./assets.js and ./library.js)
+//   /files/*             stored files of assets the person may see (./files.js)
+//   GET /api/ops/usage   transformation usage for Yondr Ops (no personal data), with the X-Ops-Token header
+//   /robots.txt, /brand/*  public static files (wordmarks and the UI fonts)
+// Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
+import { handleApi } from './api.js';
+import { currentUser, roleOf } from './auth.js';
+import { serveFiles } from './files.js';
+import { COMMON, csrfProblem, json } from './http.js';
+import { ensureSchema } from './schema.js';
+import { FILES } from './static.generated.js';
+import { opsUsage } from './usage.js';
+import { safeEqual } from './util.js';
+import { loginUrl } from './yondr-session.js';
+
+const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+)$/;
+// auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
+const PEOPLE = 'https://auth.overyondrdev.com';
+const CSP = `default-src 'none'; script-src 'self' ${PEOPLE}; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${PEOPLE}; media-src 'self' blob:; ` +
+  "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js)$/;
+
+function cacheControl(path, versioned) {
+  if (path.startsWith('/brand/')) return 'public, max-age=2592000';
+  if (path === '/index.html') return 'private, no-cache';
+  // app.js/app.css are referenced with ?v=<hash> (immutable); modules under /js/ are revalidated (ETag → 304).
+  if (APP_FILE.test(path)) return versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache';
+  return 'public, max-age=86400';
+}
+
+const bytesCache = new Map();
+function fileBody(path, f) {
+  if (f.text != null) return f.text;
+  if (!bytesCache.has(path)) bytesCache.set(path, Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)));
+  return bytesCache.get(path);
+}
+function serveStatic(request, path) {
+  const f = FILES[path];
+  if (!f) return notFound();
+  const headers = { ...COMMON, 'content-type': f.type, 'cache-control': cacheControl(path, new URL(request.url).searchParams.has('v')), etag: f.etag };
+  if (path.endsWith('.html')) { headers['content-security-policy'] = CSP; headers['x-frame-options'] = 'DENY'; }
+  if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
+  return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
+}
+function notFound() {
+  return new Response('Not found', { status: 404, headers: { ...COMMON, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+}
+// App routes (client-side): anything without a file extension outside /api and /files.
+const APP_ROUTE = /^\/(?:[a-z0-9-]+(?:\/[\w%.-]*)*)?$/i;
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const method = request.method;
+    const isApi = path.startsWith('/api/');
+    try {
+      if ((method === 'GET' || method === 'HEAD') && PUBLIC_FILE.test(path)) return serveStatic(request, path);
+
+      // Server-to-server, read-only, no personal data: Yondr Ops reads transformation usage with a shared token.
+      if (method === 'GET' && path === '/api/ops/usage') {
+        if (env.OPS_READ_TOKEN && safeEqual(request.headers.get('x-ops-token') || '', env.OPS_READ_TOKEN)) {
+          await ensureSchema(env.DB);
+          return json(await opsUsage(env));
+        }
+        return json({ error: 'Missing or wrong X-Ops-Token.' }, 401);
+      }
+
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) {
+        if (!isApi && (method === 'GET' || method === 'HEAD')) return new Response(null, { status: 302, headers: { location: loginUrl(request), 'cache-control': 'no-store' } });
+        return json({ error: 'Please sign in with your Yondr Google account.' }, 401);
+      }
+
+      if (isApi || path.startsWith('/files/')) {
+        await ensureSchema(env.DB);
+        user.role = await roleOf(env, user.email);
+      }
+      if (isApi) {
+        const problem = csrfProblem(request, env);
+        if (problem) return json({ error: problem }, 403);
+        return await handleApi(request, env, ctx, path.slice('/api/'.length), user);
+      }
+      if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed' }, 405);
+      if (path.startsWith('/files/')) return await serveFiles(request, env, user, path, ctx);
+      if (APP_FILE.test(path)) return serveStatic(request, path);
+      if (path === '/index.html' || APP_ROUTE.test(path)) return serveStatic(request, '/index.html');
+      return notFound();
+    } catch (e) {
+      console.error('request failed', method, path, e && e.stack);
+      return json({ error: 'Something went wrong. Please try again.' }, 500);
+    }
+  },
+};
