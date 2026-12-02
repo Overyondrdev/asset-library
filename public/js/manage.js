@@ -46,7 +46,7 @@ export async function manageView(main) {
     render($('[data-statuses]', root), html`${[['all', 'All'], ['draft', 'Drafts'], ['review', 'In review'], ['published', 'Published'], ...(admin ? [['archived', 'Archived']] : [])].map(([k, l]) => html`<button type="button" role="radio" aria-checked="${f.status === k}" data-status="${k}">${l} <span class="count">${c[k]}</span></button>`)}`);
     render($('[data-batch]', root), f.ids.length ? html`<div class="banner green">${ICON.info}<p>Showing the <b>${plural(f.ids.length, 'asset')}</b> you just uploaded. Fix titles and tags, set rights for all of them, then ${admin ? 'approve' : 'submit'} them. <a href="/manage" data-link>Show everything</a></p></div>` : '');
     const list = shown();
-    render($('[data-table]', root), list.length ? html`<div class="tablewrap"><table><caption class="sr">Assets to manage</caption><thead><tr>
+    render($('[data-table]', root), list.length ? html`<div class="tablewrap" tabindex="0" role="region" aria-label="Assets to manage"><table><caption class="sr">Assets to manage</caption><thead><tr>
         <th scope="col"><label class="check"><input type="checkbox" data-all aria-label="Select all shown" ${list.length && list.every((a) => sel.has(a.id)) ? 'checked' : ''} /></label></th>
         <th scope="col"><span class="sr">Preview</span></th><th scope="col">Title</th><th scope="col">Tags</th><th scope="col">Collections &amp; rights</th><th scope="col">Status</th></tr></thead><tbody>
       ${list.map((a) => { const e = edits.get(a.id) || {}; return html`<tr data-row="${a.id}">
@@ -302,13 +302,13 @@ export async function insightsView(main) {
     <div class="two section">
       <div class="card"><h2 class="h3">Top assets</h2>${d.top.length ? html`<ol class="list">${d.top.map((r) => html`<li class="file-row"><span>${r.has_thumb && r.type !== 'font' ? html`<img class="th ${r.is_vector ? 'contain' : ''}" src="/files/a/${r.id}/thumb?v=${r.v || ''}" alt="" width="48" height="36" loading="lazy" />` : ''}</span><a href="/a/${r.id}" data-link>${r.title}</a><span class="pill">${fmtNum(r.n)}</span></li>`)}</ol>` : html`<p class="muted">No downloads yet.</p>`}</div>
       <div class="card"><h2 class="h3">Searches with no results</h2><p class="small muted">Gaps in the library: things people looked for and didn't find.</p>
-        ${d.no_results.length ? html`<div class="tablewrap"><table><thead><tr><th scope="col">Search</th><th scope="col">Times</th><th scope="col">Last</th></tr></thead><tbody>${d.no_results.map((r) => html`<tr><td><b>${r.q}</b></td><td>${r.n}</td><td class="nowrap">${fmtAgo(r.last)}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">None: every search found something.</p>`}</div>
+        ${d.no_results.length ? html`<div class="tablewrap" tabindex="0" role="region" aria-label="Searches with no results"><table><thead><tr><th scope="col">Search</th><th scope="col">Times</th><th scope="col">Last</th></tr></thead><tbody>${d.no_results.map((r) => html`<tr><td><b>${r.q}</b></td><td>${r.n}</td><td class="nowrap">${fmtAgo(r.last)}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">None: every search found something.</p>`}</div>
     </div>
     <div class="two section">
       <div class="card"><h2 class="h3">Downloads by type</h2>${bars(d.by_type, (r) => typeLabel(r.k))}</div>
       <div class="card"><h2 class="h3">Downloads by format</h2>${bars(d.by_format, (r) => String(r.k).toUpperCase())}</div>
       <div class="card"><h2 class="h3">Sizes people download</h2>${bars(d.by_size)}</div>
-      <div class="card"><h2 class="h3">Top searches</h2>${d.top_searches.length ? html`<div class="tablewrap"><table><thead><tr><th scope="col">Search</th><th scope="col">Times</th><th scope="col">Avg. results</th></tr></thead><tbody>${d.top_searches.map((r) => html`<tr><td>${r.q}</td><td>${r.n}</td><td>${r.avg_results}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">No searches yet.</p>`}</div>
+      <div class="card"><h2 class="h3">Top searches</h2>${d.top_searches.length ? html`<div class="tablewrap" tabindex="0" role="region" aria-label="Top searches"><table><thead><tr><th scope="col">Search</th><th scope="col">Times</th><th scope="col">Avg. results</th></tr></thead><tbody>${d.top_searches.map((r) => html`<tr><td>${r.q}</td><td>${r.n}</td><td>${r.avg_results}</td></tr>`)}</tbody></table></div>` : html`<p class="muted">No searches yet.</p>`}</div>
     </div>
     <div class="two section">
       <div class="card"><h2 class="h3">Library</h2><dl class="kv">${Object.entries(STATUS_LABEL).map(([k, l]) => html`<dt>${l}</dt><dd>${fmtNum(d.library[k] || 0)}</dd>`)}</dl></div>
@@ -341,7 +341,7 @@ export async function peopleView(main) {
         <dt>Brand admin</dt><dd>Approves and publishes, edits any asset, archives, manages collections, roles and requests, sees Insights.</dd>
         <dt>Owner</dt><dd>Everything, plus settings (like the monthly transformation cap) and owners.</dd></dl></div>
     </div>
-    <div class="tablewrap section"><table><caption class="sr">People with a role</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last seen</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+    <div class="tablewrap section" tabindex="0" role="region" aria-label="People with a role"><table><caption class="sr">People with a role</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last seen</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
       ${d.people.map((p) => html`<tr><td><b>${p.name || p.email}</b>${p.name ? html`<br /><span class="small muted">${p.email}</span>` : ''}</td>
         <td>${p.source === 'secret' ? html`<span class="pill dark">Owner</span> <span class="small muted">(set in the Worker secret)</span>`
           : html`<label class="sr" for="r-${p.email}">Role for ${p.email}</label><select id="r-${p.email}" class="input" data-role="${p.email}" ${p.role === 'owner' && !owner ? 'disabled' : ''}>${['contributor', 'admin', ...(owner || p.role === 'owner' ? ['owner'] : [])].map((r) => html`<option value="${r}" ${p.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select>`}</td>
@@ -383,7 +383,7 @@ export async function settingsView(main) {
       </form>
     </div>
     <div class="card section"><h2 class="h3">For Yondr Ops</h2><p class="small">Transformation usage (no personal data) is available as JSON at <code>GET /api/ops/usage</code> with the header <code>X-Ops-Token</code> (the Worker secret <code>OPS_READ_TOKEN</code>), so Ops can alert before the cap.</p></div>
-    <div class="card section"><h2 class="h3">Recent changes (audit log)</h2><div class="tablewrap"><table><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Item</th></tr></thead><tbody>
+    <div class="card section"><h2 class="h3">Recent changes (audit log)</h2><div class="tablewrap" tabindex="0" role="region" aria-label="Recent changes"><table><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Item</th></tr></thead><tbody>
       ${s.audit.map((r) => html`<tr><td class="nowrap">${fmtAgo(r.at)}</td><td>${r.actor}</td><td>${r.action}</td><td class="small">${r.target && /^[a-z0-9]{10}$/.test(r.target) ? html`<a href="/a/${r.target}" data-link>${r.target}</a>` : r.target || ''}</td></tr>`)}
     </tbody></table></div></div></div>`);
   const form = $('[data-settings]', main);
