@@ -253,7 +253,13 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 **End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
 the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
-test session) and `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+test session), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+**Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px): no
+horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
+no heading, label, button or link clipped without an ellipsis; nothing to press or read in the strip at the right edge
+where the feedback tab sits. It measures boxes, not pixels, so it is deterministic. The rule behind it (handbook 13):
+previews and text never overlap, and pages leave room for the feedback tab (`--tab-room` in `public/app.css`). The
+helper has no app imports: other portals can copy it and call `expectCleanLayout(page, 'home at 375')`.
 The workflow `.github/workflows/e2e-staging.yml` runs them after each staging deploy, on weekday mornings and on demand;
 it is skipped with a notice until the repository secret exists. **The one owner step**: open
 https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
