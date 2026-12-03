@@ -17,10 +17,10 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 | | Asset pages: big preview on Paper / Dark Green / Off-White / Black / White / Lichen / checkerboard; **Use this when… / Don't use it for…**; **Best on**; clear space and minimum size (logos; links to the Logo guidelines); colour codes with copy buttons; credit, rights holder, allowed uses, rights expiry, students/consent note; details; other colours of the logo / same collection |
 | | **Download panel**: presets (Web, Social square 1080×1080, Story 1080×1920, LinkedIn 1200×627, Slide 1920×1080, Email header 600 wide, Print/original); custom size in px, %, inches or mm at a chosen dpi, with locked proportions; fit (fit inside / fill & crop around the focal point / pad with a colour); format (SVG, PNG, JPG, WebP, AVIF); transparent or brand-colour background; quality; shows the output size and estimated file size first; **Download original** always |
 | | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence, family ZIP (desktop variable TTFs + web WOFF2s + OFL), web embed snippets (Google Fonts, self-host, CSS) |
-| | My downloads; "Can't find it?" requests (and My requests) |
+| | My downloads; "Can't find it?" requests (and My requests, with a link to create a Marketing Request when something has to be made); the Feedback tab |
 | Contributor | Bulk import (files and whole folders), edit own drafts, submit for review, new versions, extra files (EPS/PDF/AI/PNG lockups) |
-| Brand admin | Review & approve (bulk edit titles, tags, rights; bulk approve), edit any asset, archive/restore, collections, requests inbox, **Insights**, People & roles, usage |
-| Owner | Everything, plus Settings (the monthly transformation cap) and owners |
+| Brand admin | Review & approve (bulk edit titles, tags, rights; bulk approve), return to draft with a note, edit any asset, archive/restore, collections, requests inbox, **Insights**, People & roles, usage |
+| Owner | Everything, plus Settings (the monthly transformation cap, **Require review before publishing**) and owners |
 
 ## How resizing works (Cloudflare Images)
 
@@ -66,7 +66,8 @@ derivative per calendar month (UTC) in `transform_usage`:
 6. **Folders → collections and tags**: a folder path maps onto the collection whose "import folders" (or name) it
    contains (longest match wins); unmatched folders become new collections (you can change each mapping before
    uploading); folder names become tags. Collection defaults fill rights wording and the students/consent note.
-7. Assets are created as **drafts** (or submitted, or published by admins), then reviewed on **Review & manage**.
+7. Assets are created as **drafts** (or submitted, or published by admins unless review is required), then reviewed on
+   **Review & manage**.
 
 Seeded collections for the approved photography: Ravenscroft — approved selects / approved images (students note
 **on**), Curated stock — Education / Concert & Experience / Home / Commercial / Ambient & Textural, Education —
@@ -82,7 +83,64 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
   `transform_usage`.
 - **R2 `yondr-asset-library`** (private): `u/…` uploads (originals, thumbnails, previews, masters, extra files),
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
-- Workflow: Draft → In review → Published → Archived. Nothing is hard-deleted.
+- Workflow: Draft → In review → Published → Archived. Nothing is hard-deleted. `notify_log` records who was emailed
+  about what (for the "at most once" rules below); `settings` also holds `job:daily` (the day the daily jobs last ran).
+
+## Review before publishing (owner setting)
+
+**Settings & usage → Require review before publishing** (`require_review`, owners only, audited). **Off by default**,
+which is how the library has always worked: a Brand admin can publish a draft directly, or upload straight to
+Published. **On**: every asset goes through **In review** first. A Brand admin submits their own draft like anyone else,
+"Approve & publish" only works on assets In review (the API answers 400 for a draft), and uploads marked "Publish
+straight away" go to In review instead (the option is hidden). Assets already published stay published.
+
+## Notifications (email)
+
+Sent by `src/notify.js` through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6),
+from **"Yondr Asset Library" <assets@overyondrdev.com>**, one email per person, replies going to the person who acted.
+The library has no in-app inbox: the counts in the menu (Review & manage, Asset requests) are the in-app side.
+
+| When | Who is told |
+| --- | --- |
+| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners (at most one email per person submitting every 15 minutes; it says more may follow) |
+| Someone asks for an asset ("Can't find it?") | Brand admins and owners |
+| An asset is published | Its uploader (one email for a bulk approval) |
+| An asset is returned to draft | Its uploader, with the Brand admin's note |
+| A request gets a new reply, or is marked done / declined | The person who asked |
+| A published asset's rights end within **14 days** | Its uploader, Brand admins and owners: once per asset and expiry date, one email per person listing them |
+
+Nobody is emailed about their own action. **Email is off until the owner adds the key**: `EMAIL_ENABLED` is `"on"` in
+`wrangler.jsonc`, but nothing is sent while the `RESEND_API_KEY` secret is missing (Settings & usage → Email
+notifications shows which). Turning it on later doesn't send a backlog: every notification is logged in `notify_log`
+whether or not it was sent. **Owner steps**: Resend → API Keys → *Create API key*, permission **Sending access**, domain
+`overyondrdev.com`, name `yondr-asset-library` → Cloudflare → Workers → yondr-asset-library → Settings → Variables and
+Secrets → *Add*, type **Secret**, name `RESEND_API_KEY` (or `npx wrangler secret put RESEND_API_KEY`). If work inboxes
+don't receive the emails, Google Workspace needs `overyondrdev.com` on its approved-senders list (IT: Admin console →
+Gmail → Spam).
+
+**Daily jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
+so the rights-expiry check runs once per UTC day on the first API request of the day, in the background. A row in
+`settings` (`job:daily`) makes sure only one request a day runs it.
+
+## "Can't find it?" and Marketing Requests
+
+Requests stay in the library's own queue: Brand admins answer them on **Asset requests** (status, reply, the asset that
+answers it). When something has to be **made** (a shoot, a design), people continue in Marketing Requests
+(requests.overyondrdev.com): the request dialog links to it, and each open request has **Create a marketing request**,
+a link that starts a new request of the closest type (`/new/<type>?title=…`; Marketing Requests doesn't read the
+title yet, see Later; photo and product shots →
+Photography, video → Video, icons → Graphic design, everything else → Brand files or templates; `marketingRequestUrl`
+in `src/library.js`). A Brand admin can note the Marketing Requests ref (`MR-1042`) on the library request
+(`forwarded_to` / `forwarded_ref`); the requester then sees the link. There is no server-to-server forwarding: Marketing
+Requests has no service binding or internal API, and its API accepts only the person's own session with its CSRF rule.
+
+## Feedback
+
+The **Feedback** tab is the Yondr feedback tool (`<script src="https://feedback.overyondrdev.com/widget.js"
+data-project="assets">` in `public/index.html`), with the library's own feedback types and "Which part?" list (in
+`Overyondrdev/yondr-feedback`). The page's CSP allows `https://feedback.overyondrdev.com` for scripts, connections,
+images and fonts, and inline styles (the widget styles its Shadow DOM); this app's own markup still has no inline
+scripts or styles. Ops' auto-fix triage maps the project `assets` to this repository.
 
 ## Roles
 
@@ -105,7 +163,9 @@ People & roles uses the shared directory picker.
 - Static files are bundled into the Worker (`scripts/build-static.mjs` → `src/static.generated.js`), so they are
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin`. No CORS.
-- CSP: `script-src 'self' https://auth.overyondrdev.com`, `connect-src` likewise, no inline scripts or styles.
+- CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise,
+  `style-src 'self' 'unsafe-inline'` (for the feedback widget only); no inline scripts, and no inline styles in this
+  app's markup (`npm run check`).
   Stored files are served with a sandboxing CSP and `nosniff`; anything not an image/PDF/video/audio/font is an
   attachment; SVGs with scripts are refused at import; HTML/XML uploads are stored as `application/octet-stream`.
 - `workers_dev` and `preview_urls` are `false`. `DEV_EMAIL` is honoured on localhost only.
@@ -116,6 +176,7 @@ People & roles uses the shared directory picker.
 | --- | --- | --- |
 | `OWNER_EMAILS` | Owners (bootstrap; more can be added in People & roles) | comma-separated addresses, e.g. `name@overyondr.com,you@overyondr.com` |
 | `OPS_READ_TOKEN` | Optional: lets Yondr Ops read `GET /api/ops/usage` | a long random string |
+| `RESEND_API_KEY` | Email notifications (README "Notifications"); until it is set, nothing is sent | a Resend API key with **Sending access** to `overyondrdev.com` |
 
 Set with `npx wrangler secret put OWNER_EMAILS` (or Cloudflare → Workers → yondr-asset-library → Settings →
 Variables and Secrets, type **Secret**). Never in `wrangler.jsonc` (the check fails).
@@ -132,20 +193,56 @@ node scripts/seed.mjs --local --logos <folder with the 6 wordmark SVGs>
 Locally, the footer has an "Act as" switcher (localhost only) to try the roles with fictional people. The local
 Images simulation supports resizing and format changes; fit/gravity/background are exact only on Cloudflare.
 
-Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP rules, no personal emails, secret scan),
-`npm test` (Worker end-to-end, render rules, TIFF decoder against libtiff-written files, importer helpers),
-`npm run deploy:dry`.
+Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP rules, no personal emails, secret scan,
+staging guard rails), `npm test` (Worker end-to-end, render rules, TIFF decoder against libtiff-written files, importer
+helpers, notifications and the review setting, the staging twin), `npm run deploy:dry`.
+
+## Staging
+
+**https://staging-assets.overyondrdev.com** is the staging twin: Worker `yondr-asset-library-staging` (`env.staging` in
+`wrangler.jsonc`), its own D1 `yondr-asset-library-staging` and R2 `yondr-asset-library-staging`, fictional people
+only, a red **STAGING · test data** ribbon on every page. **Every change goes there first** (`npm run deploy:staging`),
+then the end-to-end tests run, then it goes live. Everything staging-only is in `src/staging.js`, behind
+`STAGING = "1"` (only `env.staging` sets it; `npm run check:staging` fails the build if production ever gets it).
+
+- **Sample library**: the seed's collections, the six wordmark colourways and the two typefaces (`scripts/seed-data.mjs`,
+  shared with `scripts/seed.mjs`; files from `public/brand`), plus four small generated sample photos (one In review,
+  one whose rights end in 7 days). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
+  loads it again.
+- **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner).
+- **Test sign-in**: a `yondr_test_session` cookie for those people only, signed with a staging-only key
+  (`STAGING_TEST_JWK` / secret `STAGING_TEST_PRIVATE_JWK`) and checked with the unchanged `src/yondr-session.js`.
+  `POST /__staging/test-login` hands one out to the tests (CI key) or to a real owner (**Staging tools** →
+  *Try it as someone else*, 2 hours). The live library has no `STAGING`, so it never accepts one.
+- **No email**: everything the library would send is kept in the **Outbox** (`/__staging/outbox`).
+- **Cloudflare Images**: the same account allowance as the live library, so staging's cap is **100** new sizes a month
+  (`npm run check` refuses more). The end-to-end tests make one a run.
+- **Tools** (`/__staging/`): owners signed in with their own account create and revoke CI keys and act as a test person.
+  `POST /__staging/reset`, `/__staging/fixture` and `/__staging/run-daily` need a CI key. In production every
+  `/__staging/` path is a 404.
+- Staging secrets (`npx wrangler secret put NAME --env staging`): `STAGING_TEST_PRIVATE_JWK`, `OWNER_EMAILS`. Never
+  `RESEND_API_KEY`.
+
+**End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
+→ submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
+the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
+test session). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+The workflow `.github/workflows/e2e-staging.yml` runs them after each staging deploy, on weekday mornings and on demand;
+it is skipped with a notice until the repository secret exists. **The one owner step**: open
+https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
+Settings → Secrets and variables → Actions → New repository secret `STAGING_TEST_SESSION_KEY`, paste.
 
 ## Deploy
 
-`CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=3fac6c19097c5692e17198cffa818085 npm run deploy` (runs the checks and
-tests, then `wrangler deploy`). Check https://assets.overyondrdev.com signed out (→ sign-in page) and signed in.
+Staging first: `CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=3fac6c19097c5692e17198cffa818085 npm run deploy:staging`,
+then the end-to-end tests. Live: `CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=3fac6c19097c5692e17198cffa818085 npm run deploy` (runs the checks and
+tests, then `wrangler deploy`). After merging, deploy `main` to staging again so the twin matches live. Check https://assets.overyondrdev.com signed out (→ sign-in page) and signed in.
 Roll back: Ops → Deploys, or Cloudflare → Workers → yondr-asset-library → Deployments.
 
 Seed (idempotent; this app's own database and bucket): `node scripts/seed.mjs --remote --logos <dir>`.
 
 ## Later (hooks left in place)
 
-- Requests → Marketing Requests: `forwardRequest()` in `src/library.js` (`requests.forwarded_to/forwarded_ref`).
+- Marketing Requests could read `?title=` on `/new/<type>` to fill in the title (the library's links already send it).
 - Ops alert on the usage endpoint (`GET /api/ops/usage`).
 - More types (icons, templates, video, documents): the data model and importer already take them.

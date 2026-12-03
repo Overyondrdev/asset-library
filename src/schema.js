@@ -186,7 +186,7 @@ export const SCHEMA = [
     at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS searches_at ON searches(at)`,
-  // "Can't find it?" requests. forwarded_to / forwarded_ref are the hook for sending them to Marketing Requests later.
+  // "Can't find it?" requests. forwarded_to / forwarded_ref: set when a Brand admin notes the Marketing Requests ref it went to.
   `CREATE TABLE IF NOT EXISTS requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     what TEXT NOT NULL,
@@ -236,6 +236,17 @@ export const SCHEMA = [
     refused INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
+  // Emails the library decided to send (src/notify.js, src/daily.js): for "at most once" rules (expiry reminders once
+  // per asset and date; review emails at most every 15 minutes per submitter). Written whether or not email is on.
+  `CREATE TABLE IF NOT EXISTS notify_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                 -- submitted | approved | returned | request_new | request_answer | expiring
+    recipient TEXT NOT NULL,
+    ref TEXT,                           -- what it was about, when it must not repeat (e.g. <asset>:<expiry date>)
+    actor TEXT,
+    at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log(kind, recipient, ref, at)`,
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.

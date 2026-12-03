@@ -7,3 +7,5 @@ src/static.generated.js
 .env.*
 .DS_Store
 .seed/
+test-results/
+playwright-report/

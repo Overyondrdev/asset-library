@@ -42,7 +42,10 @@ if (!readFileSync(join(ROOT, 'src/yondr-session.js'), 'utf8').includes('Source o
 // 4. Additive-only data: no DROP anywhere; DELETE only on link tables (tags, collection membership) and roles.
 //    Assets, versions, files, downloads, requests and the audit log are never deleted (archive instead).
 const DELETE_OK = new Set(['asset_tags', 'asset_collections', 'roles']);
-for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js'))) {
+// The one exception: src/staging.js empties the STAGING twin's own database and bucket (POST /__staging/reset, CI key,
+// refused unless STAGING = "1"; test/staging.test.js checks it never runs in production).
+const STAGING_ONLY_FILE = 'src/staging.js';
+for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js') && f !== STAGING_ONLY_FILE)) {
   readFileSync(join(ROOT, f), 'utf8').split('\n').forEach((line, i) => {
     if (/^\s*\/\//.test(line)) return;
     if (/\bDROP\s+(TABLE|VIEW|INDEX|TRIGGER|COLUMN)/i.test(line)) problems.push(`${f}:${i + 1}: DROP is not allowed (schema changes are additive only)`);
@@ -54,11 +57,21 @@ for (const f of files.filter((f) => f.startsWith('src/') && f.endsWith('.js'))) 
   });
 }
 
+// 4b. src/staging.js: every destructive function checks the STAGING flag first.
+{
+  const st = readFileSync(join(ROOT, STAGING_ONLY_FILE), 'utf8');
+  for (const fn of ['resetStaging', 'loadFixture']) {
+    const m = st.match(new RegExp(`export async function ${fn}\\([^)]*\\) \\{\\n\\s*if \\(!isStaging\\(env\\)\\) throw`));
+    if (!m) problems.push(`${STAGING_ONLY_FILE}: ${fn} must start with "if (!isStaging(env)) throw"`);
+  }
+}
+
 // 5. Browser code: no inline scripts or style attributes in the HTML (CSP), and the people picker is loaded.
 const html = readFileSync(join(ROOT, 'public/index.html'), 'utf8');
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) problems.push('public/index.html: no inline <script> (CSP)');
 if (/\sstyle=/i.test(html)) problems.push('public/index.html: no style="" attributes (CSP)');
 if (!html.includes('https://auth.overyondrdev.com/people-picker.js')) problems.push('public/index.html: load the shared people picker (docs/PLATFORM.md §8)');
+if (!/<script src="https:\/\/feedback\.overyondrdev\.com\/widget\.js" data-project="assets"/.test(html)) problems.push('public/index.html: embed the feedback widget (data-project="assets")');
 for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js'))) {
   const t = readFileSync(join(ROOT, f), 'utf8');
   if (/<datalist/i.test(t)) problems.push(`${f}: no <datalist> for people (use the shared picker)`);
@@ -67,7 +80,9 @@ for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js')
 
 // 6. Text-file content rules. This repository is public: no personal email addresses (tests use fictional people).
 const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'ada.owner@overyondr.com', 'ben.admin@overyondr.com',
-  'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'sam@overyondr.com', 'cora.contrib@overyondr.com', 'marketing@overyondr.com']);
+  'cy.staff@overyondr.com', 'dee.new@overyondr.com', 'sam@overyondr.com', 'cora.contrib@overyondr.com', 'marketing@overyondr.com',
+  // staging test people (src/test-people.js)
+  'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');

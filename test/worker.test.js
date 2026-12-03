@@ -25,7 +25,7 @@ test('an expired or foreign session is refused; a personal domain is refused', a
   assert.equal(r.status, 401);
 });
 
-test('pages get a strict CSP that allows the people picker', async () => {
+test('pages get a strict CSP that allows the people picker and the feedback widget', async () => {
   const env = await makeEnv();
   const r = await call(env, worker, '/');
   assert.equal(r.status, 200);
@@ -33,6 +33,11 @@ test('pages get a strict CSP that allows the people picker', async () => {
   assert.match(csp, /script-src 'self' https:\/\/auth\.overyondrdev\.com/);
   assert.match(csp, /connect-src 'self' https:\/\/auth\.overyondrdev\.com/);
   assert.match(csp, /frame-ancestors 'none'/);
+  // the feedback widget (script, API, screenshots, fonts); no inline scripts
+  assert.match(csp, /script-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com;/);
+  assert.match(csp, /connect-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/feedback\.overyondrdev\.com;/);
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe/);
+  assert.match(new TextDecoder().decode(r.bytes), /<script src="https:\/\/feedback\.overyondrdev\.com\/widget\.js" data-project="assets" defer><\/script>/);
   assert.equal(r.res.headers.get('x-robots-tag'), 'noindex, nofollow');
 });
 

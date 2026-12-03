@@ -1,11 +1,14 @@
 // Assets: who can see and change what, the catalogue, details, creating and editing, the workflow, versions and
 // extra files. Roles are enforced here (server-side); the browser only hides what people can't do.
-//   Workflow: draft → review → published → archived (soft; nothing is ever hard-deleted).
+//   Workflow: draft → review → published → archived (soft; nothing is ever hard-deleted). With the owner setting
+//   "Require review before publishing" (require_review) on, Brand admins can only publish assets that are In review.
 //   Viewers see published assets whose rights haven't expired. Contributors also see their own drafts.
 //   Brand admins and owners see everything (expired and archived assets flagged).
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, notFound } from './http.js';
+import { notifyTransitions } from './notify.js';
 import { BINDING_INPUT_LIMIT, makeMaster, transformInput, TRANSFORMABLE } from './render.js';
+import { getSettings } from './settings.js';
 import { claimUpload } from './uploads.js';
 import { audit, newId, nowIso, parseJson, str, today } from './util.js';
 
@@ -25,6 +28,11 @@ export function canSee(user, a) {
 export function canEdit(user, a) {
   if (atLeast(user, 'admin')) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
+}
+
+/** Is "Require review before publishing" on? (Owner setting; off by default.) */
+export async function reviewRequired(env) {
+  return (await getSettings(env)).require_review === 1;
 }
 
 export async function loadAsset(env, id) {
@@ -123,6 +131,7 @@ export async function detail(env, user, id, ctx) {
     files: files.results.map((f) => ({ ...f, meta: parseJson(f.meta, {}) })),
     related: related.slice(0, 12),
     can: { edit: editable, publish: atLeast(user, 'admin'), archive: atLeast(user, 'admin'), submit: editable && a.status === 'draft' },
+    review_required: await reviewRequired(env),
     render: { server: !inputInfo.problem, reason: inputInfo.problem || null, vector: !!a.is_vector },
   };
 }
@@ -206,12 +215,14 @@ async function addVersion(env, user, a, b, versionNo, claimed) {
   return v;
 }
 
-export async function createAsset(env, user, b) {
+export async function createAsset(env, user, b, ctx) {
   if (!atLeast(user, 'contributor')) throw forbidden('Ask a Brand admin to make you a Contributor to upload assets.');
   const f = fieldsFrom(b, user, { creating: true });
   const id = newId(10);
   const now = nowIso();
   let status = b.status === 'review' ? 'review' : b.status === 'published' && atLeast(user, 'admin') ? 'published' : 'draft';
+  // With review required, nothing is uploaded straight to Published: it goes to In review instead.
+  if (status === 'published' && (await reviewRequired(env))) status = 'review';
   const row = { description: '', use_when: '', dont_use: '', best_on: '[]', colors: '[]', meta: '{}', ...f, id, status, created_by: user.email, created_at: now, updated_by: user.email, updated_at: now };
   if (status === 'review') row.submitted_at = now;
   if (status === 'published') { row.published_at = now; row.published_by = user.email; }
@@ -231,6 +242,7 @@ export async function createAsset(env, user, b) {
   await setTags(env, id, cleanTags(b.tags));
   if (colIds.length) await setCollections(env, id, colIds);
   await audit(env.DB, user.email, 'asset.create', id, { title: row.title, type: row.type, status });
+  if (status === 'review') await notifyTransitions(env, ctx, user, [{ asset: row, action: 'submit' }]);
   return { id, status };
 }
 
@@ -257,12 +269,13 @@ const TRANSITIONS = {
   restore: { from: ['archived'], to: 'draft', role: 'admin' },
 };
 
-async function transition(env, user, a, action, note) {
+async function transition(env, user, a, action, note, { requireReview = false } = {}) {
   const t = TRANSITIONS[action];
   if (!t) throw bad('Unknown action.');
   if (!atLeast(user, t.role)) throw forbidden(t.role === 'admin' ? 'Only Brand admins can do that.' : 'You can\'t do that.');
   if (t.role === 'contributor' && !canEdit(user, a)) throw forbidden('You can only submit your own drafts.');
   if (!t.from.includes(a.status)) throw bad(`A ${a.status} asset can't be ${action === 'approve' ? 'approved' : action + 'ed'}.`);
+  if (action === 'approve' && a.status === 'draft' && requireReview) throw bad('Review is required before publishing: submit it for review first.');
   if (action === 'approve' && !a.current_version_id) throw bad('Add a file before publishing.');
   const now = nowIso();
   const sets = { status: t.to, updated_by: user.email, updated_at: now };
@@ -274,19 +287,23 @@ async function transition(env, user, a, action, note) {
   return t.to;
 }
 
-export async function changeStatus(env, user, id, b) {
+export async function changeStatus(env, user, id, b, ctx) {
   const a = await loadVisible(env, user, id);
-  return { status: await transition(env, user, a, str(b.action, 20), b.note) };
+  const action = str(b.action, 20);
+  const status = await transition(env, user, a, action, b.note, { requireReview: await reviewRequired(env) });
+  await notifyTransitions(env, ctx, user, [{ asset: a, action, note: str(b.note, 500) }]);
+  return { status };
 }
 
 /** Bulk: { ids, action?, patch?: { add_tags, remove_tags, add_collections, remove_collections, ...fields } }. */
-export async function bulk(env, user, b) {
+export async function bulk(env, user, b, ctx) {
   if (!atLeast(user, 'contributor')) throw forbidden();
   const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 500) : [];
   if (!ids.length) throw bad('Select at least one asset.');
   const patch = b.patch && typeof b.patch === 'object' ? b.patch : null;
   const fields = patch ? fieldsFrom(Object.fromEntries(Object.entries(patch).filter(([k]) => !['add_tags', 'remove_tags', 'add_collections', 'remove_collections', 'title', 'type'].includes(k))), user) : {};
-  const done = []; const skipped = [];
+  const done = []; const skipped = []; const moved = [];
+  const requireReview = b.action ? await reviewRequired(env) : false;
   for (const id of ids) {
     try {
       const a = await loadVisible(env, user, id);
@@ -300,7 +317,10 @@ export async function bulk(env, user, b) {
         for (const c of (patch.remove_collections || []).map(String)) stmts.push(env.DB.prepare('DELETE FROM asset_collections WHERE asset_id = ? AND collection_id = ?').bind(a.id, c));
         if (stmts.length) await env.DB.batch(stmts);
       }
-      if (b.action) await transition(env, user, a, str(b.action, 20), b.note);
+      if (b.action) {
+        await transition(env, user, a, str(b.action, 20), b.note, { requireReview });
+        moved.push({ asset: a, action: str(b.action, 20), note: str(b.note, 500) });
+      }
       done.push(id);
     } catch (e) {
       if (!(e instanceof HttpError)) throw e;
@@ -308,6 +328,7 @@ export async function bulk(env, user, b) {
     }
   }
   await audit(env.DB, user.email, 'asset.bulk', null, { action: b.action || null, fields: Object.keys(fields), count: done.length });
+  if (moved.length) await notifyTransitions(env, ctx, user, moved);
   return { done, skipped };
 }
 

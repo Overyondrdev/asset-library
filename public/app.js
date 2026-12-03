@@ -487,6 +487,7 @@ function openRequestDialog({ q = '', type = null } = {}) {
   const { dlg, close } = openDialog(html`<form class="dlg" data-req-form novalidate>
     <div class="dlg-head"><div><p class="eyebrow">Can't find it?</p><h2>Request an asset</h2></div>${closeX}</div>
     <p class="muted">Tell the brand team what you need. They'll see it straight away and reply here (My requests).</p>
+    <p class="small muted">Need something new designed, shot or written? <a href="${mrBase()}/new" target="_blank" rel="noopener">Create a marketing request ${ICON.ext}</a> instead.</p>
     <div class="field"><label for="rq-what">What do you need?</label><input id="rq-what" class="input" name="what" required maxlength="300" value="${q ? `${q}` : ''}" placeholder="e.g. Yondr logo lockup with a school's crest" /></div>
     <div class="row2">
       <div class="field"><label for="rq-type">Type</label><select id="rq-type" class="input" name="asset_type"><option value="">Not sure</option>${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}" ${type === k ? 'selected' : ''}>${t.one}</option>`)}</select></div>
@@ -505,11 +506,14 @@ function openRequestDialog({ q = '', type = null } = {}) {
     try {
       await api('requests', { method: 'POST', body });
       close();
-      toast('Request sent to the brand team.', { action: 'See my requests', onAction: () => go('/requests') });
+      toast('Request sent to the brand team. You\'ll get an email when they answer.', { action: 'See my requests', onAction: () => go('/requests') });
     } catch (err) { $('[data-err]', dlg).textContent = err.message; }
   });
 }
 const REQ_STATUS = { open: ['Open', 'warn'], in_progress: ['In progress', 'lichen'], done: ['Done', 'ok'], declined: ['Declined', 'danger'] };
+// Marketing Requests (requests.overyondrdev.com): where new work is asked for. The library's requests stay here; the
+// server gives each one a link to a new marketing request of the closest type (src/library.js marketingRequestUrl).
+const mrBase = () => (state.me && state.me.links && state.me.links.marketing_requests) || 'https://requests.overyondrdev.com';
 async function requestsView() {
   const all = new URLSearchParams(location.search).get('all') === '1' && can('admin');
   const { requests } = await api(`requests${all ? '?scope=all' : ''}`);
@@ -521,9 +525,12 @@ async function requestsView() {
       ${r.details ? html`<p>${r.details}</p>` : ''}
       ${r.response ? html`<div class="banner green"><p><b>Brand team:</b> ${r.response}</p></div>` : ''}
       ${r.asset_id ? html`<p><a class="btn sm" href="/a/${r.asset_id}" data-link>Open the asset</a></p>` : ''}
+      ${r.forwarded_ref ? html`<p class="small">In Marketing Requests as <a href="${mrBase()}/requests/${r.forwarded_ref}" target="_blank" rel="noopener">${r.forwarded_ref} ${ICON.ext}</a></p>`
+        : r.status === 'open' || r.status === 'in_progress' ? html`<p class="small muted">Needs to be made? <a href="${r.marketing_request_url}" target="_blank" rel="noopener" data-mr>Create a marketing request ${ICON.ext}</a></p>` : ''}
       ${all ? html`<form class="row2" data-answer="${r.id}">
         <div class="field"><label for="st-${r.id}">Status</label><select id="st-${r.id}" class="input" name="status">${Object.entries(REQ_STATUS).map(([k, [l]]) => html`<option value="${k}" ${r.status === k ? 'selected' : ''}>${l}</option>`)}</select></div>
         <div class="field"><label for="as-${r.id}">Asset link (id) <span class="muted">(optional)</span></label><input id="as-${r.id}" class="input" name="asset_id" value="${r.asset_id || ''}" placeholder="from the asset's address /a/…" /></div>
+        <div class="field"><label for="mr-${r.id}">Marketing request ref <span class="muted">(optional)</span></label><input id="mr-${r.id}" class="input" name="forwarded_ref" value="${r.forwarded_ref || ''}" maxlength="40" placeholder="e.g. MR-1042, if it went to Marketing Requests" /></div>
         <div class="field" data-span><label for="rp-${r.id}">Reply</label><textarea id="rp-${r.id}" class="input" name="response">${r.response}</textarea></div>
         <div><button class="btn primary sm" type="submit">Save</button></div></form>` : ''}
     </div>`)}</div>` : html`<div class="empty"><h2>No requests ${all ? 'yet' : 'from you yet'}</h2><p>Can't find an asset? Ask for it and the brand team will see it.</p></div>`}</div>`);

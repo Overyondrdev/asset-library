@@ -336,7 +336,7 @@ export async function importView(main) {
       <div class="card"><h2 class="h3">Folders → collections</h2><p class="small muted">Each folder's files go into the matching collection, and its folder names become tags.</p><div class="mapping" data-mapping></div></div>
       <div class="card"><h2 class="h3">Options</h2>
         <div class="field"><label for="im-type">Import as</label><select id="im-type" class="input" data-opt="type"><option value="auto">Detect automatically (photos, logos, fonts…)</option>${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}">${t.one}</option>`)}</select></div>
-        <div class="field"><label for="im-status">After uploading</label><select id="im-status" class="input" data-opt="status"><option value="draft">Keep as drafts (review them first)</option><option value="review">Submit for review</option>${admin ? html`<option value="published">Publish straight away</option>` : ''}</select></div>
+        <div class="field"><label for="im-status">After uploading</label><select id="im-status" class="input" data-opt="status"><option value="draft">Keep as drafts (review them first)</option><option value="review">Submit for review</option>${admin && !(state.me.settings && state.me.settings.require_review) ? html`<option value="published">Publish straight away</option>` : ''}</select></div>
         <div class="field"><label for="im-tags">Extra tags for everything <span class="muted">(optional, separated by commas)</span></label><input id="im-tags" class="input" data-opt="tags" /></div>
       </div>
     </div>
