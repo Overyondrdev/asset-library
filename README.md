@@ -259,7 +259,7 @@ horizontal scroll; no text on an image, canvas, svg or preview area (`data-previ
 no heading, label, button or link clipped without an ellipsis; nothing to press or read in the strip at the right edge
 where the feedback tab sits. It measures boxes, not pixels, so it is deterministic. The rule behind it (handbook 13):
 previews and text never overlap, and pages leave room for the feedback tab (`--tab-room` in `public/app.css`). The
-helper has no app imports: other portals can copy it and call `expectCleanLayout(page, 'home at 375')`.
+helper (`e2e/layout.mjs`) is a byte-identical copy of the canonical overyondr-website-v1 `scripts/layout.mjs` (change it there first); it also checks *spill* (nothing sticks out of its card).
 The workflow `.github/workflows/e2e-staging.yml` runs them after each staging deploy, on weekday mornings and on demand;
 it is skipped with a notice until the repository secret exists. **The one owner step**: open
 https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
