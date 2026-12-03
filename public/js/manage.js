@@ -5,6 +5,7 @@ import {
   invalidate, openDialog, plural, render, ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeLabel,
   TYPES, debounce, badges,
 } from './core.js';
+import { UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
 const BG_KEYS = Object.keys(BACKGROUNDS);
 
@@ -138,7 +139,10 @@ function bulkEditDialog(ids, collections, done) {
     </div>
     <div class="row2">
       <div class="field"><label for="be-col">Add to collection</label><select id="be-col" class="input" name="add_collection"><option value="">No change</option>${collections.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select></div>
-      <div class="field"><label for="be-type">Type</label><select id="be-type" class="input" name="type_note" disabled><option>Unchanged</option></select></div>
+      <div class="field"><label for="be-vt">Verticals</label><select id="be-vt" class="input" name="verticals"><option value="">No change</option><option value="[]">Every vertical (universal)</option>
+        ${VERTICAL_KEYS.map((k) => html`<option value="${JSON.stringify([k])}">${VERTICALS[k].label} only</option>`)}
+        ${VERTICAL_KEYS.flatMap((k, i) => VERTICAL_KEYS.slice(i + 1).map((k2) => html`<option value="${JSON.stringify([k, k2])}">${VERTICALS[k].label} + ${VERTICALS[k2].label}</option>`))}
+      </select><p class="hint">Logos, fonts and colours stay in every vertical.</p></div>
     </div>
     <fieldset><legend class="label">Credit and rights</legend>
       <div class="row2"><div class="field"><label for="be-credit">Credit</label><input id="be-credit" class="input" name="credit" /></div>
@@ -160,6 +164,7 @@ function bulkEditDialog(ids, collections, done) {
     if (fd.add_collection) patch.add_collections = [fd.add_collection];
     for (const k of ['credit', 'rights_holder', 'allowed_uses', 'rights_expires', 'people_note']) if (fd[k]) patch[k] = fd[k];
     if (fd.contains_minors !== '') patch.contains_minors = fd.contains_minors === '1';
+    if (fd.verticals) patch.verticals = JSON.parse(fd.verticals);
     if (!Object.keys(patch).length) { close(); return; }
     try {
       const r = await api('assets/bulk', { method: 'POST', body: { ids, patch } });
@@ -187,6 +192,7 @@ export function editAssetDialog(d, done) {
       <div class="field"><label for="e-title">Title</label><input id="e-title" class="input" name="title" required value="${a.title}" maxlength="160" /></div>
       <div class="field"><label for="e-type">Type</label><select id="e-type" class="input" name="type">${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}" ${a.type === k ? 'selected' : ''}>${t.one}</option>`)}${TYPES[a.type] ? '' : html`<option value="${a.type}" selected>${a.type}</option>`}</select></div>
     </div>
+    ${UNIVERSAL_TYPES.includes(a.type) ? '' : html`<div class="field"><span class="label" id="vt-e">Verticals <span class="muted">(none: every vertical)</span></span><div class="chips" role="group" aria-labelledby="vt-e">${VERTICAL_KEYS.map((k) => html`<label class="check"><input type="checkbox" name="verticals" value="${k}" ${(a.verticals || []).includes(k) ? 'checked' : ''} /> ${VERTICALS[k].label}</label>`)}</div></div>`}
     <div class="field"><label for="e-desc">Description</label><textarea id="e-desc" class="input" name="description" maxlength="4000">${a.description}</textarea></div>
     <div class="row2">
       <div class="field"><label for="e-fam">Family</label><input id="e-fam" class="input" name="family" value="${a.family || ''}" /><p class="hint">Assets with the same family are shown together (e.g. every colour of one logo).</p></div>
@@ -233,6 +239,7 @@ export function editAssetDialog(d, done) {
     for (const k of ['title', 'type', 'description', 'family', 'variant', 'use_when', 'dont_use', 'clear_space', 'min_size', 'guidelines_url', 'color_names', 'credit', 'rights_holder', 'allowed_uses', 'rights_expires', 'people_note']) body[k] = String(fd.get(k) || '');
     body.best_on = fd.getAll('best_on');
     body.collections = fd.getAll('collections');
+    if (!UNIVERSAL_TYPES.includes(a.type)) body.verticals = fd.getAll('verticals');
     body.contains_minors = fd.get('contains_minors') === 'on';
     body.tags = String(fd.get('tags') || '').split(',').map((x) => x.trim()).filter(Boolean);
     body.colors = $$('[data-color-row]', form).map((r) => Object.fromEntries($$('[data-c]', r).map((i) => [i.dataset.c, i.value.trim()])));

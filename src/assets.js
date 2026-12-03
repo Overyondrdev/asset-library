@@ -11,6 +11,8 @@ import { BINDING_INPUT_LIMIT, makeMaster, transformInput, TRANSFORMABLE } from '
 import { getSettings } from './settings.js';
 import { claimUpload } from './uploads.js';
 import { audit, newId, nowIso, parseJson, str, today } from './util.js';
+// Verticals and asset links: the same rules as the page (public/js/verticals.js is bundled into the Worker too).
+import { allKnown, assetPath, cleanVerticals, inVertical, isUniversal } from '../public/js/verticals.js';
 
 export const STATUSES = ['draft', 'review', 'published', 'archived'];
 export const BACKGROUNDS = ['paper', 'white', 'off-white', 'lichen', 'dark-green', 'off-black', 'black', 'photo-light', 'photo-dark'];
@@ -66,13 +68,17 @@ function light(a, tags, cols, user) {
     contains_minors: !!a.contains_minors, folder_path: a.folder_path, v: a.current_version_id,
     has_thumb: !!(a.thumb_key || a.is_vector), needs_preview: !a.thumb_key && !a.is_vector && a.type !== 'font' && a.vid != null,
     mine: a.created_by === user.email,
+    verticals: cleanVerticals(a.verticals), universal: isUniversal(a),
   };
   if (atLeast(user, 'admin')) out.created_by = a.created_by;
   return out;
 }
 
-/** Everything the person may browse (scope browse) or manage (scope manage), with tags and collections. */
-export async function catalog(env, user, scope = 'browse') {
+/**
+ * Everything the person may browse (scope browse) or manage (scope manage), with tags and collections. With a
+ * `vertical` (education, entertainment, commercial), only that vertical's assets plus the universal ones.
+ */
+export async function catalog(env, user, scope = 'browse', vertical = '') {
   let where; const binds = [];
   if (scope === 'manage') {
     if (!atLeast(user, 'contributor')) throw forbidden();
@@ -85,14 +91,14 @@ export async function catalog(env, user, scope = 'browse') {
   const tags = new Map(); const cols = new Map();
   for (const t of (await env.DB.prepare('SELECT asset_id, tag FROM asset_tags').all()).results) if (ids.has(t.asset_id)) (tags.get(t.asset_id) || tags.set(t.asset_id, []).get(t.asset_id)).push(t.tag);
   for (const c of (await env.DB.prepare('SELECT asset_id, collection_id FROM asset_collections').all()).results) if (ids.has(c.asset_id)) (cols.get(c.asset_id) || cols.set(c.asset_id, []).get(c.asset_id)).push(c.collection_id);
-  return rows.map((a) => light(a, tags.get(a.id), cols.get(a.id), user));
+  return rows.filter((a) => inVertical(a, vertical)).map((a) => light(a, tags.get(a.id), cols.get(a.id), user));
 }
 
 function full(a) {
   return {
     ...a, best_on: parseJson(a.best_on, []), colors: parseJson(a.colors, []), meta: parseJson(a.meta, {}),
     is_vector: !!a.is_vector, has_alpha: !!a.has_alpha, contains_minors: !!a.contains_minors, featured: !!a.featured,
-    expired: isExpired(a),
+    expired: isExpired(a), verticals: cleanVerticals(a.verticals), universal: isUniversal(a),
   };
 }
 function versionView(v) {
@@ -126,7 +132,7 @@ export async function detail(env, user, id, ctx) {
   const inputInfo = version ? transformInput(version) : { problem: 'No file yet.' };
   if (ctx && ctx.waitUntil) ctx.waitUntil(env.DB.prepare('UPDATE assets SET view_count = view_count + 1 WHERE id = ?').bind(a.id).run().catch(() => {}));
   return {
-    asset: full(a), version: version ? versionView(version) : null, versions,
+    asset: full(a), share_path: assetPath(a), version: version ? versionView(version) : null, versions,
     tags: tags.results.map((t) => t.tag), collections: cols.results,
     files: files.results.map((f) => ({ ...f, meta: parseJson(f.meta, {}) })),
     related: related.slice(0, 12),
@@ -167,6 +173,12 @@ export function fieldsFrom(b, user, { creating = false } = {}) {
     if (f.rights_expires && !DATE_RE.test(f.rights_expires)) throw bad('Rights expiry must be a date (YYYY-MM-DD).');
   }
   if (has('contains_minors')) f.contains_minors = b.contains_minors ? 1 : 0;
+  // Verticals: none = universal (every vertical). Logos, fonts and colours are universal whatever is stored.
+  if (has('verticals')) {
+    if (b.verticals !== null && !allKnown(b.verticals)) throw bad('Verticals must be Education, Entertainment and/or Commercial.');
+    const list = cleanVerticals(b.verticals || []);
+    f.verticals = list.length ? JSON.stringify(list) : null;
+  }
   if (has('best_on')) f.best_on = JSON.stringify(Array.isArray(b.best_on) ? b.best_on.filter((x) => BACKGROUNDS.includes(x)) : []);
   if (has('colors')) f.colors = JSON.stringify(cleanColors(b.colors));
   if (has('meta')) f.meta = JSON.stringify(b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? b.meta : {}).slice(0, 8000);

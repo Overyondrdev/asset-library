@@ -1,0 +1,122 @@
+// Verticals, quick types, links to one asset and the feedback widget's asset context, through the real UI:
+// a first visit picks a vertical → the quick types under the search (with counts) → a deck → the asset page →
+// Copy link → the link opened signed out goes to the sign-in and back to the same asset → feedback from that page is
+// about that asset. The feedback widget is the live one (feedback.overyondrdev.com/widget.js), but its API is answered
+// here, so nothing reaches the live feedback tool from staging; the test checks the payload the widget sends.
+import { expect, test } from '@playwright/test';
+import { api, BASE, KEY, P, pageAs } from './helpers.mjs';
+
+test.describe.configure({ mode: 'serial' });
+
+const DECK = { id: 'smpdeckedu', title: 'Sample deck: School introduction', path: '/a/smpdeckedu/sample-deck-school-introduction' };
+
+test('first visit: pick a vertical, jump to a quick type, open an asset, copy its link', async ({ browser }) => {
+  const page = await pageAs(browser, P.viewer, { vertical: null });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Which vertical are you working on?' })).toBeVisible();
+  for (const v of ['Education', 'Entertainment', 'Commercial']) await expect(page.getByRole('link', { name: new RegExp(`^${v}`) })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse everything' })).toBeVisible();
+  await page.getByRole('link', { name: /^Education/ }).click();
+  await expect(page).toHaveURL(/\/\?v=education$/);
+  await expect(page.getByRole('button', { name: 'Vertical: Education. Change' })).toBeVisible();
+
+  // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there.
+  const quick = page.getByRole('navigation', { name: 'Jump to a type' });
+  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*1$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
+  await expect(quick.getByRole('link', { name: 'Videos (none yet)' })).toHaveClass(/is-empty/);
+
+  await quick.getByRole('link', { name: /^Decks/ }).click();
+  await expect(page).toHaveURL(/\/c\/decks\?v=education$/);
+  await expect(page.getByRole('link', { name: new RegExp(DECK.title) })).toBeVisible();
+  await expect(page.getByText('Sample deck: Venue partners')).toHaveCount(0); // Entertainment only
+
+  await page.getByRole('link', { name: new RegExp(DECK.title) }).first().click();
+  await expect(page).toHaveURL(new RegExp(`${DECK.path}$`));
+  await expect(page.getByRole('heading', { level: 1, name: DECK.title })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+  await expect(page.getByText('Link copied to the clipboard.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${BASE}${DECK.path}`);
+
+  // The choice is remembered: the home page now shows Education, and the header switches to another vertical.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: /Every approved Yondr asset/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Vertical: Education. Change' }).click();
+  await page.getByRole('button', { name: 'Entertainment' }).click();
+  await expect(page).toHaveURL(/\?v=entertainment$/);
+  await page.getByRole('navigation', { name: 'Jump to a type' }).getByRole('link', { name: /^Decks/ }).click();
+  await expect(page.getByRole('link', { name: /Sample deck: Venue partners/ })).toBeVisible();
+  await expect(page.getByText(DECK.title)).toHaveCount(0);
+  // Logos are universal: the same six in every vertical.
+  await page.goto('/c/logos?v=commercial');
+  await expect(page.getByText(/^6 assets$/)).toBeVisible();
+  await page.context().close();
+});
+
+test('a shared link opened signed out: sign-in, then straight back to the same asset', async ({ browser }) => {
+  const anon = await api();
+  const res = await anon.get(DECK.path, { maxRedirects: 0 });
+  expect(res.status()).toBe(302);
+  const loc = new URL(res.headers().location);
+  expect(loc.origin + loc.pathname).toBe('https://auth.overyondrdev.com/login');
+  expect(loc.searchParams.get('return')).toBe(`${BASE}${DECK.path}`);
+  await anon.dispose();
+
+  // The sign-in hands back to `return`; on staging the test sign-in stands in for Google.
+  const page = await pageAs(browser, P.viewer, { vertical: null });
+  await page.goto(loc.searchParams.get('return'));
+  await expect(page.getByRole('heading', { level: 1, name: DECK.title })).toBeVisible();
+  await expect(page).toHaveURL(`${BASE}${DECK.path}`);
+  // the older /a/<id> form still works, and lands on the full link
+  await page.goto(`/a/${DECK.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: DECK.title })).toBeVisible();
+  await expect(page).toHaveURL(`${BASE}${DECK.path}`);
+  await page.context().close();
+});
+
+test('an asset the viewer can’t see gets a clear "not available" page', async ({ browser }) => {
+  const page = await pageAs(browser, P.viewer);
+  await page.goto('/a/smpreview/sample-photo-waiting-for-review'); // In review: not for viewers
+  await expect(page.getByRole('heading', { level: 1, name: 'This asset isn\'t available' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Browse the library' })).toBeVisible();
+  await page.goto('/a/nosuchasset');
+  await expect(page.getByRole('heading', { level: 1, name: 'This asset isn\'t available' })).toBeVisible();
+  await page.context().close();
+});
+
+test('the feedback widget knows which asset the page is about', async ({ browser }) => {
+  const page = await pageAs(browser, P.viewer);
+  const sent = [];
+  const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-yondr-feedback', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'content-type': 'application/json' };
+  await page.route('https://feedback.overyondrdev.com/api/**', async (route) => {
+    const r = route.request();
+    if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(r.url()).pathname;
+    if (r.method() === 'POST' && path === '/api/feedback') { sent.push(r.postDataJSON()); return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ id: 4242 }) }); }
+    if (path === '/api/me') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ email: P.viewer, name: 'Val Viewer', admin: false, email_me: true }) });
+    return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ items: [], enabled: false }) });
+  });
+  await page.goto(`/a/${DECK.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: DECK.title })).toBeVisible();
+  await page.waitForFunction(() => !!window.YondrFeedback);
+  await page.evaluate(() => window.YondrFeedback.open());
+  const panel = page.getByRole('dialog', { name: 'Yondr feedback' });
+  await expect(panel.getByText(DECK.title)).toBeVisible(); // "About <asset>"
+  await panel.getByRole('textbox', { name: 'Your feedback' }).fill('e2e: the deck title on slide 1 needs updating');
+  await panel.getByRole('button', { name: /Send feedback/ }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ project: 'assets', asset: DECK.id, assetLabel: DECK.title, url: `${BASE}${DECK.path}`, path: DECK.path });
+
+  // Elsewhere the context is cleared: feedback from a browse page is about the page.
+  await page.evaluate(() => window.YondrFeedback.close());
+  await page.getByRole('link', { name: 'Library' }).first().click();
+  await expect(page).toHaveURL(/\/\?v=all$/);
+  await page.evaluate(() => window.YondrFeedback.open());
+  await panel.getByRole('textbox', { name: 'Your feedback' }).fill('e2e: home page note');
+  await panel.getByRole('button', { name: /Send feedback/ }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].asset).toBeNull();
+  await page.context().close();
+});
+
+void KEY;

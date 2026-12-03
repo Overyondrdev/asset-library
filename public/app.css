@@ -53,7 +53,7 @@ p { margin: 0 0 12px; }
 .brand-logo img { width: 104px; height: auto; display: block; }
 .brand-app { font: 600 12px/1.4 var(--text); letter-spacing: .14em; text-transform: uppercase; color: var(--moss); text-decoration: none; padding-left: 14px; border-left: 1px solid var(--stone); white-space: nowrap; }
 .brand-app:hover { color: var(--forest); text-decoration: underline; text-underline-offset: 4px; }
-.top-search { flex: 1; max-width: 460px; display: flex; align-items: center; gap: 8px; background: var(--white); border: 1.5px solid var(--stone); border-radius: 999px; padding: 0 14px; min-height: var(--control-h); }
+.top-search { flex: 1 1 160px; min-width: 0; max-width: 460px; display: flex; align-items: center; gap: 8px; background: var(--white); border: 1.5px solid var(--stone); border-radius: 999px; padding: 0 14px; min-height: var(--control-h); }
 .top-search:focus-within { border-color: var(--forest); box-shadow: 0 0 0 3px rgb(218 255 107 / .7); }
 .top-search input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; padding: 8px 0; }
 .top-search .i { color: var(--moss); }
@@ -424,6 +424,48 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .rise { animation: rise .5s var(--ease) both; }
 
+/* Verticals: the first-visit picker, the header switcher and the quick types under the search */
+.picker { padding: clamp(28px, 6vw, 72px) 0 24px; max-width: 980px; }
+.picker h1 { max-width: 20ch; }
+.picker .lead { color: var(--moss); font-size: 18px; }
+.vcards { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.vcard { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 180px; padding: 22px; border-radius: 20px; background: var(--white); border: 1.5px solid var(--stone); color: var(--forest); text-decoration: none; transition: border-color .15s, box-shadow .2s var(--ease), transform .2s var(--ease); }
+.vcard:hover { border-color: var(--forest); box-shadow: var(--shadow); transform: translateY(-2px); }
+.vcard .vname { font: 500 clamp(1.6rem, 3vw, 2.1rem)/1.1 var(--display); }
+.vcard .vcount { font-size: 14px; color: var(--moss); }
+.vcard .varrow { position: absolute; top: 22px; right: 22px; color: var(--moss); }
+.vcard:hover .varrow { color: var(--forest); }
+.vall { margin-top: 20px; }
+.vall a { color: var(--moss); font-weight: 600; text-underline-offset: 4px; }
+.vall a:hover { color: var(--forest); }
+.vswitch { flex: none; }
+.vbtn { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h); padding: 0 12px 0 14px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.vbtn:hover { border-color: var(--forest); }
+.vbtn[aria-expanded="true"] { border-color: var(--forest); }
+.vpop { left: 0; right: auto; min-width: 210px; }
+.vpop button[aria-current="true"] { background: var(--mist); }
+.quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; max-width: 760px; }
+.hero .quick .chip { background: rgb(244 249 209 / .08); border-color: rgb(244 249 209 / .28); color: var(--offwhite); }
+.hero .quick .chip:hover { border-color: var(--lichen); }
+.quick .chip .n { font-weight: 600; font-size: 12px; padding: 1px 7px; border-radius: 999px; background: rgb(244 249 209 / .14); }
+.hero .quick .chip.is-empty { opacity: .5; border-style: dashed; }
+.result-count .link { border: 0; background: none; padding: 0; color: var(--forest); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* Copy link: on asset pages, and on each tile (shown on hover/focus; always on touch screens) */
+.cell { position: relative; }
+.tile-copy { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); opacity: 0; transition: opacity .15s; }
+.cell:hover .tile-copy, .tile-copy:focus-visible, .cell:focus-within .tile-copy { opacity: 1; }
+.tile-copy:hover { border-color: var(--forest); }
+.title-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
+.vchips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Colours */
+.palette { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.swatch-card { padding: 14px; }
+.swatch-card .sw-big { display: block; height: 120px; border-radius: 12px; border: 1px solid var(--mist); margin-bottom: 12px; }
+.swatch-card .codes { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Not available */
+.na { max-width: 640px; margin: 0 auto; }
+.na .chips { justify-content: center; }
+
 /* Responsive */
 @media (max-width: 1100px) {
   .top-nav { display: none; }
@@ -443,6 +485,9 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
   .filter-btn { display: inline-flex; }
   .cats { grid-template-columns: 1fr; }
   .cat { min-height: 180px; }
+  .vcards { grid-template-columns: 1fr; }
+  .vcard { min-height: 108px; }
+  .palette { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cat.type .art { font-size: 72px; padding-top: 14px; }
   .cat.logos .art img { width: 50%; margin-top: -50px; }
   .tips, .two, .guide { grid-template-columns: 1fr; }
@@ -454,6 +499,7 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
   .brand { gap: 10px; }
   .brand-logo img { width: 88px; }
   .brand-app { font-size: 11px; padding-left: 10px; }
+  .vbtn { padding: 0 10px 0 12px; font-size: 13px; }
   .top-search { display: none !important; }
   .top-search.show-sm { display: flex !important; }
   .hero { border-radius: 18px; }
@@ -474,8 +520,12 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
   .kv dd { margin-bottom: 8px; }
   .foot-row { flex-direction: column; align-items: flex-start; }
 }
+@media (max-width: 440px) {
+  .brand-app { display: none; } /* room for the vertical switcher; Home is in the menu */
+}
 @media (pointer: coarse) {
   .facet label { min-height: 44px; }
+  .tile-copy { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }

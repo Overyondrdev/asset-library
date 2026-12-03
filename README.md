@@ -13,7 +13,7 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 
 | For | Features |
 | --- | --- |
-| Everyone (Viewer) | Home with hero search and instant suggestions; category pages (Logos, Typography, Photography live; Icons & graphics, Templates, Video, Product shots, Documents appear as soon as assets of that type exist); filters (works on light/dark, colour, orientation, collection, tags, format, "no students"), sort, grid/list, keyboard-navigable grid; collections; search across names, tags, descriptions, colours and collections |
+| Everyone (Viewer) | **Verticals** (below): pick Education, Entertainment or Commercial first; **quick types** under the search (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours, with counts); **links to one asset** with *Copy link* (below); home with hero search and instant suggestions; category pages (Logos, Typography, Photography live; Icons & graphics, Templates, Video, Product shots, Documents appear as soon as assets of that type exist); filters (works on light/dark, colour, orientation, collection, tags, format, "no students"), sort, grid/list, keyboard-navigable grid; collections; search across names, tags, descriptions, colours and collections |
 | | Asset pages: big preview on Paper / Dark Green / Off-White / Black / White / Lichen / checkerboard; **Use this when… / Don't use it for…**; **Best on**; clear space and minimum size (logos; links to the Logo guidelines); colour codes with copy buttons; credit, rights holder, allowed uses, rights expiry, students/consent note; details; other colours of the logo / same collection |
 | | **Download panel**: presets (Web, Social square 1080×1080, Story 1080×1920, LinkedIn 1200×627, Slide 1920×1080, Email header 600 wide, Print/original); custom size in px, %, inches or mm at a chosen dpi, with locked proportions; fit (fit inside / fill & crop around the focal point / pad with a colour); format (SVG, PNG, JPG, WebP, AVIF); transparent or brand-colour background; quality; shows the output size and estimated file size first; **Download original** always |
 | | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence, family ZIP (desktop variable TTFs + web WOFF2s + OFL), web embed snippets (Google Fonts, self-host, CSS) |
@@ -21,6 +21,30 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 | Contributor | Bulk import (files and whole folders), edit own drafts, submit for review, new versions, extra files (EPS/PDF/AI/PNG lockups) |
 | Brand admin | Review & approve (bulk edit titles, tags, rights; bulk approve), return to draft with a note, edit any asset, archive/restore, collections, requests inbox, **Insights**, People & roles, usage |
 | Owner | Everything, plus Settings (the monthly transformation cap, **Require review before publishing**) and owners |
+
+## Verticals, quick types and links to one asset
+
+- **Verticals**: Education, Entertainment, Commercial (`public/js/verticals.js`, shared by the page and the Worker).
+  Each asset has zero or more (`assets.verticals`, a JSON array, NULL = none). An asset with **no vertical** is
+  **universal** (shown in every vertical), and so are all **logos, fonts and colours**, whatever is stored.
+- **Picking one**: on the first visit the home page asks (three cards, plus *Browse everything*). The choice is kept in
+  the browser (`localStorage`) and in the address of browse pages (`?v=education`, `?v=all`), and shown in the header
+  as a switcher. Home, search, categories, collections (counts; empty ones hidden) and the quick types show that
+  vertical plus everything universal. API: `GET /api/catalog?vertical=education`.
+- **Setting them** (editors: the uploader on their own drafts, Brand admins on anything; roles unchanged): on the asset
+  page (*Manage this asset* → Verticals, saved at once), in *Edit details*, in bulk edit (Review & manage), and on
+  upload (defaults to the vertical being browsed). None ticked = every vertical.
+- **Quick types** under the search, in this order: Logos (`logo`), Decks (`deck`), Flyers (`flyer`), Videos (`video`),
+  Photography (`photo`), Social (`social`), Fonts (`font`), Colours. Each shows its count in the current vertical; a
+  type with nothing yet is dimmed and opens a "nothing here yet" page with *Request*. **Colours** (`/c/colours`) is the
+  brand palette (Dark Green `#1C300B`, Lichen `#DAFF6B`, Off-White `#F4F9D1`, Off-Black `#1E1E1E`) with HEX and RGB
+  copy buttons, plus any uploaded `colour` assets. CMYK and Pantone values aren't recorded in the codebase, so they are
+  not shown until the brand team supplies them.
+- **Links to one asset**: `https://assets.overyondrdev.com/a/<id>/<slug>` (the slug is the title, for people; only the
+  id matters, so older `/a/<id>` links and renamed assets keep working, and the page switches the address to the full
+  link). *Copy link* is next to the title on every asset page and on each tile. Signed out, the link goes to the Yondr
+  sign-in with `return=<the full link>` and comes straight back to the asset (path URLs, no `#`). Someone who can't see
+  the asset (not published, rights ended, archived, unknown) gets a clear *This asset isn't available* page.
 
 ## How resizing works (Cloudflare Images)
 
@@ -77,7 +101,8 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
 ## Data
 
 - **D1 `yondr-asset-library`** (`4737d454-1d83-49c4-b5c9-22566efa1d2e`), schema in `src/schema.js` (applied
-  automatically; additive only): `assets` (open-ended `type`, guidance, rights, focal point, per-type `meta`),
+  automatically; additive only): `assets` (open-ended `type`, guidance, rights, focal point, per-type `meta`,
+  `verticals`),
   `asset_versions`, `asset_files`, `renditions`, `collections`, `asset_collections`, `asset_tags`, `downloads`,
   `searches` (words + result count, no names), `requests`, `uploads`, `roles`, `people_seen`, `audit`, `settings`,
   `transform_usage`.
@@ -138,7 +163,9 @@ Requests has no service binding or internal API, and its API accepts only the pe
 
 The **Feedback** tab is the Yondr feedback tool (`<script src="https://feedback.overyondrdev.com/widget.js"
 data-project="assets">` in `public/index.html`), with the library's own feedback types and "Which part?" list (in
-`Overyondrdev/yondr-feedback`). The page's CSP allows `https://feedback.overyondrdev.com` for scripts, connections,
+`Overyondrdev/yondr-feedback`). **On an asset page the widget knows the asset**: `YondrFeedback.setAsset(<id>, <title ·
+variant>)` (`feedbackAsset` in `public/js/core.js`), so feedback carries `asset`, `asset_label` and the asset's link as
+its page address; the router clears it on every other page. The feedback admin shows the asset and links to it. The page's CSP allows `https://feedback.overyondrdev.com` for scripts, connections,
 images and fonts, and inline styles (the widget styles its Shadow DOM); this app's own markup still has no inline
 scripts or styles. Ops' auto-fix triage maps the project `assets` to this repository.
 
@@ -206,7 +233,7 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 `STAGING = "1"` (only `env.staging` sets it; `npm run check:staging` fails the build if production ever gets it).
 
 - **Sample library**: the seed's collections, the six wordmark colourways and the two typefaces (`scripts/seed-data.mjs`,
-  shared with `scripts/seed.mjs`; files from `public/brand`), plus four small generated sample photos (one In review,
+  shared with `scripts/seed.mjs`; files from `public/brand`), plus small generated samples across the three verticals (photos, decks and flyers as one-page PDFs, social posts; one In review,
   one whose rights end in 7 days). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
   loads it again.
 - **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner).
@@ -226,7 +253,7 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 **End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
 the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
-test session). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+test session) and `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
 The workflow `.github/workflows/e2e-staging.yml` runs them after each staging deploy, on weekday mornings and on demand;
 it is skipped with a notice until the repository secret exists. **The one owner step**: open
 https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
@@ -244,4 +271,5 @@ Seed (idempotent; this app's own database and bucket): `node scripts/seed.mjs --
 ## Later (hooks left in place)
 
 - Ops alert on the usage endpoint (`GET /api/ops/usage`).
-- More types (icons, templates, video, documents): the data model and importer already take them.
+- More types (icons, templates, video, documents): the data model and importer already take them (the importer guesses
+  `deck` for .pptx/.key or "deck/presentation/slides" in the name, `flyer` for "flyer/one-pager").

@@ -4,6 +4,7 @@
 // (TIFF/HEIC, over 20 MB, over 100 megapixels), a JPEG web master. Originals are always uploaded untouched.
 // Large files upload in 10 MB parts (multipart, retried, resumable). Folder paths become collections and tags.
 import { $, $$, api, ApiError, can, devAs, fmtBytes, hooks, html, ICON, invalidate, plural, render, showError, state, toast, TYPES, typeLabel } from './core.js';
+import { ALL, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 import { decodeTiff, isTiff, readExif } from './tiff.js';
 
 const BINDING_LIMIT = 20 * 1024 * 1024;
@@ -296,6 +297,8 @@ function guessType(prep, folder, colType, forced) {
     if (/product/.test(n)) return 'product';
     return 'photo';
   }
+  if (/\.(pptx?|key)$/.test(n) || /\bdecks?\b|presentation|slides/.test(n)) return 'deck';
+  if (/flyer|one-?pager/.test(n)) return 'flyer';
   if (/template/.test(n)) return 'template';
   return 'document';
 }
@@ -317,7 +320,8 @@ export async function importView(main) {
   const admin = can('admin');
   const items = [];
   const folders = new Map(); // folder path -> { collection: id | 'new' | '', name }
-  const opt = { type: 'auto', status: 'draft', tags: '' };
+  // Smart default: the vertical the person is browsing (none ticked = every vertical; logos/fonts/colours always are).
+  const opt = { type: 'auto', status: 'draft', tags: '', verticals: state.vertical && state.vertical !== ALL ? [state.vertical] : [] };
   let running = false; let paused = false; let processing = false;
   let rootDropped = new Set();
 
@@ -337,6 +341,8 @@ export async function importView(main) {
       <div class="card"><h2 class="h3">Options</h2>
         <div class="field"><label for="im-type">Import as</label><select id="im-type" class="input" data-opt="type"><option value="auto">Detect automatically (photos, logos, fonts…)</option>${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}">${t.one}</option>`)}</select></div>
         <div class="field"><label for="im-status">After uploading</label><select id="im-status" class="input" data-opt="status"><option value="draft">Keep as drafts (review them first)</option><option value="review">Submit for review</option>${admin && !(state.me.settings && state.me.settings.require_review) ? html`<option value="published">Publish straight away</option>` : ''}</select></div>
+        <div class="field"><span class="label" id="im-vt">Verticals <span class="muted">(none ticked: every vertical)</span></span><div class="chips" role="group" aria-labelledby="im-vt">${VERTICAL_KEYS.map((k) => html`<label class="check"><input type="checkbox" data-vt value="${k}" ${opt.verticals.includes(k) ? 'checked' : ''} /> ${VERTICALS[k].label}</label>`)}</div>
+          <p class="hint">Logos, fonts and colours are in every vertical anyway.</p></div>
         <div class="field"><label for="im-tags">Extra tags for everything <span class="muted">(optional, separated by commas)</span></label><input id="im-tags" class="input" data-opt="tags" /></div>
       </div>
     </div>
@@ -425,7 +431,7 @@ export async function importView(main) {
         const body = {
           type, title: titleFrom(prep.name), original: it.up.ids.original, thumb: it.up.ids.thumb, preview: it.up.ids.preview, master: it.up.ids.master,
           width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, meta, folder_path: it.folder,
-          collections: colId ? [colId] : [], tags, status: opt.status,
+          collections: colId ? [colId] : [], tags, status: opt.status, verticals: opt.verticals,
         };
         if (prep.meta.artist && !body.credit) body.credit = prep.meta.artist;
         const r = await api('assets', { method: 'POST', body });
@@ -553,6 +559,7 @@ export async function importView(main) {
     if (t.matches('[data-pick], [data-pickdir]')) { add([...t.files].map((file) => ({ file, path: file.webkitRelativePath || file.name }))); t.value = ''; }
     if (t.dataset.map != null) { folders.get(t.dataset.map).collection = t.value; drawMapping(); draw(); }
     if (t.dataset.opt) opt[t.dataset.opt] = t.value;
+    if (t.hasAttribute('data-vt')) opt.verticals = [...root.querySelectorAll('[data-vt]')].filter((x) => x.checked).map((x) => x.value);
     if (t.dataset.anyway) { const it = items.find((x) => x.id === Number(t.dataset.anyway)); it.include = t.checked; if (t.checked) it.status = 'ready'; drawOverall(); if (t.checked) drawItem(it); }
   });
   root.addEventListener('input', (e) => { if (e.target.dataset.opt) opt[e.target.dataset.opt] = e.target.value; });

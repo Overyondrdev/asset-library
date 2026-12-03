@@ -4,15 +4,24 @@
 import {
   $, $$, api, ApiError, BACKGROUNDS, can, closeX, copyText, debounce, devAs, DOWNLOAD_BGS, fmtBytes, fmtDate, fmtLabel,
   hooks, html, ICON, invalidate, MAX_SIDE, openDialog, PRESETS, render, saveBlob, showError, STAGE_BGS, startDownload,
-  STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, confirmDialog, bgClass, keyboardGrid,
+  STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, confirmDialog, bgClass, keyboardGrid, feedbackAsset,
 } from './core.js';
+import { assetPath, UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
 const fileUrl = (a, which, v, dl) => `/files/a/${a.id}/${which}?v=${v || a.current_version_id || ''}${dl ? '&dl=1' : ''}`;
 const STAGE_LABEL = { checker: 'Transparent (checkerboard)' };
 
 export async function assetView(main, id) {
-  const d = await api(`assets/${id}`);
+  let d;
+  try { d = await api(`assets/${id}`); } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return notAvailableView(main);
+    throw e;
+  }
+  // The shareable address (/a/<id>/<slug>), whichever form of the link was opened; old links keep working.
+  if (location.pathname !== d.share_path) history.replaceState(null, '', d.share_path + location.hash);
+  // The feedback widget: feedback from this page is about this asset (cleared again by the router on other pages).
+  feedbackAsset(d.asset.id, `${d.asset.title}${d.asset.variant ? ` · ${d.asset.variant}` : ''}`);
   if (d.asset.type === 'font') return typeView(main, d);
   const a = d.asset;
   const t = TYPES[a.type];
@@ -30,6 +39,7 @@ export async function assetView(main, id) {
     <div class="detail">
       <div>
         <div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
+        <div class="title-actions">${copyLinkButton(d)}</div>
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
         <figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
           ${d.version && (d.version.has_preview || isLogo)
@@ -77,6 +87,7 @@ export async function assetView(main, id) {
         <section class="card" aria-labelledby="det-h"><h2 id="det-h" class="h3">Details</h2>
           <dl class="kv">
             <dt>Type</dt><dd>${typeLabel(a.type)}</dd>
+            <dt>Verticals</dt><dd>${verticalsText(a)}</dd>
             ${d.version ? html`<dt>Original</dt><dd>${fmtLabel(d.version.original_type)} · ${fmtBytes(d.version.original_size)}${d.version.width ? ` · ${d.version.width} × ${d.version.height} px` : ''}</dd>` : ''}
             ${d.version ? html`<dt>Version</dt><dd>${d.version.version}${d.version.note ? ` · ${d.version.note}` : ''} · ${fmtDate(d.version.created_at)}</dd>` : ''}
             ${a.published_at ? html`<dt>Published</dt><dd>${fmtDate(a.published_at)}</dd>` : ''}
@@ -152,11 +163,29 @@ export async function assetView(main, id) {
   if (d.can.edit || d.can.publish) managePanel($('[data-manage]', root), d);
 }
 
+// ---------- links, verticals, "not available" ----------
+function copyLinkButton(d) {
+  return html`<button type="button" class="btn" data-copylink="${d.share_path || assetPath(d.asset)}">${ICON.link} Copy link</button>`;
+}
+function verticalsText(a) {
+  return a.universal ? 'Every vertical' : a.verticals.map((k) => VERTICALS[k].label).join(', ');
+}
+/** A link to an asset the person can't open (archived, rights ended, not published, or not theirs): a clear page. */
+function notAvailableView(main) {
+  feedbackAsset(null);
+  render(main, html`<div class="wrap"><div class="empty section na" data-not-available>
+    <p class="eyebrow">Asset link</p><h1>This asset isn't available</h1>
+    <p>The link may be out of date. The asset may have been archived, its usage rights may have ended, or it isn't published yet.</p>
+    <p class="chips"><a class="btn primary" href="/" data-link>Browse the library</a><button type="button" class="btn" data-ask>Ask the brand team</button></p>
+  </div></div>`);
+  $('[data-ask]', main).addEventListener('click', () => hooks.request({ q: `The asset at ${location.href}`.slice(0, 300) }));
+}
+
 function guideLink(a) {
   return a.guidelines_url ? html`<a href="${a.guidelines_url}" target="_blank" rel="noopener">See the Logo guidelines ${ICON.ext}</a>` : 'See the Logo guidelines';
 }
 function relatedGrid(items) {
-  return html`<ul class="grid compact" data-grid aria-label="Related assets">${items.map((r) => html`<li><a class="tile" href="/a/${r.id}" data-link>
+  return html`<ul class="grid compact" data-grid aria-label="Related assets">${items.map((r) => html`<li><a class="tile" href="${assetPath(r)}" data-link>
     <span class="badges">${r.status !== 'published' ? html`<span class="pill warn">${STATUS_LABEL[r.status]}</span>` : ''}</span>
     <div class="thumb ${r.is_vector || r.type === 'logo' ? `contain ${bgClass(r)}` : ''}"><img src="${thumbUrl(r)}" alt="" loading="lazy" /></div>
     <span class="meta"><span class="t">${r.title}</span><span class="s">${r.variant || typeLabel(r.type)}</span></span></a></li>`)}</ul>`;
@@ -272,7 +301,6 @@ function downloadPanel(el, d) {
       </div>
       ${d.files.length ? html`<div class="more-files"><h3>Other formats</h3><ul>${d.files.map((f) => html`<li class="file-row"><span><a href="/files/f/${f.id}?dl=1" download>${f.label}</a><br /><span class="s">${f.name} · ${fmtBytes(f.size)}</span></span><a class="btn sm" href="/files/f/${f.id}?dl=1" download aria-label="Download ${f.label}">${ICON.download}</a></li>`)}</ul></div>` : ''}
       ${!server && !vector && d.render.reason ? html`<p class="small muted section">${d.render.reason}</p>` : ''}
-      <p class="small section"><button type="button" class="btn ghost sm" data-copylink>${ICON.copy} Copy link to this asset</button></p>
     </div>`);
     renderSummary();
     fetchInfo();
@@ -345,7 +373,6 @@ function downloadPanel(el, d) {
     if (b.dataset.fmt) { s.fmt = b.dataset.fmt; if (!ALPHA.has(s.fmt) && s.bg === 'transparent') s.bg = vector ? bestHex.toLowerCase() : '#ffffff'; renderPanel(); $(`[data-fmt="${s.fmt}"]`, el).focus(); }
     if (b.dataset.dlbg) { s.bg = b.dataset.dlbg; renderPanel(); $(`[data-dlbg="${s.bg}"]`, el).focus(); }
     if (b.hasAttribute('data-download')) doDownload();
-    if (b.hasAttribute('data-copylink')) copyText(location.origin + `/a/${a.id}`, 'Link copied');
   });
   el.addEventListener('keydown', (e) => {
     const b = e.target.closest('[data-preset]');
@@ -449,6 +476,10 @@ function managePanel(el, d) {
     <h2 id="mg-h" class="h3">Manage this asset</h2>
     <p class="small muted">Status: <b>${STATUS_LABEL[a.status]}</b>${a.created_by ? ` · uploaded by ${a.created_by}` : ''} · last changed ${fmtDate(a.updated_at)}</p>
     <div class="chips">${d.can.edit ? html`<button type="button" class="btn sm" data-edit>Edit details &amp; guidance</button>` : ''}${actions}</div>
+    ${d.can.edit ? html`<div class="field section"><span class="label" id="vt-l">Verticals</span>
+      ${UNIVERSAL_TYPES.includes(a.type) ? html`<p class="small muted">Logos, fonts and colours are in every vertical.</p>`
+        : html`<div class="vchips" role="group" aria-labelledby="vt-l">${VERTICAL_KEYS.map((k) => html`<button type="button" class="chip" aria-pressed="${a.verticals.includes(k)}" data-vt="${k}">${VERTICALS[k].label}</button>`)}
+          <span class="small muted" data-vt-note>${a.verticals.length ? '' : 'None picked: shown in every vertical'}</span></div>`}</div>` : ''}
     ${needsPreview ? html`<div class="note section">${ICON.warn}<span><b>This asset has no web preview yet</b>, so it can't be previewed or resized (the original still downloads).
       ${cfOk ? html` <button type="button" class="btn sm" data-cfmaster>Make one with Cloudflare</button>` : ''} <label class="btn sm">Upload a JPEG web version<input type="file" accept="image/jpeg,image/png,image/webp" class="sr" data-webmaster /></label></span></div>` : ''}
   </section>
@@ -474,6 +505,17 @@ function managePanel(el, d) {
     const b = e.target.closest('button');
     if (!b) return;
     try {
+      if (b.dataset.vt) { // verticals: saved straight away
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        const list = $$('[data-vt]', el).filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.dataset.vt);
+        await api(`assets/${a.id}`, { method: 'PATCH', body: { verticals: list } });
+        a.verticals = list; a.universal = !list.length; invalidate();
+        $('[data-vt-note]', el).textContent = list.length ? '' : 'None picked: shown in every vertical';
+        const dd = [...document.querySelectorAll('.kv dt')].find((x) => x.textContent === 'Verticals');
+        if (dd) dd.nextElementSibling.textContent = verticalsText(a);
+        toast(list.length ? `Saved: ${list.map((k) => VERTICALS[k].label).join(', ')}.` : 'Saved: every vertical.');
+        return;
+      }
       if (b.dataset.act) {
         if (b.dataset.act === 'archive' && !(await confirmDialog('Archive this asset?', 'It disappears from the library for everyone but Brand admins. Nothing is deleted; you can restore it later.', { ok: 'Archive', danger: true }))) return;
         let note = '';
@@ -553,7 +595,7 @@ async function typeView(main, d) {
     <section class="type-hero" aria-labelledby="th-h">
       <span class="aa" data-ff="'${fam}', '${cssFamily}', serif" data-fw="${t.weight}" aria-hidden="true">Aa</span>
       <div><p class="eyebrow">Typeface</p><h1 id="th-h" class="name" data-ff="'${fam}', '${cssFamily}', serif">${a.title}</h1>${a.description ? html`<p class="lead">${a.description}</p>` : ''}
-        <div class="chips">${zip ? html`<a class="btn primary" href="/files/f/${zip.id}?dl=1" download>${ICON.download} Download the family (ZIP, ${fmtBytes(zip.size)})</a>` : ''}<a class="btn" href="#embed">Use on the web</a></div></div>
+        <div class="chips">${zip ? html`<a class="btn primary" href="/files/f/${zip.id}?dl=1" download>${ICON.download} Download the family (ZIP, ${fmtBytes(zip.size)})</a>` : ''}<a class="btn" href="#embed">Use on the web</a>${copyLinkButton(d)}</div></div>
     </section>
     <div class="detail section">
       <div>
@@ -590,7 +632,6 @@ async function typeView(main, d) {
           ${d.files.filter((f) => f.kind === 'format').length ? html`<div class="more-files"><h3>Desktop files</h3><ul>${d.files.filter((f) => f.kind === 'format').map((f) => html`<li class="file-row"><span><a href="/files/f/${f.id}?dl=1" download>${f.label}</a><br /><span class="s">${f.name} · ${fmtBytes(f.size)}</span></span></li>`)}</ul></div>` : ''}
           ${weights.length ? html`<details class="more-files"><summary><b>Web files (${weights.length} WOFF2)</b></summary><ul>${weights.map((f) => html`<li class="file-row"><span><a href="/files/f/${f.id}?dl=1" download>${f.label}</a><br /><span class="s">${fmtBytes(f.size)}</span></span></li>`)}</ul></details>` : ''}
           <div class="more-files"><h3>Licence</h3><p class="small">${(a.meta && a.meta.licence) || 'See the licence file included in the download.'}</p>${licence ? html`<a href="/files/f/${licence.id}" target="_blank" rel="noopener">Read the licence ${ICON.ext}</a>` : ''}</div>
-          <p class="small section"><button type="button" class="btn ghost sm" data-copylink>${ICON.copy} Copy link</button></p>
         </div>
       </aside>
     </div>
@@ -619,7 +660,6 @@ async function typeView(main, d) {
       $$('[data-tab]', root).forEach((x) => { const on = x === b; x.setAttribute('aria-selected', String(on)); x.setAttribute('aria-pressed', String(on)); $(`#pan-${x.dataset.tab}`, root).hidden = !on; });
     }
     if (b.dataset.copySnippet) copyText($(`#pan-${b.dataset.copySnippet} code`, root).textContent, 'Snippet copied');
-    if (b.hasAttribute('data-copylink')) copyText(`${location.origin}/a/${a.id}`, 'Link copied');
   });
   if (d.can.edit || d.can.publish) managePanel($('[data-manage]', root), d);
   // Load the family's weights from the library (same origin) for the tester; redraw as they arrive.

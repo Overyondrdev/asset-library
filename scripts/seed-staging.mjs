@@ -19,14 +19,46 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const BASE = (process.env.STAGING_URL || 'https://staging-assets.overyondrdev.com').replace(/\/+$/, '');
 const COLIN = TEST_PEOPLE.contributor.email;
 
-// The sample photos (generated gradients in the brand colours; fictional, no people). [id, title, w, h, from, to, extra]
+// The sample assets (generated gradients in the brand colours; fictional, no people). [id, title, w, h, from, to, extra]
+// `extra.verticals` spreads them over the three verticals (none = universal); `extra.type` other than photo makes a
+// deck, flyer or social post (decks and flyers get a one-page generated PDF as their original).
 const addDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 export const PHOTOS = [
-  ['smpfield', 'Sample photo: Lichen field', 1600, 1000, [218, 255, 107], [28, 48, 11], { tags: ['sample', 'green', 'landscape'] }],
+  ['smpfield', 'Sample photo: Lichen field', 1600, 1000, [218, 255, 107], [28, 48, 11], { tags: ['sample', 'green', 'landscape'], verticals: ['education'] }],
   ['smpmeadow', 'Sample photo: Off-White meadow', 1000, 1400, [244, 249, 209], [79, 107, 53], { tags: ['sample', 'light', 'portrait'] }],
-  ['smpexpiring', 'Sample photo: Rights end soon', 1400, 900, [157, 174, 126], [30, 30, 30], { tags: ['sample', 'expiring'], rights_expires: addDays(7) }],
-  ['smpreview', 'Sample photo: Waiting for review', 1200, 800, [231, 236, 223], [28, 48, 11], { tags: ['sample', 'review'], status: 'review' }],
+  ['smpexpiring', 'Sample photo: Rights end soon', 1400, 900, [157, 174, 126], [30, 30, 30], { tags: ['sample', 'expiring'], rights_expires: addDays(7), verticals: ['commercial'] }],
+  ['smpreview', 'Sample photo: Waiting for review', 1200, 800, [231, 236, 223], [28, 48, 11], { tags: ['sample', 'review'], status: 'review', verticals: ['education'] }],
+  ['smpstage', 'Sample photo: Stage lights', 1600, 900, [30, 30, 30], [218, 255, 107], { tags: ['sample', 'stage', 'concert'], verticals: ['entertainment'] }],
+  ['smpoffice', 'Sample photo: Quiet office', 1500, 1000, [250, 251, 247], [157, 174, 126], { tags: ['sample', 'office'], verticals: ['commercial'] }],
+  ['smpdeckedu', 'Sample deck: School introduction', 1600, 900, [28, 48, 11], [244, 249, 209], { type: 'deck', tags: ['sample', 'deck', 'schools'], verticals: ['education'] }],
+  ['smpdeckent', 'Sample deck: Venue partners', 1600, 900, [42, 66, 22], [218, 255, 107], { type: 'deck', tags: ['sample', 'deck', 'venues'], verticals: ['entertainment'] }],
+  ['smpdeckcom', 'Sample deck: Workplace pilot', 1600, 900, [79, 107, 53], [250, 251, 247], { type: 'deck', tags: ['sample', 'deck', 'workplace'], verticals: ['commercial'] }],
+  ['smpflyeredu', 'Sample flyer: Parent evening', 900, 1270, [244, 249, 209], [28, 48, 11], { type: 'flyer', tags: ['sample', 'flyer'], verticals: ['education'] }],
+  ['smpflyercom', 'Sample flyer: Phone-free meetings', 900, 1270, [218, 255, 107], [42, 66, 22], { type: 'flyer', tags: ['sample', 'flyer'], verticals: ['commercial'] }],
+  ['smpsocialent', 'Sample social post: Tour announcement', 1080, 1080, [28, 48, 11], [218, 255, 107], { type: 'social', tags: ['sample', 'social', 'square'], verticals: ['entertainment'] }],
+  ['smpsocialedu', 'Sample social post: Back to school', 1080, 1350, [250, 251, 247], [79, 107, 53], { type: 'social', tags: ['sample', 'social'], verticals: ['education'] }],
 ];
+
+/** A one-page PDF with a title (for the sample decks and flyers), made without dependencies. */
+export function samplePdf(title) {
+  const text = String(title).replace(/[()\\]/g, '');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    null,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  const stream = `BT /F1 28 Tf 60 520 Td (${text}) Tj ET BT /F1 14 Tf 60 490 Td (A generated sample for the staging Asset Library. Not a real asset.) Tj ET`;
+  objs[3] = `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`;
+  let out = '%PDF-1.4\n';
+  const offsets = [];
+  objs.forEach((o, i) => { offsets.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = Buffer.byteLength(out);
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
 
 /** A PNG (RGB, 8-bit) with a diagonal gradient, made without dependencies. */
 export function gradientPng(w, h, from, to) {
@@ -87,22 +119,28 @@ export function buildFixture() {
     add(fontRows(f, { zipBuf, ttfs: [], woff2: woff2.map((x) => [x.w, x.style, readFileSync(x.path).length]), oflSize: ofl.length }, NOW));
   }
   for (const [id, title, w, h, from, to, extra] of PHOTOS) {
-    const bytes = gradientPng(w, h, from, to);
+    const type = extra.type || 'photo';
+    const pdf = type === 'deck' || type === 'flyer';
+    const image = gradientPng(w, h, from, to);
+    const bytes = pdf ? samplePdf(title) : image;
     const tw = 640; const th = Math.round((h * tw) / w);
     const thumb = gradientPng(tw, th, from, to);
-    const key = `sample/photos/${id}.png`; const thumbKey = `sample/photos/${id}-thumb.png`;
-    blobs.push({ key, type: 'image/png', bytes }, { key: thumbKey, type: 'image/png', bytes: thumb });
+    const key = `sample/photos/${id}.${pdf ? 'pdf' : 'png'}`; const thumbKey = `sample/photos/${id}-thumb.png`;
+    const previewKey = pdf ? `sample/photos/${id}-preview.png` : key;
+    blobs.push({ key, type: pdf ? 'application/pdf' : 'image/png', bytes }, { key: thumbKey, type: 'image/png', bytes: thumb });
+    if (pdf) blobs.push({ key: previewKey, type: 'image/png', bytes: image });
     const status = extra.status || 'published';
     add([
       ['assets', {
-        id, type: 'photo', title, description: 'A generated sample image for the staging library (not a real asset).', status, current_version_id: `v${id}`,
+        id, type, title, description: `A generated sample ${type === 'photo' ? 'image' : type === 'social' ? 'social post' : type} for the staging library (not a real asset).`, status, current_version_id: `v${id}`,
+        verticals: extra.verticals ? JSON.stringify(extra.verticals) : null,
         use_when: 'Trying the library on staging', dont_use: 'Anything real: this is a generated sample', best_on: '[]', colors: '[]', color_names: '',
         credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, rights_expires: extra.rights_expires || null,
-        orientation: w > h ? 'landscape' : 'portrait', width: w, height: h, format: 'image/png', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(bytes),
+        orientation: w === h ? 'square' : w > h ? 'landscape' : 'portrait', width: w, height: h, format: pdf ? 'application/pdf' : 'image/png', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(bytes),
         created_by: COLIN, created_at: NOW, updated_by: COLIN, updated_at: NOW,
         ...(status === 'published' ? { published_by: TEST_PEOPLE.admin.email, published_at: NOW } : { submitted_at: NOW }),
       }],
-      ['asset_versions', { id: `v${id}`, asset_id: id, version: 1, original_key: key, original_name: `${id}.png`, original_type: 'image/png', original_size: bytes.length, preview_key: key, thumb_key: thumbKey, width: w, height: h, sha256: sha(bytes), note: 'Generated sample', created_by: COLIN, created_at: NOW }],
+      ['asset_versions', { id: `v${id}`, asset_id: id, version: 1, original_key: key, original_name: `${id}.${pdf ? 'pdf' : 'png'}`, original_type: pdf ? 'application/pdf' : 'image/png', original_size: bytes.length, preview_key: previewKey, thumb_key: thumbKey, width: w, height: h, sha256: sha(bytes), note: 'Generated sample', created_by: COLIN, created_at: NOW }],
       ['asset_collections', { asset_id: id, collection_id: 'colsamples', added_at: NOW }],
       ...extra.tags.map((t) => ['asset_tags', { asset_id: id, tag: t }]),
     ]);

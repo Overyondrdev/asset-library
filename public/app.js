@@ -4,7 +4,9 @@ import {
   $, $$, api, applyStyles, can, closeX, debounce, devAs, esc, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, grid, html,
   ICON, initials, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
   ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeByPath, typeLabel, TYPES, BACKGROUNDS, hooks, bgClass,
+  copyText, feedbackAsset, inView, setVertical, shareUrl,
 } from './js/core.js';
+import { ALL, assetIdFromPath, assetPath, BRAND_COLOURS, inVertical, QUICK_TYPES, quickTypeCounts, VERTICAL_KEYS, VERTICALS, verticalLabel } from './js/verticals.js';
 
 const main = $('#main');
 const LOGO_GUIDE = 'https://drive.google.com/file/d/1um0iD7Xb15Z3caI0hH_Kn5oba7IWQ7IP/view';
@@ -16,7 +18,8 @@ const ROUTES = [
   [/^\/search$/, () => searchView()],
   [/^\/collections$/, () => collectionsView()],
   [/^\/collections\/([a-z0-9-]+)$/, (m) => collectionView(m[1])],
-  [/^\/a\/([a-z0-9]+)$/, async (m) => (await import('./js/detail.js')).assetView(main, m[1])],
+  // One asset: /a/<id>/<slug> (the shareable link) or the older /a/<id>; only the id matters.
+  [/^\/a\/([a-z0-9]+)(?:\/[a-z0-9-]*)?$/, async (m) => (await import('./js/detail.js')).assetView(main, m[1])],
   [/^\/downloads$/, () => downloadsView()],
   [/^\/requests$/, () => requestsView()],
   [/^\/upload$/, async () => (await import('./js/import.js')).importView(main)],
@@ -25,12 +28,18 @@ const ROUTES = [
   [/^\/people$/, async () => (await import('./js/manage.js')).peopleView(main)],
   [/^\/settings$/, async () => (await import('./js/manage.js')).settingsView(main)],
 ];
+// Browse pages carry the vertical in the address (?v=education), so a link someone shares opens the same view.
+const BROWSE = /^\/($|c\/|search$|collections)/;
 let routeSeq = 0;
 async function route() {
   const seq = ++routeSeq;
   const path = location.pathname.replace(/\/+$/, '') || '/';
+  const v = new URLSearchParams(location.search).get('v');
+  if (v && v !== state.vertical && (v === ALL || VERTICALS[v])) setVertical(v);
+  if (!assetIdFromPath(path)) feedbackAsset(null); // feedback is about an asset only on its page (js/detail.js sets it)
   closeDrawer();
   updateNav(path);
+  renderSwitch();
   $('[data-top-search]').hidden = path === '/';
   const hit = ROUTES.find(([re]) => re.test(path));
   try {
@@ -41,7 +50,14 @@ async function route() {
     showError(e);
     render(main, html`<div class="wrap"><div class="empty section"><h1>That didn't work</h1><p>${e.message || 'Something went wrong.'}</p><a class="btn primary" href="/" data-link>Back to the library</a></div></div>`);
   }
-  if (seq === routeSeq) focusMain();
+  if (seq === routeSeq) { keepVertical(path); focusMain(); }
+}
+function keepVertical(path) {
+  if (!state.vertical || !BROWSE.test(path)) return;
+  const p = new URLSearchParams(location.search);
+  if (p.get('v') === state.vertical) return;
+  p.set('v', state.vertical);
+  history.replaceState(null, '', `${location.pathname}?${p}`);
 }
 function focusMain() {
   const h = $('h1', main);
@@ -62,6 +78,11 @@ document.addEventListener('click', (e) => {
   go(href);
 });
 window.addEventListener('popstate', route);
+// "Copy link" on asset tiles (core.js tile()) and anywhere else with data-copylink="/a/<id>/<slug>".
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-copylink]');
+  if (b && b.dataset.copylink.startsWith('/a/')) { e.preventDefault(); copyText(shareUrl(b.dataset.copylink), 'Link copied'); }
+});
 
 // ---------- header ----------
 const NAV = [['/c/logos', 'Logos'], ['/c/typography', 'Typography'], ['/c/photography', 'Photography'], ['/collections', 'Collections']];
@@ -114,6 +135,35 @@ function renderHeader() {
     location.reload();
   });
 }
+// The vertical switcher in the header: the current vertical, and a short menu to change it.
+function renderSwitch() {
+  const box = $('[data-vswitch]');
+  if (!box || !state.me) return;
+  box.hidden = !state.vertical;
+  if (!state.vertical) { box.innerHTML = ''; return; }
+  const opts = [...VERTICAL_KEYS, ALL];
+  render(box, html`<button type="button" class="vbtn" data-vbtn aria-expanded="false" aria-haspopup="true" aria-label="Vertical: ${verticalLabel(state.vertical)}. Change">
+      <span>${verticalLabel(state.vertical)}</span>${ICON.chevron}</button>
+    <div class="menu-pop vpop" data-vpop hidden>
+      ${opts.map((k) => html`<button type="button" data-setv="${k}" ${k === state.vertical ? html`aria-current="true"` : ''}>${k === ALL ? 'Everything' : VERTICALS[k].label}${k === state.vertical ? ICON.check : ''}</button>`)}
+    </div>`);
+  const btn = $('[data-vbtn]', box); const pop = $('[data-vpop]', box);
+  const setOpen = (open) => { pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) $('[aria-current]', pop).focus(); };
+  btn.addEventListener('click', () => setOpen(pop.hidden));
+  pop.addEventListener('keydown', (e) => {
+    const items = $$('button', pop); const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { setOpen(false); btn.focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+  });
+  pop.addEventListener('click', (e) => { const b = e.target.closest('[data-setv]'); if (b) { setOpen(false); chooseVertical(b.dataset.setv); } });
+  box.addEventListener('focusout', (e) => { if (!box.contains(e.relatedTarget)) setOpen(false); });
+}
+function chooseVertical(v) {
+  setVertical(v);
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (BROWSE.test(path)) { const p = new URLSearchParams(location.search); p.set('v', v); history.replaceState(null, '', `${location.pathname}?${p}`); }
+  route();
+}
 function updateNav(path) {
   const nav = $('[data-nav]');
   if (nav && state.me) render(nav, html`${navLinks(path)}`);
@@ -124,6 +174,8 @@ function openDrawer() {
   render(d, html`<div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
     <div class="drawer-head"><b>${state.me.name || state.me.email}</b>${closeX}</div>
     <form role="search" data-drawer-search class="top-search show-sm"><label class="sr" for="drawer-q">Search</label>${ICON.search}<input id="drawer-q" type="search" placeholder="Find a logo, font or photo…" /></form>
+    <span class="group">Vertical</span>
+    ${[...VERTICAL_KEYS, ALL].map((k) => html`<a href="/?v=${k}" data-link ${k === state.vertical ? html`aria-current="true"` : ''}>${k === ALL ? 'Everything' : VERTICALS[k].label}</a>`)}
     <span class="group">Browse</span>
     <a href="/" data-link>Home</a>${navLinks(location.pathname)}
     <button type="button" class="link" data-request>Can't find it? Request an asset</button>
@@ -164,19 +216,43 @@ function usageBanner() {
 }
 
 // ---------- home ----------
-const SUGGESTIONS = ['Wordmark', 'Lichen', 'Fraunces', 'Inter Tight', 'Education', 'Concert', 'Product'];
+// The vertical picker: on the first visit (nothing chosen yet), three calm cards and a quiet "Browse everything".
+async function pickerView() {
+  const all = await loadCatalog();
+  render(main, html`<div class="wrap"><section class="picker" aria-labelledby="pick-h">
+    <p class="eyebrow">Yondr Asset Library</p>
+    <h1 id="pick-h">Which vertical are you working on?</h1>
+    <p class="lead">Logos, fonts and colours are in every one.</p>
+    <ul class="vcards">${VERTICAL_KEYS.map((k) => html`<li><a class="vcard" href="/?v=${k}" data-link>
+      <span class="vname">${VERTICALS[k].label}</span><span class="vcount">${plural(all.filter((a) => inVertical(a, k)).length, 'asset')}</span>
+      <svg class="i varrow" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></a></li>`)}</ul>
+    <p class="vall"><a href="/?v=${ALL}" data-link>Browse everything</a></p>
+  </section></div>`);
+}
+/** Collections with their counts in the current vertical; in a vertical, only those with something in it. */
+function collectionsInView() {
+  if (!state.vertical || state.vertical === ALL) return state.collections;
+  const seen = inView(state.catalog || []);
+  return state.collections.map((c) => ({ ...c, count: seen.filter((a) => (a.collections || []).includes(c.id)).length })).filter((c) => c.count > 0);
+}
+function quickTypes() {
+  return html`<nav class="quick" aria-label="Jump to a type">${quickTypeCounts(state.catalog || [], state.vertical).map((q) => q.count
+    ? html`<a class="chip" href="${q.path}" data-link>${q.label} <span class="n">${fmtNum(q.count)}</span></a>`
+    : html`<a class="chip is-empty" href="${q.path}" data-link>${q.label}<span class="sr"> (none yet)</span></a>`)}</nav>`;
+}
 async function homeView() {
-  const assets = await loadCatalog();
+  if (!state.vertical) return pickerView();
+  const assets = inView(await loadCatalog());
   const byType = (t) => assets.filter((a) => a.type === t);
   const photo = byType('photo').find((a) => a.has_thumb);
   const top = [...assets].filter((a) => a.downloads > 0).sort((a, b) => b.downloads - a.downloads).slice(0, 8);
   const recent = [...assets].sort((a, b) => (b.published_at || '').localeCompare(a.published_at || '')).slice(0, 8);
-  const featured = state.collections.filter((c) => c.featured && c.count > 0).slice(0, 6);
+  const featured = collectionsInView().filter((c) => c.featured && c.count > 0).slice(0, 6);
   render(main, html`<div class="wrap">
     ${usageBanner()}
     <section class="hero" aria-labelledby="hero-h">
       <img class="hero-mark" src="/brand/yondr-lichen.svg" alt="" />
-      <p class="eyebrow">Yondr Asset Library</p>
+      <p class="eyebrow">Yondr Asset Library${state.vertical !== ALL ? ` · ${verticalLabel(state.vertical)}` : ''}</p>
       <h1 id="hero-h">Every approved Yondr asset, ready to use.</h1>
       <p class="lead">Find the right logo, font or photo, see how to use it, and download it in the size and format you need.</p>
       <div class="search-wrap" data-hero-search>
@@ -188,7 +264,7 @@ async function homeView() {
         </form>
         <div class="suggest" id="hero-suggest" role="listbox" aria-label="Suggestions" hidden></div>
       </div>
-      <div class="chips" aria-label="Popular searches">${SUGGESTIONS.map((s) => html`<a class="chip" href="/search?q=${encodeURIComponent(s)}" data-link>${s}</a>`)}</div>
+      ${quickTypes()}
     </section>
 
     <section class="section" aria-labelledby="cats-h">
@@ -198,13 +274,11 @@ async function homeView() {
         <a class="cat type" href="/c/typography" data-link><span class="art" aria-hidden="true"><span class="ser">Aa</span><span>Aa</span></span><h3>Typography</h3><p>${plural(byType('font').length, 'family', 'families')} · ${TYPES.font.blurb}</p></a>
         <a class="cat photo" href="/c/photography" data-link><span class="art">${photo ? html`<img src="${thumbUrl(photo)}" alt="" loading="lazy" />` : ''}</span><h3>Photography</h3><p>${plural(byType('photo').length, 'photo')} · ${TYPES.photo.blurb}</p></a>
       </div>
-      <div class="soon-grid" aria-label="Coming soon">
-        ${Object.entries(TYPES).filter(([, t]) => !t.live).map(([k, t]) => {
-          const n = byType(k).length;
-          return n ? html`<a class="soon-tile" href="/c/${t.path}" data-link><b>${t.label}</b><span class="pill">${plural(n, 'asset')}</span></a>`
-            : html`<div class="soon-tile"><b>${t.label}</b><span class="pill soon">Coming soon</span></div>`;
-        })}
-      </div>
+      ${(() => {
+        // Other types with assets in this vertical (the quick types above already link to every key type).
+        const more = Object.entries(TYPES).filter(([k, t]) => !t.live && !QUICK_TYPES.some((q) => q.types.includes(k)) && byType(k).length);
+        return more.length ? html`<div class="soon-grid" aria-label="More types">${more.map(([k, t]) => html`<a class="soon-tile" href="/c/${t.path}" data-link><b>${t.label}</b><span class="pill">${plural(byType(k).length, 'asset')}</span></a>`)}</div>` : '';
+      })()}
     </section>
 
     ${featured.length ? html`<section class="section" aria-labelledby="fc-h"><div class="section-head"><h2 id="fc-h">Featured collections</h2><a href="/collections" data-link>All collections</a></div>${collectionCards(featured)}</section>` : ''}
@@ -233,7 +307,7 @@ function heroSearch(assets) {
     const q = input.value.trim();
     if (q.length < 1) return close();
     items = search(assets, q).slice(0, 6);
-    render(box, html`${items.map((a, i) => html`<a id="sg-${i}" role="option" aria-selected="false" href="/a/${a.id}" data-link>
+    render(box, html`${items.map((a, i) => html`<a id="sg-${i}" role="option" aria-selected="false" href="${assetPath(a)}" data-link>
       ${a.type === 'font' ? html`<span class="th" aria-hidden="true"></span>` : html`<img class="th" src="${thumbUrl(a)}" alt="" />`}
       <span><span class="t">${a.title}</span><br /><span class="m">${typeLabel(a.type)}${a.variant ? ` · ${a.variant}` : ''}</span></span></a>`)}
       <a id="sg-all" role="option" aria-selected="false" class="all" href="/search?q=${encodeURIComponent(q)}" data-link>${items.length ? `See all results for “${q}”` : `No quick matches. Search for “${q}”`}</a>`);
@@ -272,6 +346,7 @@ function writeParams(f) {
   if (f.bg) p.set('bg', f.bg);
   if (f.people) p.set('people', f.people);
   if (f.sort) p.set('sort', f.sort);
+  if (state.vertical) p.set('v', state.vertical);
   const s = p.toString();
   history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''));
 }
@@ -303,13 +378,14 @@ function facetCounts(list, key) {
 }
 
 async function browse({ fixedType = null, fixedCol = null, title, intro, crumbs, eyebrow }) {
-  const assets = await loadCatalog();
+  const assets = inView(await loadCatalog());
   const base = assets.filter((a) => (!fixedType || a.type === fixedType) && (!fixedCol || (a.collections || []).includes(fixedCol)));
+  const vNote = state.vertical && state.vertical !== ALL && !(fixedType && ['logo', 'font', 'colour'].includes(fixedType));
   const f = readParams();
   const showMoreTags = { open: false };
   render(main, html`<div class="wrap">
     ${crumbs ? html`<ol class="crumbs" aria-label="Breadcrumb">${crumbs.map(([h, l]) => html`<li>${h ? html`<a href="${h}" data-link>${l}</a>` : l}</li>`)}</ol>` : ''}
-    <div class="page-head"><div>${eyebrow ? html`<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1>${intro ? html`<p>${intro}</p>` : ''}</div></div>
+    <div class="page-head"><div>${eyebrow || state.vertical ? html`<p class="eyebrow">${eyebrow || (fixedType && ['logo', 'font', 'colour'].includes(fixedType) ? 'Every vertical' : verticalLabel(state.vertical))}</p>` : ''}<h1>${title}</h1>${intro ? html`<p>${intro}</p>` : ''}</div></div>
     ${usageBanner()}
     <div class="browse">
       <aside class="filters" data-filters aria-label="Filters"></aside>
@@ -375,7 +451,8 @@ async function browse({ fixedType = null, fixedCol = null, title, intro, crumbs,
     if (f.people) active.push(['people', f.people, 'No students']);
     render($('[data-active]', main), html`${active.map(([k, v, l]) => html`<button type="button" class="chip" data-remove="${k}" data-v="${v}" aria-label="Remove filter ${l}">${l} <span class="x" aria-hidden="true">×</span></button>`)}
       ${active.length > 1 ? html`<button type="button" class="chip" data-clear-all>Clear all</button>` : ''}`);
-    $('[data-count]', main).textContent = `${plural(list.length, fixedType === 'font' ? 'family' : 'asset', fixedType === 'font' ? 'families' : 'assets')}${f.q ? ` for “${f.q}”` : ''}`;
+    render($('[data-count]', main), html`${plural(list.length, fixedType === 'font' ? 'family' : 'asset', fixedType === 'font' ? 'families' : 'assets')}${f.q ? ` for “${f.q}”` : ''}${vNote
+      ? html` in ${verticalLabel(state.vertical)} · <button type="button" class="link" data-setv-all>Show every vertical</button>` : ''}`);
     render($('[data-results]', main), list.length ? grid(list, { view: f.view, label: title })
       : html`<div class="empty"><h2>Nothing matches${f.q ? ` “${f.q}”` : ''}</h2><p>Try fewer filters or other words. Still missing? Ask the brand team for it.</p>
           <p><button type="button" class="btn" data-clear-all>Clear filters</button> <button type="button" class="btn primary" data-request-q>Request this asset</button></p></div>`);
@@ -404,6 +481,7 @@ async function browse({ fixedType = null, fixedCol = null, title, intro, crumbs,
     if (b.hasAttribute('data-more-tags')) { showMoreTags.open = !showMoreTags.open; update(); }
     if (b.dataset.view) { f.view = b.dataset.view; try { localStorage.setItem('view', f.view); } catch { /* ignore */ } $$('[data-view]', main).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); update(); }
     if (b.hasAttribute('data-request-q')) openRequestDialog({ q: f.q, type: fixedType });
+    if (b.hasAttribute('data-setv-all')) chooseVertical(ALL);
     if (b.hasAttribute('data-open-filters')) { $('[data-filters]', main).classList.add('open'); b.setAttribute('aria-expanded', 'true'); update(); const first = $('[data-filters] input', main); if (first) first.focus(); }
     if (b.hasAttribute('data-close-filters')) { $('[data-filters]', main).classList.remove('open'); $('[data-open-filters]', main).setAttribute('aria-expanded', 'false'); update(); $('[data-open-filters]', main).focus(); }
   });
@@ -417,9 +495,10 @@ async function categoryView(path) {
   if (!hit) return notFoundView();
   const [key, t] = hit;
   await loadCatalog();
-  if (!t.live && !state.catalog.some((a) => a.type === key)) {
+  if (key === 'colour') return coloursView();
+  if (!t.live && !inView(state.catalog).some((a) => a.type === key)) {
     render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li><li>${t.label}</li></ol>
-      <div class="empty section"><p class="eyebrow">Coming soon</p><h1>${t.label}</h1><p>${t.blurb} The brand team is preparing them; they'll appear here once approved.</p>
+      <div class="empty section"><p class="eyebrow">${state.vertical && state.vertical !== ALL ? `Nothing in ${verticalLabel(state.vertical)} yet` : 'Coming soon'}</p><h1>${t.label}</h1><p>${t.blurb} The brand team is preparing them; they'll appear here once approved.</p>
       <p><button type="button" class="btn primary" data-req>Request something specific</button> <a class="btn" href="/" data-link>Back to the library</a></p></div></div>`);
     $('[data-req]', main).addEventListener('click', () => openRequestDialog({ type: key }));
     return;
@@ -433,6 +512,22 @@ async function searchView() {
   await browse({ title: q ? 'Search results' : 'All assets', crumbs: [['/', 'Library'], [null, q ? 'Search' : 'All assets']] });
 }
 
+// ---------- colours (the brand palette; universal) ----------
+async function coloursView() {
+  const more = inView(state.catalog || []).filter((a) => a.type === 'colour');
+  render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li><li>Colours</li></ol>
+    <div class="page-head"><div><p class="eyebrow">Every vertical</p><h1>Colours</h1><p>The Yondr brand colours. Select a code to copy it.</p></div></div>
+    <ul class="palette" aria-label="Brand colours">${BRAND_COLOURS.map((c) => html`<li class="card swatch-card">
+      <span class="sw-big" data-bg="${c.hex}" aria-hidden="true"></span>
+      <h2 class="h3">${c.name}</h2>
+      <div class="codes"><button type="button" class="code-btn" data-copy="${c.hex}" aria-label="Copy ${c.name} HEX ${c.hex}">HEX ${c.hex}</button><button type="button" class="code-btn" data-copy="${c.rgb}" aria-label="Copy ${c.name} RGB ${c.rgb}">RGB ${c.rgb}</button></div>
+    </li>`)}</ul>
+    <p class="small muted section">CMYK and Pantone values aren't in the library yet: ask the brand team (<a href="mailto:marketing@overyondr.com">marketing@overyondr.com</a>).</p>
+    ${more.length ? html`<section class="section" aria-labelledby="mc-h"><h2 id="mc-h">More colour assets</h2>${grid(more, { label: 'Colour assets' })}</section>` : ''}
+  </div>`);
+  main.firstElementChild.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) copyText(b.dataset.copy, `${b.dataset.copy} copied`); });
+}
+
 // ---------- collections ----------
 function collectionCards(cols) {
   return html`<ul class="grid" aria-label="Collections">${cols.map((c) => html`<li><a class="tile" href="/collections/${c.slug}" data-link>
@@ -441,9 +536,9 @@ function collectionCards(cols) {
 }
 async function collectionsView() {
   await loadCatalog();
-  const cols = state.collections;
+  const cols = collectionsInView();
   render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li><li>Collections</li></ol>
-    <div class="page-head"><div><h1>Collections</h1><p>Curated sets: approved shoots, themes and brand essentials.</p></div>
+    <div class="page-head"><div>${state.vertical ? html`<p class="eyebrow">${verticalLabel(state.vertical)}</p>` : ''}<h1>Collections</h1><p>Curated sets: approved shoots, themes and brand essentials.</p></div>
     ${can('contributor') ? html`<button type="button" class="btn" data-new-col>${ICON.plus} New collection</button>` : ''}</div>
     ${cols.length ? collectionCards(cols) : html`<div class="empty"><h2>No collections yet</h2></div>`}</div>`);
   const nb = $('[data-new-col]', main);
