@@ -3,7 +3,7 @@ import { atLeast, ownerList, RANK } from './auth.js';
 import { canSee, loadAsset } from './assets.js';
 import { bad, forbidden, notFound } from './http.js';
 import { notifyNewRequest, notifyRequestAnswered } from './notify.js';
-import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str } from './util.js';
+import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str, trimSlashes } from './util.js';
 
 // ---------- collections ----------
 export async function listCollections(env, user) {
@@ -124,7 +124,7 @@ export async function createRequest(env, user, b, ctx) {
 // the Marketing Requests ref on the library request (forwarded_to / forwarded_ref).
 export const MR_TYPES = { photo: 'photography', product: 'photography', video: 'video', icon: 'graphic_design', template: 'brand_assets', document: 'brand_assets' };
 export function marketingRequestUrl(env, r) {
-  const base = String(env.REQUESTS_URL || 'https://requests.overyondrdev.com').replace(/\/+$/, '');
+  const base = trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com');
   const type = MR_TYPES[r.asset_type] || 'brand_assets';
   return `${base}/new/${type}?title=${encodeURIComponent(String(r.what || '').slice(0, 160))}`;
 }

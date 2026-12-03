@@ -20,7 +20,7 @@
 // Staging-only tables (staging_test_keys, staging_outbox) are created here, never in production's database.
 import { json } from './http.js';
 import { TEST_EMAILS, TEST_PEOPLE } from './test-people.js';
-import { sha256Hex } from './util.js';
+import { sha256Hex, trimSlashes } from './util.js';
 import { loginUrl, readCookie, SESSION_AUDIENCE, SESSION_ISSUER, verifySession, yondrUser } from './yondr-session.js';
 
 export const TEST_COOKIE = 'yondr_test_session';
@@ -238,7 +238,7 @@ const notFoundText = () => new Response('Not found', { status: 404, headers: { '
  */
 export async function stagingRoute(request, env, url, signedIn, { runDaily } = {}) {
   if (!isStaging(env)) return notFoundText();
-  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const path = trimSlashes(url.pathname) || '/';
   const method = request.method;
   if (path === '/__staging/staging.css' && (method === 'GET' || method === 'HEAD')) {
     return new Response(method === 'HEAD' ? null : STAGING_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' } });

@@ -11,6 +11,7 @@ import { abortUpload, completeUpload, putPart, putSingle, startUpload } from './
 import { isStaging } from './staging.js';
 import { opsUsage, usageNow } from './usage.js';
 import { COMMON } from './http.js';
+import { trimSlashes } from './util.js';
 import { disposition, FILE_CSP } from './files.js';
 
 async function me(env, user, ctx) {
@@ -20,7 +21,7 @@ async function me(env, user, ctx) {
   const out = {
     email: user.email, name: user.name, role: user.role, counts: {},
     settings: { require_review: settings.require_review === 1 },
-    links: { marketing_requests: String(env.REQUESTS_URL || 'https://requests.overyondrdev.com').replace(/\/+$/, '') },
+    links: { marketing_requests: trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com') },
     staging: isStaging(env),
   };
   if (atLeast(user, 'contributor')) {

@@ -15,12 +15,12 @@
 //   request_answer  request answered / closed           → the requester
 //   expiring        rights expire within 14 days (daily) → the uploader, Brand admins and owners (once per asset and date)
 import { captureEmails, isStaging } from './staging.js';
-import { nowIso } from './util.js';
+import { nowIso, trimSlashes } from './util.js';
 
 export const RESEND_API = 'https://api.resend.com/emails/batch';
 export const emailEnabled = (env) => env.EMAIL_ENABLED === 'on' && !!env.RESEND_API_KEY;
 const DEFAULT_URL = 'https://assets.overyondrdev.com';
-export const appUrl = (env, path = '/') => `${String(env.APP_URL || DEFAULT_URL).replace(/\/+$/, '')}${path}`;
+export const appUrl = (env, path = '/') => `${trimSlashes(env.APP_URL || DEFAULT_URL)}${path}`;
 
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 function allowed(env, email) {
