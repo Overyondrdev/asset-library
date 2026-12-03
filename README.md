@@ -127,8 +127,8 @@ so the rights-expiry check runs once per UTC day on the first API request of the
 Requests stay in the library's own queue: Brand admins answer them on **Asset requests** (status, reply, the asset that
 answers it). When something has to be **made** (a shoot, a design), people continue in Marketing Requests
 (requests.overyondrdev.com): the request dialog links to it, and each open request has **Create a marketing request**,
-a link that starts a new request of the closest type (`/new/<type>?title=…`; Marketing Requests doesn't read the
-title yet, see Later; photo and product shots →
+a link that starts a new request of the closest type (`/new/<type>?title=…`; Marketing Requests starts the draft with
+that title, at most 160 characters; photo and product shots →
 Photography, video → Video, icons → Graphic design, everything else → Brand files or templates; `marketingRequestUrl`
 in `src/library.js`). A Brand admin can note the Marketing Requests ref (`MR-1042`) on the library request
 (`forwarded_to` / `forwarded_ref`); the requester then sees the link. There is no server-to-server forwarding: Marketing
@@ -243,6 +243,5 @@ Seed (idempotent; this app's own database and bucket): `node scripts/seed.mjs --
 
 ## Later (hooks left in place)
 
-- Marketing Requests could read `?title=` on `/new/<type>` to fill in the title (the library's links already send it).
 - Ops alert on the usage endpoint (`GET /api/ops/usage`).
 - More types (icons, templates, video, documents): the data model and importer already take them.
