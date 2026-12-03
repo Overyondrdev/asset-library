@@ -78,7 +78,7 @@ export async function handleApi(request, env, ctx, route, user) {
     if (R('GET', /^me$/)) return json(await me(env, user, ctx));
     if (R('GET', /^catalog$/)) {
       const scope = url.searchParams.get('scope') === 'manage' ? 'manage' : 'browse';
-      const [assets, collections] = await Promise.all([A.catalog(env, user, scope), L.listCollections(env, user)]);
+      const [assets, collections] = await Promise.all([A.catalog(env, user, scope, url.searchParams.get('vertical') || ''), L.listCollections(env, user)]);
       return json({ assets, collections, scope });
     }
     // Assets

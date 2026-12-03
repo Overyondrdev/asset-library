@@ -24,7 +24,8 @@ export const SCHEMA = [
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL
   )`,
-  // One row per asset. `type` is open-ended (logo, font, photo, icon, template, video, product, document, ...);
+  // One row per asset. `type` is open-ended (logo, font, photo, deck, flyer, social, icon, template, video, product,
+  // document, colour, ...);
   // per-type extras live in `meta` (JSON). Guidance and rights are first-class columns because people filter on them.
   `CREATE TABLE IF NOT EXISTS assets (
     id TEXT PRIMARY KEY,
@@ -250,7 +251,11 @@ export const SCHEMA = [
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.
-export const ADDED_COLUMNS = [];
+export const ADDED_COLUMNS = [
+  // Verticals (Education, Entertainment, Commercial) as a JSON array, e.g. ["education"]. NULL = universal: shown in
+  // every vertical (public/js/verticals.js). Logos, fonts and colours are universal whatever is stored here.
+  ['assets', 'verticals', 'TEXT'],
+];
 
 let ready = null;
 async function apply(db) {

@@ -27,6 +27,7 @@ rules, data, roles, secrets and deploy.
 | `src/settings.js` | Owner settings: transformation cap, warning level, `require_review` |
 | `src/staging.js`, `src/test-people.js` | The staging twin only (`STAGING = "1"`): test sign-in, reset, sample library, Outbox, ribbon |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
+| `public/js/verticals.js` | Verticals (universal rule), quick types, brand palette, asset links `/a/<id>/<slug>`: pure, shared by the page and the Worker |
 | `public/app.js`, `public/js/*.js` | The app (plain ES modules): shell + browse, `detail.js` (asset pages, download panel, type tester), `manage.js`, `import.js` (bulk import), `tiff.js` (TIFF decoder + EXIF), `core.js` |
 | `scripts/seed.mjs`, `scripts/seed-data.mjs` | Seeds collections, the six wordmarks and the two typefaces (via wrangler; `--local` / `--remote`); the content lives in `seed-data.mjs` |
 | `scripts/seed-staging.mjs`, `scripts/check-staging.mjs`, `e2e/` | Staging sample library, staging guard rails, Playwright end-to-end tests (README "Staging") |

@@ -1,5 +1,6 @@
 // Shared browser helpers for the Asset Library: escaping templates, the API client, app state, constants
 // (asset types, backgrounds, download presets), toasts, dialogs and asset tiles. Plain ES modules, no framework.
+import { ALL, assetPath, inVertical, VERTICALS } from './verticals.js';
 
 // ---------- escaping templates ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -111,7 +112,7 @@ export async function api(path, { method = 'GET', body, raw: rawBody, headers = 
 export const hooks = {};
 
 // ---------- state ----------
-export const state = { me: null, catalog: null, collections: [], loading: null };
+export const state = { me: null, catalog: null, collections: [], loading: null, vertical: readVertical() };
 export async function loadMe() {
   state.me = await api('me');
   return state.me;
@@ -126,6 +127,20 @@ export async function loadCatalog(force = false) {
   return state.loading;
 }
 export function invalidate() { state.catalog = null; }
+
+// ---------- the vertical people browse (Education, Entertainment, Commercial, or 'all') ----------
+// Remembered in this browser (localStorage) and carried in the address (?v=education) so links keep it. '' = not
+// chosen yet: the home page then asks.
+function readVertical() {
+  try { const v = localStorage.getItem('vertical') || ''; return v === ALL || VERTICALS[v] ? v : ''; } catch { return ''; }
+}
+export function setVertical(v) {
+  if (v !== ALL && !VERTICALS[v]) return;
+  state.vertical = v;
+  try { localStorage.setItem('vertical', v); } catch { /* private mode: the address still carries it */ }
+}
+/** The catalogue as the person browses it: their vertical plus everything universal. */
+export const inView = (assets) => assets.filter((a) => inVertical(a, state.vertical));
 export const role = () => (state.me ? state.me.role : 'viewer');
 const RANK = { viewer: 0, contributor: 1, admin: 2, owner: 3 };
 export const can = (r) => RANK[role()] >= RANK[r];
@@ -143,6 +158,10 @@ export const TYPES = {
   video: { label: 'Video', one: 'Video', path: 'video', live: false, blurb: 'Brand films, b-roll and animations.' },
   product: { label: 'Product shots', one: 'Product shot', path: 'product-shots', live: false, blurb: 'Studio shots of Yondr pouches and products.' },
   document: { label: 'Documents', one: 'Document', path: 'documents', live: false, blurb: 'Guidelines, fact sheets and one-pagers.' },
+  deck: { label: 'Decks', one: 'Deck', path: 'decks', live: false, blurb: 'Presentations: PowerPoint, Keynote and PDF decks.' },
+  flyer: { label: 'Flyers', one: 'Flyer', path: 'flyers', live: false, blurb: 'Flyers and one-pagers, ready to print or send.' },
+  social: { label: 'Social', one: 'Social post', path: 'social', live: false, blurb: 'Posts, stories and banners for social media.' },
+  colour: { label: 'Colours', one: 'Colour', path: 'colours', live: true, blurb: 'The Yondr brand colours with their codes.' },
 };
 export const typeByPath = (p) => Object.entries(TYPES).find(([, t]) => t.path === p);
 export const typeLabel = (t) => (TYPES[t] ? TYPES[t].one : t ? t[0].toUpperCase() + t.slice(1) : 'Asset');
@@ -242,6 +261,8 @@ export const ICON = {
   info: html`<svg class="i" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>`,
   ext: html`<svg class="i" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>`,
   plus: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
+  link: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>`,
+  chevron: html`<svg class="i" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
 };
 
 // ---------- tiles ----------
@@ -274,11 +295,11 @@ export function subline(a) {
   return bits.join(' · ');
 }
 export function tile(a, { selectable = false, selected = false, showStatus = false } = {}) {
-  return html`<li class="cell"><a class="tile${selected ? ' selected' : ''}" href="/a/${a.id}" data-link data-id="${a.id}">
+  return html`<li class="cell"><a class="tile${selected ? ' selected' : ''}" href="${assetPath(a)}" data-link data-id="${a.id}">
     <span class="badges">${badges(a, { showStatus })}</span>
     ${thumbHtml(a)}
     <span class="meta"><span class="t">${a.title}</span><span class="s">${subline(a)}</span>${a.description ? html`<span class="d">${a.description}</span>` : ''}</span>
-  </a>${selectable ? html`<label class="sel"><span class="sr">Select ${a.title}</span><input type="checkbox" data-select="${a.id}" ${selected ? 'checked' : ''} /></label>` : ''}</li>`;
+  </a><button type="button" class="tile-copy" data-copylink="${assetPath(a)}" aria-label="Copy link to ${a.title}${a.variant ? ` (${a.variant})` : ''}" title="Copy link">${ICON.link}</button>${selectable ? html`<label class="sel"><span class="sr">Select ${a.title}</span><input type="checkbox" data-select="${a.id}" ${selected ? 'checked' : ''} /></label>` : ''}</li>`;
 }
 export function grid(assets, opts = {}) {
   if (!assets.length) return '';
@@ -360,6 +381,27 @@ export function startDownload(href) {
   a.href = href; a.rel = 'noopener'; a.download = '';
   document.body.appendChild(a); a.click(); a.remove();
 }
+/** The full, shareable link to an asset (https://assets.overyondrdev.com/a/<id>/<slug>). */
+export const shareUrl = (pathOrAsset) => location.origin + (typeof pathOrAsset === 'string' ? pathOrAsset : assetPath(pathOrAsset));
+
+// ---------- feedback widget: which asset the person is looking at ----------
+// feedback.overyondrdev.com/widget.js (README "Feedback"): setAsset(id, label) makes feedback from this screen about
+// that asset; null clears it. The widget loads with `defer`, so a call made before it is ready is applied when it is.
+let feedbackTarget = null; let feedbackWaiting = false;
+export function feedbackAsset(id, label) {
+  feedbackTarget = id ? { id: String(id), label: String(label || id) } : null;
+  const apply = () => {
+    const fb = window.YondrFeedback;
+    if (!fb || typeof fb.setAsset !== 'function') return false;
+    try { fb.setAsset(feedbackTarget ? feedbackTarget.id : null, feedbackTarget ? feedbackTarget.label : null); } catch { /* the widget is optional */ }
+    return true;
+  };
+  if (!apply() && !feedbackWaiting) {
+    feedbackWaiting = true;
+    window.addEventListener('yondrfeedback:ready', () => { feedbackWaiting = false; apply(); }, { once: true });
+  }
+}
+
 export async function copyText(text, what = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(`${what} to the clipboard.`); }
   catch { toast('Couldn\'t copy. Select the text and copy it yourself.', { error: true }); }

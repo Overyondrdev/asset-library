@@ -10,7 +10,7 @@ if (!KEY) throw new Error('e2e: set STAGING_TEST_SESSION_KEY (a staging CI key; 
 export const LIVE = 'https://assets.overyondrdev.com';
 
 export const P = Object.fromEntries(Object.entries(TEST_PEOPLE).map(([k, p]) => [k, p.email]));
-const proxy = process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {};
+export const proxy = process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {};
 // The library's API needs this header (and its own Origin) on every change.
 export const CSRF = { 'x-yondr-assets': '1', origin: BASE };
 
@@ -24,10 +24,14 @@ export async function signInAs(context, email) {
   expect(res.status(), `test sign-in as ${email}`).toBe(200);
 }
 
-/** A new page signed in as this person. */
-export async function pageAs(browser, email) {
+/**
+ * A new page signed in as this person. `vertical`: the vertical already chosen in this browser ('all' by default, so
+ * the home page skips the first-visit picker); null = a first visit (the picker shows).
+ */
+export async function pageAs(browser, email, { vertical = 'all', viewport = { width: 1280, height: 900 }, ...opts } = {}) {
   // Contexts made by hand don't get the config's `use` options, so pass them here.
-  const context = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 }, acceptDownloads: true, ...proxy });
+  const context = await browser.newContext({ baseURL: BASE, viewport, acceptDownloads: true, ...proxy, ...opts });
+  if (vertical) await context.addInitScript((v) => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', v); } catch { /* ignore */ } }, vertical);
   await signInAs(context, email);
   const page = await context.newPage();
   return page;
