@@ -1,3 +1,4 @@
+import { stagingTestUser } from './staging.js';
 import { yondrUser } from './yondr-session.js';
 
 // Identity: the Yondr Google sign-in session (yondr_session cookie on .overyondrdev.com, issued by
@@ -17,7 +18,9 @@ export async function currentUser(request, env) {
     const as = request.headers.get('x-dev-email') || readDevCookie(request);
     return { email: String(as || env.DEV_EMAIL).trim().toLowerCase(), name: null };
   }
-  return yondrUser(request, env);
+  // Staging only: a fictional test person's session (src/staging.js). Always null in production, which has no STAGING
+  // flag and no STAGING_TEST_JWK; the real Yondr session is then the only way in.
+  return (await stagingTestUser(request, env)) || yondrUser(request, env);
 }
 // Local only: the dev role switcher sets a dev_as cookie so plain page/file loads act as the same person.
 function readDevCookie(request) {

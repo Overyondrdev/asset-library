@@ -43,3 +43,10 @@ export function safeEqual(a, b) {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+
+/** The string without trailing slashes (no regex: CodeQL flags /\/+$/ on long inputs). */
+export function trimSlashes(s) {
+  let out = String(s || '');
+  while (out.endsWith('/')) out = out.slice(0, -1);
+  return out;
+}

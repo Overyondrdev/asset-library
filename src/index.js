@@ -4,12 +4,15 @@
 //   /files/*             stored files of assets the person may see (./files.js)
 //   GET /api/ops/usage   transformation usage for Yondr Ops (no personal data), with the X-Ops-Token header
 //   /robots.txt, /brand/*  public static files (wordmarks and the UI fonts)
+//   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
 import { handleApi } from './api.js';
 import { currentUser, roleOf } from './auth.js';
+import { maybeRunDaily, runDaily } from './daily.js';
 import { serveFiles } from './files.js';
 import { COMMON, csrfProblem, json } from './http.js';
 import { ensureSchema } from './schema.js';
+import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { opsUsage } from './usage.js';
 import { safeEqual } from './util.js';
@@ -18,8 +21,12 @@ import { loginUrl } from './yondr-session.js';
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
 const PEOPLE = 'https://auth.overyondrdev.com';
-const CSP = `default-src 'none'; script-src 'self' ${PEOPLE}; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${PEOPLE}; media-src 'self' blob:; ` +
-  "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+// feedback.overyondrdev.com: the Yondr feedback widget (script, its API, screenshots and brand fonts). The widget styles
+// its Shadow DOM with <style> elements, hence 'unsafe-inline' for styles only; this app's own markup has no inline
+// styles or scripts (scripts/check.mjs), and scripts stay limited to this site, the picker and the widget.
+const FEEDBACK = 'https://feedback.overyondrdev.com';
+const CSP = `default-src 'none'; script-src 'self' ${PEOPLE} ${FEEDBACK}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${FEEDBACK}; ` +
+  `font-src 'self' ${FEEDBACK}; connect-src 'self' ${PEOPLE} ${FEEDBACK}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
@@ -69,6 +76,13 @@ export default {
       }
 
       const user = await currentUser(request, env).catch(() => null);
+
+      // The staging twin's tools (test sign-in, reset, sample library, Outbox). A plain 404 in production.
+      if (path === '/__staging' || path.startsWith('/__staging/')) {
+        if (isStaging(env)) await ensureSchema(env.DB);
+        return await stagingRoute(request, env, url, user ? user.email : null, { runDaily: (e) => runDaily(e, ctx) });
+      }
+
       if (!user) {
         if (!isApi && (method === 'GET' || method === 'HEAD')) return new Response(null, { status: 302, headers: { location: loginUrl(request), 'cache-control': 'no-store' } });
         return json({ error: 'Please sign in with your Yondr Google account.' }, 401);
@@ -78,6 +92,7 @@ export default {
         await ensureSchema(env.DB);
         user.role = await roleOf(env, user.email);
       }
+      if (isApi) maybeRunDaily(env, ctx); // once a UTC day, in the background (src/daily.js)
       if (isApi) {
         const problem = csrfProblem(request, env);
         if (problem) return json({ error: problem }, 403);
@@ -86,7 +101,10 @@ export default {
       if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed' }, 405);
       if (path.startsWith('/files/')) return await serveFiles(request, env, user, path, ctx);
       if (APP_FILE.test(path)) return serveStatic(request, path);
-      if (path === '/index.html' || APP_ROUTE.test(path)) return serveStatic(request, '/index.html');
+      if (path === '/index.html' || APP_ROUTE.test(path)) {
+        const page = serveStatic(request, '/index.html');
+        return isStaging(env) ? await withRibbon(page) : page; // staging: the "STAGING · test data" ribbon
+      }
       return notFound();
     } catch (e) {
       console.error('request failed', method, path, e && e.stack);

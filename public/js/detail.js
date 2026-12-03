@@ -414,13 +414,30 @@ async function rasterize(url, srcW, srcH, p, o, a) {
 }
 
 // ---------- management (editors and Brand admins) ----------
+/** Ask what needs changing before returning an asset to draft. Resolves to the note ('' allowed), or null if cancelled. */
+function returnNoteDialog(a) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const { dlg, close } = openDialog(html`<form class="dlg" data-return-form>
+      <div class="dlg-head"><div><p class="eyebrow">Return to draft</p><h2>What needs changing?</h2></div>${closeX}</div>
+      <p class="small muted">${a.created_by ? `${a.created_by} gets this note by email` : 'The uploader gets this note by email'} (when email is on) and can submit it again.</p>
+      <div class="field"><label for="ret-note">Note <span class="muted">(optional)</span></label><textarea id="ret-note" class="input" name="note" maxlength="500" placeholder="e.g. Please add the photographer's credit and the rights expiry date."></textarea></div>
+      <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Return to draft</button></div>
+    </form>`, { label: 'Return to draft' });
+    dlg.addEventListener('close', () => finish(null));
+    dlg.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); const v = String(new FormData(e.target).get('note') || '').trim(); finish(v); close(); });
+  });
+}
+
 function managePanel(el, d) {
   const a = d.asset;
   const act = (action, label, cls = '') => html`<button type="button" class="btn sm ${cls}" data-act="${action}">${label}</button>`;
   const actions = [];
   if (d.can.edit && a.status === 'draft') actions.push(act('submit', 'Submit for review', 'lichen'));
   if (d.can.edit && a.status === 'review' && !d.can.publish) actions.push(act('withdraw', 'Withdraw'));
-  if (d.can.publish && (a.status === 'draft' || a.status === 'review')) actions.push(act('approve', 'Approve & publish', 'primary'));
+  // With "Require review before publishing" on (owner setting), drafts are submitted first; only In review is approved.
+  if (d.can.publish && (a.status === 'review' || (a.status === 'draft' && !d.review_required))) actions.push(act('approve', 'Approve & publish', 'primary'));
   if (d.can.publish && a.status === 'review') actions.push(act('return', 'Return to draft'));
   if (d.can.publish && a.status === 'published') actions.push(act('unpublish', 'Unpublish'));
   if (d.can.publish && a.status !== 'archived') actions.push(act('archive', 'Archive', 'danger'));
@@ -459,7 +476,12 @@ function managePanel(el, d) {
     try {
       if (b.dataset.act) {
         if (b.dataset.act === 'archive' && !(await confirmDialog('Archive this asset?', 'It disappears from the library for everyone but Brand admins. Nothing is deleted; you can restore it later.', { ok: 'Archive', danger: true }))) return;
-        await api(`assets/${a.id}/status`, { method: 'POST', body: { action: b.dataset.act } });
+        let note = '';
+        if (b.dataset.act === 'return') {
+          note = await returnNoteDialog(a);
+          if (note === null) return;
+        }
+        await api(`assets/${a.id}/status`, { method: 'POST', body: { action: b.dataset.act, note } });
         toast({ submit: 'Submitted for review.', approve: 'Published: everyone can see it now.', archive: 'Archived.', restore: 'Restored to draft.', unpublish: 'Unpublished (back to draft).', return: 'Returned to draft.', withdraw: 'Withdrawn.' }[b.dataset.act]);
         if (hooks.refreshHeader) hooks.refreshHeader();
         reload();

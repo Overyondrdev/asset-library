@@ -1,7 +1,9 @@
 // Test doubles: D1 over node:sqlite (in memory), an R2 bucket (incl. multipart), the Images binding, and a signed
 // Yondr session. People are fictional (scripts/check.mjs).
 import { DatabaseSync } from 'node:sqlite';
+import { resetDailyCache } from '../src/daily.js';
 import { resetSchemaCache } from '../src/schema.js';
+import { resetStagingCache } from '../src/staging.js';
 
 export function fakeD1(sqlite = new DatabaseSync(':memory:')) {
   const plain = (r) => (r == null ? null : { ...r });
@@ -35,6 +37,7 @@ export function fakeR2() {
       if (!o) return null;
       return { size: o.bytes.byteLength, body: new Response(o.bytes).body, httpMetadata: o.opts.httpMetadata || {}, httpEtag: `"${key.length}-${o.bytes.byteLength}"`, async arrayBuffer() { return o.bytes.buffer; } };
     },
+    async delete(keys) { for (const k of [].concat(keys)) m.delete(k); }, // only the staging reset deletes (scripts/check.mjs)
     async list({ prefix = '' } = {}) { return { objects: [...m.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key })), truncated: false }; },
     async createMultipartUpload(key, opts = {}) { const uploadId = `mp-${uploads.size + 1}`; uploads.set(uploadId, { key, opts, parts: new Map() }); return { key, uploadId }; },
     resumeMultipartUpload(key, uploadId) {
@@ -92,7 +95,7 @@ export async function session(email, { exp = Date.now() / 1000 + 3600 } = {}) {
 }
 
 export async function makeEnv(extra = {}) {
-  resetSchemaCache();
+  resetSchemaCache(); resetStagingCache(); resetDailyCache();
   const env = { DB: fakeD1(), FILES: fakeR2(), IMAGES: fakeImages(), YONDR_AUTH_PUBLIC_JWK: PUBLIC_JWK, ALLOWED_EMAIL_DOMAINS: 'overyondr.com', TRANSFORM_MONTHLY_CAP: '5000', OWNER_EMAILS: OWNER, ...extra };
   return env;
 }
@@ -105,7 +108,7 @@ export async function call(env, worker, path, { method = 'GET', as = STAFF, body
   if (body !== undefined) h['content-type'] = 'application/json';
   const pending = [];
   const res = await worker.fetch(new Request(base + path, { method, headers: h, body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' }), env, { waitUntil: (p) => pending.push(p) });
-  await Promise.all(pending);
+  while (pending.length) await Promise.all(pending.splice(0)); // background work may queue more (e.g. emails)
   const type = res.headers.get('content-type') || '';
   const isJson = type.includes('json');
   return { res, status: res.status, data: isJson ? await res.json() : null, bytes: isJson ? null : new Uint8Array(await res.arrayBuffer()) };
@@ -128,3 +131,29 @@ export async function publishedPhoto(env, worker, extra = {}) {
   if (r.status !== 201) throw new Error(JSON.stringify(r.data));
   return r.data.id;
 }
+
+// ---------- staging ----------
+// A staging-only test key pair (like STAGING_TEST_JWK / STAGING_TEST_PRIVATE_JWK), with its own kid.
+const stagingKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const stPub = await crypto.subtle.exportKey('jwk', stagingKeys.publicKey);
+const stPriv = await crypto.subtle.exportKey('jwk', stagingKeys.privateKey);
+export const STAGING_TEST_JWK = JSON.stringify({ kty: stPub.kty, crv: stPub.crv, x: stPub.x, y: stPub.y, kid: 'staging-test-key' });
+export const STAGING_TEST_PRIVATE_JWK = JSON.stringify({ kty: stPriv.kty, crv: stPriv.crv, x: stPriv.x, y: stPriv.y, d: stPriv.d, kid: 'staging-test-key' });
+export const STAGING_BASE = 'https://staging-assets.overyondrdev.com';
+
+/** An env like the staging twin's (STAGING = "1", the test keys, email off). */
+export async function makeStagingEnv(extra = {}) {
+  return makeEnv({ STAGING: '1', STAGING_TEST_JWK, STAGING_TEST_PRIVATE_JWK, EMAIL_ENABLED: 'off', APP_URL: STAGING_BASE, TRANSFORM_MONTHLY_CAP: '50', ...extra });
+}
+
+/** Store a CI key's SHA-256 in the staging database (as an owner would from the Staging tools page). */
+export async function ciKey(env, key = 'stgkey_' + 'k'.repeat(40)) {
+  const { stagingTables } = await import('../src/staging.js');
+  await stagingTables(env);
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))).toString('hex');
+  env.DB.sqlite.prepare('INSERT INTO staging_test_keys (hash, label, created_by, created_at) VALUES (?, ?, ?, ?)').run(hash, 'test', OWNER, new Date().toISOString());
+  return key;
+}
+
+/** Outbox rows (staging). */
+export const outbox = (env) => env.DB.sqlite.prepare('SELECT kind, to_email, reply_to, subject, text FROM staging_outbox ORDER BY id').all().map((r) => ({ ...r }));

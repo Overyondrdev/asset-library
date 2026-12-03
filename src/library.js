@@ -2,7 +2,8 @@
 import { atLeast, ownerList, RANK } from './auth.js';
 import { canSee, loadAsset } from './assets.js';
 import { bad, forbidden, notFound } from './http.js';
-import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str } from './util.js';
+import { notifyNewRequest, notifyRequestAnswered } from './notify.js';
+import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str, trimSlashes } from './util.js';
 
 // ---------- collections ----------
 export async function listCollections(env, user) {
@@ -103,30 +104,40 @@ export async function recordSearch(env, b) {
 
 // ---------- requests ("Can't find it?") ----------
 const REQ_STATUSES = ['open', 'in_progress', 'done', 'declined'];
-export async function createRequest(env, user, b) {
+export async function createRequest(env, user, b, ctx) {
   const what = str(b.what, 300);
   if (what.length < 3) throw bad('Say what you need (a few words is fine).');
   const needed = str(b.needed_by, 10);
   if (needed && !/^\d{4}-\d{2}-\d{2}$/.test(needed)) throw bad('"Needed by" must be a date.');
   const now = nowIso();
+  const details = str(b.details, 3000);
   const r = await env.DB.prepare('INSERT INTO requests (what, details, asset_type, needed_by, search_q, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
-    .bind(what, str(b.details, 3000), str(b.asset_type, 24) || null, needed || null, str(b.search_q, 120) || null, user.email, user.name || null, now, now).first();
-  await forwardRequest(env, r.id);
-  return { id: r.id };
+    .bind(what, details, str(b.asset_type, 24) || null, needed || null, str(b.search_q, 120) || null, user.email, user.name || null, now, now).first();
+  await notifyNewRequest(env, ctx, user, { what, details, needed_by: needed || null });
+  return { id: r.id, marketing_request_url: marketingRequestUrl(env, { what, asset_type: str(b.asset_type, 24) || null }) };
 }
-// Hook: send new requests to Marketing Requests (requests.overyondrdev.com) later. Today requests stay here and Brand
-// admins see them on the Requests page. When wired up, set requests.forwarded_to / forwarded_ref.
-async function forwardRequest() { /* not connected yet */ }
+
+// Marketing Requests (requests.overyondrdev.com). Requests stay in this library's own queue (Brand admins answer them
+// here). When the asset has to be MADE, people continue in Marketing Requests: there is no safe server-to-server path
+// (no service binding or internal API there; its API takes only the person's own session with its CSRF rule), so the
+// library links to a new request of the closest type instead, with the title in the address. A Brand admin can note
+// the Marketing Requests ref on the library request (forwarded_to / forwarded_ref).
+export const MR_TYPES = { photo: 'photography', product: 'photography', video: 'video', icon: 'graphic_design', template: 'brand_assets', document: 'brand_assets' };
+export function marketingRequestUrl(env, r) {
+  const base = trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com');
+  const type = MR_TYPES[r.asset_type] || 'brand_assets';
+  return `${base}/new/${type}?title=${encodeURIComponent(String(r.what || '').slice(0, 160))}`;
+}
 
 export async function listRequests(env, user, scope) {
   const all = scope === 'all' && atLeast(user, 'admin');
   const rows = all
     ? (await env.DB.prepare('SELECT * FROM requests ORDER BY CASE status WHEN \'open\' THEN 0 WHEN \'in_progress\' THEN 1 ELSE 2 END, created_at DESC LIMIT 500').all()).results
     : (await env.DB.prepare('SELECT * FROM requests WHERE email = ? ORDER BY created_at DESC LIMIT 200').bind(user.email).all()).results;
-  return rows;
+  return rows.map((r) => ({ ...r, marketing_request_url: marketingRequestUrl(env, r) }));
 }
 
-export async function updateRequest(env, user, id, b) {
+export async function updateRequest(env, user, id, b, ctx) {
   if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins can answer requests.');
   const r = await env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(Number(id)).first();
   if (!r) throw notFound('Request not found.');
@@ -134,10 +145,20 @@ export async function updateRequest(env, user, id, b) {
   if (b.status != null) { if (!REQ_STATUSES.includes(b.status)) throw bad('Unknown status.'); sets.status = b.status; }
   if (b.response != null) sets.response = str(b.response, 2000);
   if (b.asset_id != null) sets.asset_id = str(b.asset_id, 20) || null;
+  if (b.forwarded_ref != null) {
+    sets.forwarded_ref = str(b.forwarded_ref, 40).toUpperCase() || null;
+    if (sets.forwarded_ref && !/^MR-\d{1,8}$/.test(sets.forwarded_ref)) throw bad('A Marketing Requests ref looks like MR-1042.');
+    sets.forwarded_to = sets.forwarded_ref ? 'marketing-requests' : null;
+  }
   if (!Object.keys(sets).length) throw bad('Nothing to change.');
   sets.handled_by = user.email; sets.updated_at = nowIso();
   await env.DB.prepare(`UPDATE requests SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), r.id).run();
-  await audit(env.DB, user.email, 'request.update', r.id, { status: sets.status });
+  await audit(env.DB, user.email, 'request.update', r.id, { status: sets.status, forwarded_ref: sets.forwarded_ref });
+  // Tell the requester when there is a new reply, or the request is closed (done / declined).
+  const after = { ...r, ...sets };
+  const newReply = sets.response != null && sets.response && sets.response !== r.response;
+  const closed = sets.status && sets.status !== r.status && (sets.status === 'done' || sets.status === 'declined');
+  if (newReply || closed) await notifyRequestAnswered(env, ctx, user, after);
   return { ok: true };
 }
 

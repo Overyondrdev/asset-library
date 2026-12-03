@@ -67,7 +67,7 @@ export async function manageView(main) {
     render(bar, html`<span><b>${n ? plural(n, 'selected', 'selected') : ''}</b>${dirty ? ` ${n ? '· ' : ''}${plural(dirty, 'unsaved change')}` : ''}</span>
       <span class="chips">${dirty ? html`<button type="button" class="btn lichen" data-save>Save changes</button>` : ''}
       ${n ? html`<button type="button" class="btn" data-bulkedit>Edit details…</button>
-        ${!admin ? html`<button type="button" class="btn lichen" data-bulkact="submit">Submit for review</button>` : ''}
+        ${!admin || (state.me.settings && state.me.settings.require_review && f.status !== 'review') ? html`<button type="button" class="btn lichen" data-bulkact="submit">Submit for review</button>` : ''}
         ${admin ? html`<button type="button" class="btn lichen" data-bulkact="approve">Approve &amp; publish</button><button type="button" class="btn" data-bulkact="return">Return to draft</button><button type="button" class="btn" data-bulkact="archive">Archive</button>` : ''}
         ${admin && f.status === 'archived' ? html`<button type="button" class="btn" data-bulkact="restore">Restore</button>` : ''}
         <button type="button" class="btn" data-clearsel>Clear</button>` : ''}</span>`);
@@ -370,6 +370,12 @@ export async function peopleView(main) {
 }
 
 // ---------- settings & usage ----------
+function emailCard(e) {
+  if (!e) return '';
+  if (e.staging) return html`<p class="small">Staging: no email is sent. Every email the library would send is kept in the <a href="/__staging/outbox">Outbox</a>.</p>`;
+  return html`<p class="small">${e.on ? html`<b>On.</b> The library emails from <code>${e.from}</code> (through Resend).` : html`<b>Off.</b> ${e.key_set ? 'EMAIL_ENABLED is not "on".' : 'The Resend key (RESEND_API_KEY) isn\'t set yet.'} Until it is, nobody is emailed; everything still shows in the app.`}</p>
+    <p class="small muted">Who is told: Brand admins and owners when something is submitted for review (at most one email per person submitting every 15 minutes) and when someone asks for an asset; uploaders when their asset is published or returned to draft; the person who asked when their request is answered or closed; uploaders, Brand admins and owners once when an asset's rights end within 14 days (checked daily).</p>`;
+}
 export async function settingsView(main) {
   if (!can('admin')) { render(main, html`<div class="wrap"><div class="empty section"><h1>Brand admins only</h1></div></div>`); return; }
   const s = await api('settings');
@@ -377,11 +383,14 @@ export async function settingsView(main) {
     <div class="two">
       <div class="card"><h2 class="h3">Image transformations</h2>${usageMeter(s.usage)}
         <dl class="kv"><dt>Sizes cached</dt><dd>${fmtNum(s.ops.cached_renditions)} (${fmtBytes(s.ops.cached_bytes)})</dd><dt>Warning at</dt><dd>${s.values.transform_warn_pct}% of the cap</dd></dl></div>
-      <form class="card" data-settings><h2 class="h3">Limits</h2>
-        ${Object.entries(s.defs).map(([k, def]) => html`<div class="field"><label for="s-${k}">${def.label}</label><input id="s-${k}" class="input" type="number" name="${k}" min="${def.min}" max="${def.max}" value="${s.values[k]}" ${s.can_edit ? '' : 'disabled'} /><p class="hint">${def.help}</p></div>`)}
+      <form class="card" data-settings><h2 class="h3">Settings</h2>
+        ${Object.entries(s.defs).map(([k, def]) => def.type === 'bool'
+          ? html`<div class="field"><label class="check" for="s-${k}"><input id="s-${k}" type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${s.can_edit ? '' : 'disabled'} /> ${def.label}</label><p class="hint">${def.help}</p><p class="small" data-state="${k}">${def.label}: <b>${s.values[k] ? 'on' : 'off'}</b></p></div>`
+          : html`<div class="field"><label for="s-${k}">${def.label}</label><input id="s-${k}" class="input" type="number" name="${k}" min="${def.min}" max="${def.max}" value="${s.values[k]}" ${s.can_edit ? '' : 'disabled'} /><p class="hint">${def.help}</p></div>`)}
         ${s.can_edit ? html`<button class="btn primary" type="submit">Save settings</button>` : ''}
       </form>
     </div>
+    <div class="card section"><h2 class="h3">Email notifications</h2>${emailCard(s.email)}</div>
     <div class="card section"><h2 class="h3">For Yondr Ops</h2><p class="small">Transformation usage (no personal data) is available as JSON at <code>GET /api/ops/usage</code> with the header <code>X-Ops-Token</code> (the Worker secret <code>OPS_READ_TOKEN</code>), so Ops can alert before the cap.</p></div>
     <div class="card section"><h2 class="h3">Recent changes (audit log)</h2><div class="tablewrap" tabindex="0" role="region" aria-label="Recent changes"><table><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Item</th></tr></thead><tbody>
       ${s.audit.map((r) => html`<tr><td class="nowrap">${fmtAgo(r.at)}</td><td>${r.actor}</td><td>${r.action}</td><td class="small">${r.target && /^[a-z0-9]{10}$/.test(r.target) ? html`<a href="/a/${r.target}" data-link>${r.target}</a>` : r.target || ''}</td></tr>`)}
@@ -390,7 +399,10 @@ export async function settingsView(main) {
   if (s.can_edit) form.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      for (const k of Object.keys(s.defs)) if (Number(form[k].value) !== s.values[k]) await api('settings', { method: 'PATCH', body: { key: k, value: Number(form[k].value) } });
+      for (const [k, def] of Object.entries(s.defs)) {
+        const v = def.type === 'bool' ? (form[k].checked ? 1 : 0) : Number(form[k].value);
+        if (v !== s.values[k]) await api('settings', { method: 'PATCH', body: { key: k, value: v } });
+      }
       toast('Settings saved.');
       if (hooks.refreshHeader) await hooks.refreshHeader();
       settingsView(main);

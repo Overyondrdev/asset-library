@@ -14,7 +14,7 @@ rules, data, roles, secrets and deploy.
 ## Where things live
 | Path | What |
 | --- | --- |
-| `src/index.js` | Routing, sign-in gate on every request, static files, CSP |
+| `src/index.js` | Routing, sign-in gate on every request, static files, CSP (incl. the feedback widget) |
 | `src/http.js` | CSRF rule (`X-Yondr-Assets: 1` + own Origin), JSON helpers |
 | `src/auth.js` | Who is signed in (`DEV_EMAIL` on localhost only), roles (`OWNER_EMAILS` secret + D1 `roles`) |
 | `src/assets.js` | Visibility and edit rules, catalogue, details, workflow, versions, extra files, duplicates |
@@ -23,9 +23,13 @@ rules, data, roles, secrets and deploy.
 | `src/uploads.js` | Single and multipart uploads to R2 |
 | `src/files.js` | Serving stored files (sandboxing CSP, attachments) |
 | `src/schema.js` | D1 schema, applied automatically; additive only (`ADDED_COLUMNS`) |
+| `src/notify.js`, `src/daily.js` | Email notifications (Resend; off until `RESEND_API_KEY` is set) and the once-a-day job (rights-expiry reminders) |
+| `src/settings.js` | Owner settings: transformation cap, warning level, `require_review` |
+| `src/staging.js`, `src/test-people.js` | The staging twin only (`STAGING = "1"`): test sign-in, reset, sample library, Outbox, ribbon |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
 | `public/app.js`, `public/js/*.js` | The app (plain ES modules): shell + browse, `detail.js` (asset pages, download panel, type tester), `manage.js`, `import.js` (bulk import), `tiff.js` (TIFF decoder + EXIF), `core.js` |
-| `scripts/seed.mjs` | Seeds collections, the six wordmarks and the two typefaces (via wrangler; `--local` / `--remote`) |
+| `scripts/seed.mjs`, `scripts/seed-data.mjs` | Seeds collections, the six wordmarks and the two typefaces (via wrangler; `--local` / `--remote`); the content lives in `seed-data.mjs` |
+| `scripts/seed-staging.mjs`, `scripts/check-staging.mjs`, `e2e/` | Staging sample library, staging guard rails, Playwright end-to-end tests (README "Staging") |
 | `scripts/check.mjs` | Repo rules: syntax, Wrangler safety, additive SQL, CSP, no personal emails, secret scan |
 | `test/` | `node --test`; fake D1/R2/Images in `test/helpers.js`; TIFF fixtures written by libtiff |
 
@@ -35,6 +39,11 @@ rules, data, roles, secrets and deploy.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of
   its own when upstream changes.
 - **Roles are enforced in the Worker**; the page only hides. Only published, unexpired assets are visible to Viewers.
+- **Staging** (`src/staging.js`): everything staging-only is behind `STAGING = "1"`, which only `env.staging` in
+  `wrangler.jsonc` may set; `npm run check:staging` fails if `STAGING`/`STAGING_TEST_JWK` reach the production config,
+  or staging shares a database, bucket or host, sends email, or has an Images cap above 100. Fictional people only.
+- **Email** goes through `notify()` in `src/notify.js` (Resend, `assets@overyondrdev.com`; on staging the Outbox).
+  A new notification is listed in README "Notifications".
 - **Person fields use the shared directory picker** (overyondr-website-v1 docs/PLATFORM.md §8): `data-people` on the
   input, `https://auth.overyondrdev.com/people-picker.js` in `public/index.html`, the auth host in the CSP's
   `script-src`/`connect-src`. No `<datalist>`s or staff dropdowns.
@@ -48,13 +57,16 @@ rules, data, roles, secrets and deploy.
 - Never invent brand rules, statistics or licence terms: guidance comes from the brand guidelines or the brand team.
 - **Never commit secrets, personal email addresses or client data** (this repository is public). Owners are the
   `OWNER_EMAILS` secret or D1 rows. Tests and examples use the fictional people allowed in `scripts/check.mjs`.
-- No runtime dependencies (ask first). `wrangler` is the only dev dependency. Keep `public/` under 1 MB.
+- No runtime dependencies (ask first). Dev dependencies: `wrangler`, and `@playwright/test` for the staging end-to-end
+  tests only. Keep `public/` under 1 MB.
 - **Docs move with code**: README.md (and the handbook in `overyondr-website-v1`, via the hub) in the same PR.
 
 ## How to ship a change
 1. Branch from `main` (`feature/<name>`, `fix/<thing>`).
 2. `npm ci` (first time), `npm run check`, `npm test`, `npm run deploy:dry`. All must pass. Look at it in
    `npm run dev` at desktop width and 375 px.
+   **Staging first:** `npm run deploy:staging`, then `npm run e2e:staging` (README "Staging"); the owner can try it on
+   https://staging-assets.overyondrdev.com before it goes live. Never copy production data to staging.
 3. Commit, push, open a PR into `main` using `.github/pull_request_template.md`. Never push or force-push `main`.
 4. **When the PR is ready, merge it yourself (squash) — don't wait for the owner** (owner's standing instruction,
    OPERATIONS.md §2): ready = the **build** check green, branch up to date with `main`, docs updated, no open review
@@ -62,4 +74,4 @@ rules, data, roles, secrets and deploy.
    sign-in or secret changes, new secrets or tokens, raising spend (e.g. Cloudflare Images plan), and anything the
    owner asked to approve.
 5. Deploy: `npm run deploy` (README "Deploy"), then check https://assets.overyondrdev.com signed out (sign-in page)
-   and signed in, and say what you checked. Delete the merged branch.
+   and signed in, and say what you checked. Then deploy `main` to staging again. Delete the merged branch.
