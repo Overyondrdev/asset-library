@@ -270,9 +270,9 @@ async function homeView() {
     <section class="section" aria-labelledby="cats-h">
       <div class="section-head"><h2 id="cats-h">Browse by type</h2></div>
       <div class="cats">
-        <a class="cat logos" href="/c/logos" data-link><span class="art"><img src="/brand/yondr-off-white.svg" alt="" /></span><h3>Logos</h3><p>${plural(byType('logo').length, 'asset')} · ${TYPES.logo.blurb}</p></a>
-        <a class="cat type" href="/c/typography" data-link><span class="art" aria-hidden="true"><span class="ser">Aa</span><span>Aa</span></span><h3>Typography</h3><p>${plural(byType('font').length, 'family', 'families')} · ${TYPES.font.blurb}</p></a>
-        <a class="cat photo" href="/c/photography" data-link><span class="art">${photo ? html`<img src="${thumbUrl(photo)}" alt="" loading="lazy" />` : ''}</span><h3>Photography</h3><p>${plural(byType('photo').length, 'photo')} · ${TYPES.photo.blurb}</p></a>
+        <a class="cat logos" href="/c/logos" data-link><span class="art" data-preview><img src="/brand/yondr-off-white.svg" alt="" /></span><div class="txt"><h3>Logos</h3><p>${plural(byType('logo').length, 'asset')} · ${TYPES.logo.blurb}</p></div></a>
+        <a class="cat type" href="/c/typography" data-link><span class="art" data-preview aria-hidden="true"><span class="ser">Aa</span><span>Aa</span></span><div class="txt"><h3>Typography</h3><p>${plural(byType('font').length, 'family', 'families')} · ${TYPES.font.blurb}</p></div></a>
+        <a class="cat photo" href="/c/photography" data-link><span class="art" data-preview>${photo ? html`<img src="${thumbUrl(photo)}" alt="" loading="lazy" />` : ''}</span><div class="txt"><h3>Photography</h3><p>${plural(byType('photo').length, 'photo')} · ${TYPES.photo.blurb}</p></div></a>
       </div>
       ${(() => {
         // Other types with assets in this vertical (the quick types above already link to every key type).
