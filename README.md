@@ -13,14 +13,104 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 
 | For | Features |
 | --- | --- |
-| Everyone (Viewer) | **Verticals** (below): pick Education, Entertainment or Commercial first; **quick types** under the search (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours, with counts); **links to one asset** with *Copy link* (below); home with hero search and instant suggestions; category pages (Logos, Typography, Photography live; Icons & graphics, Templates, Video, Product shots, Documents appear as soon as assets of that type exist); filters (works on light/dark, colour, orientation, collection, tags, format, "no students"), sort, grid/list, keyboard-navigable grid; collections; search across names, tags, descriptions, colours and collections |
-| | Asset pages: big preview on Paper / Dark Green / Off-White / Black / White / Lichen / checkerboard; **Use this when… / Don't use it for…**; **Best on**; clear space and minimum size (logos; links to the Logo guidelines); colour codes with copy buttons; credit, rights holder, allowed uses, rights expiry, students/consent note; details; other colours of the logo / same collection |
-| | **Download panel**: presets (Web, Social square 1080×1080, Story 1080×1920, LinkedIn 1200×627, Slide 1920×1080, Email header 600 wide, Print/original); custom size in px, %, inches or mm at a chosen dpi, with locked proportions; fit (fit inside / fill & crop around the focal point / pad with a colour); format (SVG, PNG, JPG, WebP, AVIF); transparent or brand-colour background; quality; shows the output size and estimated file size first; **Download original** always |
-| | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence, family ZIP (desktop variable TTFs + web WOFF2s + OFL), web embed snippets (Google Fonts, self-host, CSS) |
-| | My downloads; "Can't find it?" requests (and My requests, with a link to create a Marketing Request when something has to be made); the Feedback tab |
-| Contributor | Bulk import (files and whole folders), edit own drafts, submit for review, new versions, extra files (EPS/PDF/AI/PNG lockups) |
-| Brand admin | Review & approve (bulk edit titles, tags, rights; bulk approve), return to draft with a note, edit any asset, archive/restore, collections, requests inbox, **Insights**, People & roles, usage |
-| Owner | Everything, plus Settings (the monthly transformation cap, **Require review before publishing**) and owners |
+| Everyone (Viewer) | **Home** (below): exactly three sections, **Featured assets**, **Your collections**, **Browse assets** (search, quick types, filters, sort incl. **Recently added**); **verticals** (below): pick Education, Entertainment or Commercial first; **quick types** (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours, with counts); **links to one asset** with *Copy link* (below); category pages; filters (recently added, works on light/dark, colour, orientation, collection, tags, format, "no students"), sort (Most used, Recently added, A–Z), grid/list, keyboard-navigable grid; search across names, tags, descriptions, colours and collections |
+| | **Asset pages** (below): big preview on Paper / Dark Green / Off-White / Black / White / Lichen / checkerboard; *Copy link*, **Add to my collection**, **Brand guidelines** (a modal); **Use this when… / Don't use it for…**; **Best on**; clear space and minimum size (logos); colour codes with copy buttons; credit, rights holder, allowed uses, rights expiry, students/consent note; details (verticals read-only); other colours of the logo / same collection |
+| | **One download panel** per asset, with choices that suit it and one Download button with a plain summary (e.g. "PNG · 2,000 × 472 px · transparent"); below |
+| | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence; the download panel offers the family ZIP, a desktop font, a web font (WOFF2) and the web embed code |
+| | **My collections** (personal, private), My downloads; "Can't find it?" requests (and My requests, with a link to create a Marketing Request when something has to be made); the Feedback tab |
+| Contributor | Bulk import (files and whole folders), edit own **drafts**, submit for review / withdraw |
+| Brand admin | The review queue: review & approve (bulk edit titles, tags, rights of drafts and items in review; bulk approve), return to draft with a note; **feature assets on the home page**; curated collections, requests inbox, **Insights**, People & roles, usage |
+| Owner | Everything, plus **Manage asset** (versions, extra files, editing published assets, verticals, focal point, unpublish, archive, restore), **Brand guidelines**, Settings (the monthly transformation cap, **Require review before publishing**, **Only owners manage assets**) and owners |
+
+## Home page
+
+Exactly three sections, in this order (owner's request, Dec 2026):
+
+1. **Featured assets**: published assets a Brand admin or owner flagged (`assets.featured`, with `featured_at` /
+   `featured_by`), most recently featured first. Set in **Review & manage** (select → *Feature on home* / *Stop
+   featuring*) or in Manage asset. With none, Brand admins see a one-line empty state ("Feature assets from Manage");
+   viewers don't see the section.
+2. **Your collections**: the signed-in person's own collections (below), with a one-line empty state.
+3. **Browse assets**: the quick types, then search, filters (incl. **Recently added**: the last 30 days), sort (Most
+   used, **Recently added**, A–Z) and grid/list, in the current vertical. `public/js/rules.js` has the sort and
+   "Recently added" rules (tested in `test/rework.test.js`).
+
+The older Browse by type cards, Featured collections, Most used, Recently added and tips sections are gone from home.
+
+## Asset pages and the download panel
+
+One calm **Download** panel per asset (`public/js/detail.js` `downloadPanel`, `fontPanel`), with smart defaults, one
+primary **Download** button and a summary of exactly what you'll get:
+
+| Asset | Choices | Default |
+| --- | --- | --- |
+| Logo (SVG) | **Colour** (the other colourways, as links), **Format** PNG / JPG / SVG + approved alternate files (e.g. "PDF (print)"), **Size** Small 500 / Medium 1000 / Large 2000 px wide, Social square, Slide, Custom, **Background** transparent or a brand colour | PNG · 2,000 px wide · transparent |
+| Photo (and other images Cloudflare can resize) | **Format** JPG / PNG / WebP / Original + alternates, **Size** Web 1600, Social square, Story, LinkedIn, Slide, Email header, Custom (px, inches or mm at a dpi) | JPG · Web (1600 px wide, never upscaled) |
+| Deck, flyer, video, social, documents | The original file + approved alternates | The original |
+| Font | Whole family (ZIP), Desktop font (pick the file), Web font (pick the weight, WOFF2), Web embed code (Google Fonts / self-host / CSS, *Copy code*) | The family ZIP |
+
+*Fine-tune* (folded away) has fit (fit inside / fill & crop around the focal point / pad), clear space around a logo
+and quality. Logos are rasterised in the browser; photos through Cloudflare Images with the cost guard below
+(`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
+add and remove them in Manage asset); the font weights are offered by the font panel instead.
+
+Also on the page: *Copy link*, **Add to my collection**, **Brand guidelines** and, for owners only, a small **Manage**
+link. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
+Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
+"Manage this asset" are no longer on the asset page.
+
+## Manage asset (owners)
+
+`/manage/asset/<id>`, reached from the asset page (*Manage*) and from Review & manage (*Manage* on each row): status
+(approve, return, unpublish, archive, restore) and the Featured flag; *Edit details & guidance*; verticals; focal point
+(photos); a web preview for files without one; **Versions** (history, *Make current*, *Upload a new version*);
+**Extra files** (the approved alternates shown in the download panel; *Remove* archives, never deletes); this asset's
+**Brand guidelines**. `GET /api/manage/assets/<id>` answers 403 to anyone else.
+
+**Who manages assets** (owner setting **Only owners manage assets**, `owner_only_management`, Settings & usage; **on by
+default**; `src/assets.js` `canManage` / `canEdit`):
+
+| | On (default) | Off (the earlier rules) |
+| --- | --- | --- |
+| Versions, extra files, unpublish, archive, restore, Manage asset | Owners | Brand admins (any asset); uploaders (own drafts and items in review) |
+| Edit details of a published or archived asset | Owners | Brand admins |
+| Edit details of a draft / item in review | Owners, Brand admins; the uploader on their own **draft** | Owners, Brand admins, the uploader (draft or in review) |
+| Submit / withdraw, approve / return, upload, review queue | As before | As before |
+| Feature on home | Brand admins and owners | Brand admins and owners |
+
+The uploader can still attach a preview or web master to their own upload (`/versions/<v>/derivatives`, `/master`), so
+uploads finish as before; they can't add versions or extra files.
+
+## Brand guidelines
+
+**Brand guidelines** on every asset page opens a modal (native `<dialog>`: focus kept inside, Esc closes, labelled by
+the asset's name) with the guidelines for that asset: its **own** guidelines if it has any, else those of its curated
+**collection**, else those for every asset of its **type** (`GET /api/assets/<id>/guidelines` → `{ level, items }`,
+`src/guidelines.js`). None → "Coming soon · Guidelines for this asset are on their way." and *Ask the brand team*.
+
+- **Data**: D1 `guidelines` (scope `asset` / `collection` / `type`, `scope_key`, title, body, links, example images,
+  source, updated_by/at; archived, never deleted). The body is plain text ("## " heading, "- " bullet) rendered escaped:
+  no HTML from the database. Links must be `https://`; example images are library assets, shown only to people who
+  can see them.
+- **Owners edit them**: **Brand guidelines** in the menu (`/manage/guidelines`, all of them; add for a type, a
+  collection or one asset) and the Brand guidelines card in Manage asset. `POST /api/guidelines`,
+  `PATCH /api/guidelines/<id>` (incl. `{ archive: true }`) answer 403 to anyone else.
+- **Seeded only from existing material** (`src/guidelines-seed.js`, applied once by the schema code, never overwriting
+  an owner's edit): logos (the colourway and photo rules on the logo pages, clear space and minimum size → the Logo
+  guidelines PDF), fonts (Fraunces for display, Inter Tight for text, the OFL licence), colours (the palette), photos
+  (the "Check photo rights" and "Download the size you need" tips). Decks, flyers, social, video and the rest show
+  "Coming soon" until owners add guidelines from the brand guidelines or the brand team. Never invent rules.
+
+## Personal collections
+
+**Add to my collection** (asset pages and each tile's ⋯ menu) ticks the person's collections or creates one. They
+are on the home page (Your collections) and in **My collections** (`/my-collections`, `/my-collections/<id>`: rename,
+remove). Private: D1 `user_collections` and `user_collection_items`, every query keyed by the person's email, so
+someone else's collection answers 404 (`src/mine.js`, `/api/my/collections…`). Removing a collection archives it;
+removing an asset deletes only the link. Assets that are later archived or expire drop out of the list.
+
+The brand team's **curated collections** (`collections`) are unchanged: not on home any more, still a Browse filter,
+and `/collections` and `/collections/<slug>` still work (linked from My collections as "Curated collections").
 
 ## Verticals, quick types and links to one asset
 
@@ -31,9 +121,9 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
   the browser (`localStorage`) and in the address of browse pages (`?v=education`, `?v=all`), and shown in the header
   as a switcher. Home, search, categories, collections (counts; empty ones hidden) and the quick types show that
   vertical plus everything universal. API: `GET /api/catalog?vertical=education`.
-- **Setting them** (editors: the uploader on their own drafts, Brand admins on anything; roles unchanged): on the asset
-  page (*Manage this asset* → Verticals, saved at once), in *Edit details*, in bulk edit (Review & manage), and on
-  upload (defaults to the vertical being browsed). None ticked = every vertical.
+- **Setting them**: owners in **Manage asset** (Verticals, saved at once); whoever may edit a draft or item in review
+  (the uploader on their own draft, Brand admins) in *Edit details* and bulk edit (Review & manage); on upload
+  (defaults to the vertical being browsed). The asset page shows them read-only. None ticked = every vertical.
 - **Quick types** under the search, in this order: Logos (`logo`), Decks (`deck`), Flyers (`flyer`), Videos (`video`),
   Photography (`photo`), Social (`social`), Fonts (`font`), Colours. Each shows its count in the current vertical; a
   type with nothing yet is dimmed and opens a "nothing here yet" page with *Request*. **Colours** (`/c/colours`) is the
@@ -105,7 +195,8 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
   `verticals`),
   `asset_versions`, `asset_files`, `renditions`, `collections`, `asset_collections`, `asset_tags`, `downloads`,
   `searches` (words + result count, no names), `requests`, `uploads`, `roles`, `people_seen`, `audit`, `settings`,
-  `transform_usage`.
+  `transform_usage`, `guidelines` (brand guidelines), `user_collections` / `user_collection_items` (personal
+  collections, keyed by email). `assets.featured_at` / `featured_by` record who featured an asset.
 - **R2 `yondr-asset-library`** (private): `u/…` uploads (originals, thumbnails, previews, masters, extra files),
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
 - Workflow: Draft → In review → Published → Archived. Nothing is hard-deleted. `notify_log` records who was emailed
@@ -173,10 +264,13 @@ scripts or styles. Ops' auto-fix triage maps the project `assets` to this reposi
 
 | Role | Who | Can |
 | --- | --- | --- |
-| Viewer | every signed-in @overyondr.com person | browse, search, download, request |
-| Contributor | given by a Brand admin | + upload, edit own drafts, submit, new versions, extra files |
-| Brand admin | given by an Owner or Brand admin | + approve/publish, edit any, archive, collections, requests, Insights, roles |
-| Owner | `OWNER_EMAILS` secret, or given by an Owner | + Settings (cap), owners |
+| Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections |
+| Contributor | given by a Brand admin | + upload, edit own drafts, submit / withdraw |
+| Brand admin | given by an Owner or Brand admin | + approve/publish/return, edit drafts and items in review, feature assets, curated collections, requests, Insights, roles |
+| Owner | `OWNER_EMAILS` secret, or given by an Owner | + Manage asset (versions, extra files, published assets, unpublish/archive/restore), brand guidelines, Settings, owners |
+
+With the owner setting **Only owners manage assets** off, Brand admins and uploaders get their earlier management
+powers back (table in "Manage asset").
 
 Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do.
 People & roles uses the shared directory picker.
@@ -253,8 +347,11 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 **End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
 the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
-test session), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
-**Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px): no
+test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
+and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, an owner uploads a
+version in Manage asset, non-owners kept out of management), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+**Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px, incl. My collections, Manage asset, Brand
+guidelines and the guidelines and "Add to my collection" modals): no
 horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
 no heading, label, button or link clipped without an ellipsis; nothing to press or read in the strip at the right edge
 where the feedback tab sits. It measures boxes, not pixels, so it is deterministic. The rule behind it (handbook 13):

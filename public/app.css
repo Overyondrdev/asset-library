@@ -273,7 +273,7 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--stone); padding: 0; position: relative; }
-.swatch[aria-pressed="true"] { border-color: var(--forest); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--forest); }
+.swatch[aria-pressed="true"], .swatch[aria-checked="true"] { border-color: var(--forest); box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--forest); }
 .swatch-label { font-size: 13px; color: var(--moss); }
 .guide { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 22px; }
 .guide .card h3 { display: flex; align-items: center; gap: 8px; }
@@ -454,12 +454,17 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 .hero .quick .chip:hover { border-color: var(--lichen); }
 .quick .chip .n { font-weight: 600; font-size: 12px; padding: 1px 7px; border-radius: 999px; background: rgb(244 249 209 / .14); }
 .hero .quick .chip.is-empty { opacity: .5; border-style: dashed; }
+.quick .chip.is-empty { border-style: dashed; color: var(--moss); }
+.home .quick { margin: 0 0 16px; max-width: none; }
+.home .quick .chip .n { background: var(--mist); }
 .result-count .link { border: 0; background: none; padding: 0; color: var(--forest); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 /* Copy link: on asset pages, and on each tile (shown on hover/focus; always on touch screens) */
 .cell { position: relative; }
-.tile-copy { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); opacity: 0; transition: opacity .15s; }
-.cell:hover .tile-copy, .tile-copy:focus-visible, .cell:focus-within .tile-copy { opacity: 1; }
-.tile-copy:hover { border-color: var(--forest); }
+.tile-copy, .tile-more { position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); opacity: 0; transition: opacity .15s; }
+.cell:hover .tile-copy, .tile-copy:focus-visible, .cell:focus-within .tile-copy, .cell:hover .tile-more, .tile-more:focus-visible, .cell:focus-within .tile-more, .tile-more[aria-expanded="true"] { opacity: 1; }
+.tile-copy:hover, .tile-more:hover { border-color: var(--forest); }
+/* The tile menu (Copy link, Add to my collection): under the "⋯" button, inside the tile's cell. */
+.tile-pop { top: 50px; right: 8px; min-width: 0; width: max-content; max-width: calc(100% - 16px); z-index: 5; }
 .title-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
 .vchips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 /* Colours */
@@ -530,9 +535,74 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 }
 @media (pointer: coarse) {
   .facet label { min-height: 44px; }
-  .tile-copy { opacity: 1; }
+  .tile-copy, .tile-more { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 .more-files summary { cursor: pointer; padding: 6px 0; color: var(--forest); min-height: 36px; }
+
+/* ---------- Asset page rework (Dec 2026): home sections, one download panel, guidelines, my collections, Manage asset ---------- */
+.home-head { margin: 18px 0 8px; }
+.home-head h1 { font-size: clamp(2rem, 4vw, 3rem); max-width: 22ch; }
+.home-head .lead { color: var(--moss); margin: 0; }
+.empty.slim { padding: 20px; text-align: left; }
+.empty.slim p { margin: 0; }
+.banner-body { display: grid; gap: 8px; min-width: 0; }
+.banner-body .chips { margin: 0; }
+/* Download panel */
+.dl-card h2 { margin-bottom: 12px; }
+.dl-card .seg { margin: 0; }
+.dl-card .presets { margin: 0; }
+.choices { display: grid; gap: 8px; }
+.preset.wide { min-height: 0; }
+.cways { display: flex; flex-wrap: wrap; gap: 6px; }
+.cway { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 6px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); font-weight: 600; font-size: 13.5px; text-decoration: none; }
+.cway:hover { border-color: var(--forest); }
+.cway[aria-current="true"] { border-color: var(--forest); background: var(--offwhite); }
+.cway .dot { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--stone); flex: none; }
+fieldset.custom { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 10px; min-width: 0; }
+fieldset.custom .field { margin-bottom: 0; }
+details.finetune { border-top: 1px solid var(--mist); padding-top: 8px; margin-top: 4px; }
+details.finetune summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; font-weight: 600; color: var(--forest); font-size: 14px; }
+details.finetune[open] summary { margin-bottom: 8px; }
+.summary [data-summary-line] { overflow-wrap: anywhere; }
+.snippet-code { margin: 4px 0 0; background: var(--forest); color: var(--offwhite); padding: 14px 16px; border-radius: 12px; overflow-x: auto; font-size: 13px; line-height: 1.5; max-width: 100%; }
+.title-actions .btn { white-space: nowrap; }
+button.link { border: 0; background: none; padding: 0; color: var(--forest); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+/* Brand guidelines modal */
+dialog.guide { width: min(720px, calc(100vw - 24px)); }
+.guide-item { border-top: 1px solid var(--mist); padding-top: 14px; margin-top: 14px; }
+.guide-item:first-of-type { border-top: 0; margin-top: 4px; padding-top: 0; }
+.guide-item h3 { margin: 0 0 8px; }
+.guide-item h4 { margin: 14px 0 6px; font: 700 15px/1.4 var(--text); color: var(--forest); }
+.guide-item ul { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 4px; list-style: disc; }
+.guide-item ul.guide-links { list-style: none; padding-left: 0; }
+.guide-item p { margin: 0 0 10px; }
+.guide-imgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 8px 0 12px; }
+.guide-imgs figure { margin: 0; display: grid; gap: 6px; }
+.gi-art { display: block; aspect-ratio: 4 / 3; background: var(--mist); border-radius: 12px; overflow: hidden; }
+.gi-art img { width: 100%; height: 100%; object-fit: contain; padding: 8px; }
+.guide-links { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.guide-links a { font-weight: 600; }
+.soon { text-align: center; padding: 28px 16px; border: 2px dashed var(--stone); border-radius: 16px; color: var(--moss); }
+.soon .soon-title { font: 500 24px/1.2 var(--display); color: var(--forest); margin: 0 0 6px; }
+.soon p { margin: 0 0 8px; }
+/* Add to my collection */
+.mine-list { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 4px; }
+.mine-list .check { min-height: 40px; }
+.mine-new { display: grid; gap: 6px; margin-bottom: 8px; }
+.mine-new > label { font-weight: 600; font-size: 14px; color: var(--forest); }
+.mine-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.mine-row .input { flex: 1 1 200px; min-width: 0; }
+/* Manage asset (owners) */
+.manage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.manage-grid > * { min-width: 0; }
+.focal-box { position: relative; line-height: 0; max-width: 640px; }
+.focal-box img { max-width: 100%; height: auto; cursor: crosshair; border-radius: 12px; }
+.focal-box .focal { position: absolute; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--lichen); box-shadow: 0 0 0 2px var(--forest); transform: translate(-50%, -50%); pointer-events: none; }
+.focal-box .stage-img-wrap { position: relative; display: inline-block; }
+textarea.tall { min-height: 220px; }
+@media (max-width: 860px) {
+  .manage-grid { grid-template-columns: 1fr; }
+}

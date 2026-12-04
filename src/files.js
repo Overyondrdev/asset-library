@@ -63,7 +63,7 @@ export async function serveFiles(request, env, user, path, ctx) {
     if (!a || !canSee(user, a)) return notFound();
     const vid = url.searchParams.get('v');
     // Only people who can edit see older versions; everyone else gets the current one.
-    const useVid = vid && vid !== a.current_version_id && (canEdit(user, a) || user.role === 'admin' || user.role === 'owner') ? vid : a.current_version_id;
+    const useVid = vid && vid !== a.current_version_id && (canEdit(user, a) || user.role === 'admin' || user.role === 'owner') ? vid : a.current_version_id; // older versions: editors, Brand admins, owners
     if (!useVid) return notFound();
     const v = await env.DB.prepare('SELECT * FROM asset_versions WHERE id = ? AND asset_id = ?').bind(useVid, a.id).first();
     if (!v) return notFound();

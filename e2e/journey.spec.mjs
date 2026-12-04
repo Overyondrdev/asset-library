@@ -15,12 +15,14 @@ const catalog = async (page) => (await (await req(page).get('/api/catalog')).jso
 test('viewer searches, opens a photo and downloads it in a custom size', async ({ browser }) => {
   const page = await pageAs(browser, P.viewer);
   await page.goto('/');
-  await page.locator('#hero-q').fill('lichen field');
-  await page.locator('#hero-q').press('Enter');
-  await expect(page).toHaveURL(/\/search\?q=lichen/);
-  await page.getByRole('link', { name: /Sample photo: Lichen field/ }).first().click();
+  // Home: Browse assets has the search (results filter as you type)
+  const browse = page.locator('[data-home-browse]');
+  await browse.getByRole('searchbox', { name: 'Search the library' }).fill('lichen field');
+  await expect(page).toHaveURL(/[?&]q=lichen/);
+  await browse.getByRole('link', { name: /Sample photo: Lichen field/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sample photo: Lichen field' })).toBeVisible();
   const panel = page.locator('[data-dl]');
+  await expect(panel.getByRole('radio', { name: 'JPG' })).toHaveAttribute('aria-checked', 'true'); // the default for photos
   await panel.getByRole('radio', { name: /Custom size/ }).click();
   await panel.getByLabel('Width (px)').fill('800');
   await panel.getByRole('radio', { name: 'JPG' }).click();
@@ -88,11 +90,14 @@ test('rights: the daily job warns before they end; once they have ended the asse
   const warned = (await outbox(admin)).filter((m) => m.kind === 'expiring');
   expect(warned.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.contributor, P.admin, P.owner]));
   expect(warned[0].subject).toMatch(/Sample photo: Rights end soon/);
-  // A Brand admin sets the rights of the new upload to have ended yesterday.
+  // Published assets are managed by owners: a Brand admin can't change the rights any more, an owner can.
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  expect((await req(admin).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(200);
-  expect((await (await req(admin).get(`/api/assets/${uploadedId}`)).json()).asset.expired).toBe(true);
+  expect((await req(admin).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(403);
   await admin.context().close();
+  const owner = await pageAs(browser, P.owner);
+  expect((await req(owner).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(200);
+  expect((await (await req(owner).get(`/api/assets/${uploadedId}`)).json()).asset.expired).toBe(true);
+  await owner.context().close();
 
   const viewer = await pageAs(browser, P.viewer);
   expect((await catalog(viewer)).some((a) => a.id === uploadedId)).toBeFalsy();

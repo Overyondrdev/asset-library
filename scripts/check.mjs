@@ -39,9 +39,10 @@ if (/"run_worker_first"\s*:\s*false|"assets"\s*:\s*\{/.test(wr)) problems.push('
 if (!readFileSync(join(ROOT, 'src/yondr-session.js'), 'utf8').includes('Source of truth: overyondr-website-v1/auth/src/session.js'))
   problems.push('src/yondr-session.js: must be an unchanged copy of overyondr-website-v1/auth/src/session.js');
 
-// 4. Additive-only data: no DROP anywhere; DELETE only on link tables (tags, collection membership) and roles.
+// 4. Additive-only data: no DROP anywhere; DELETE only on link tables (tags, collection membership, personal
+//    collection items) and roles.
 //    Assets, versions, files, downloads, requests and the audit log are never deleted (archive instead).
-const DELETE_OK = new Set(['asset_tags', 'asset_collections', 'roles']);
+const DELETE_OK = new Set(['asset_tags', 'asset_collections', 'roles', 'user_collection_items']);
 // The one exception: src/staging.js empties the STAGING twin's own database and bucket (POST /__staging/reset, CI key,
 // refused unless STAGING = "1"; test/staging.test.js checks it never runs in production).
 const STAGING_ONLY_FILE = 'src/staging.js';

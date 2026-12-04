@@ -142,7 +142,7 @@ export async function resetStaging(env) {
 }
 
 // Tables the sample library may fill, and where its files may go.
-const FIXTURE_TABLES = ['collections', 'assets', 'asset_versions', 'asset_files', 'asset_collections', 'asset_tags'];
+const FIXTURE_TABLES = ['collections', 'assets', 'asset_versions', 'asset_files', 'asset_collections', 'asset_tags', 'guidelines'];
 const KEY_RE = /^(seed|sample)\/[a-z0-9][\w./-]*$/i;
 
 /**

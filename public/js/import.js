@@ -445,7 +445,7 @@ export async function importView(main) {
           const der = await derivativesFromUrl(`/files/a/${it.assetId}/master?v=${d.version.id}`);
           await attachDerivatives(it.assetId, d.version.id, { ...der, master: null, setDims: true });
           it.serverMasterDone = true;
-        } catch (e) { it.warn = `Uploaded, but no preview yet: ${e.message} Add a JPEG web version on the asset page.`; }
+        } catch (e) { it.warn = `Uploaded, but no preview yet: ${e.message} An owner can add a JPEG web version in Manage asset.`; }
       }
       it.status = 'done'; it.progress = 100;
     } catch (e) {

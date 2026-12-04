@@ -112,7 +112,13 @@ export async function api(path, { method = 'GET', body, raw: rawBody, headers = 
 export const hooks = {};
 
 // ---------- state ----------
-export const state = { me: null, catalog: null, collections: [], loading: null, vertical: readVertical() };
+export const state = { me: null, catalog: null, collections: [], mine: null, loading: null, vertical: readVertical() };
+/** The signed-in person's own collections (personal; GET /api/my/collections). */
+export async function loadMine(force = false) {
+  if (state.mine && !force) return state.mine;
+  state.mine = (await api('my/collections')).collections;
+  return state.mine;
+}
 export async function loadMe() {
   state.me = await api('me');
   return state.me;
@@ -219,15 +225,23 @@ export function showError(e) {
 
 // ---------- dialogs ----------
 /** Open a <dialog> with this content; returns { dlg, close }. The dialog removes itself on close. */
-export function openDialog(content, { wide = false, label = 'Dialog' } = {}) {
+export function openDialog(content, { wide = false, label = 'Dialog', labelledBy = null, className = '' } = {}) {
   const dlg = document.createElement('dialog');
-  if (wide) dlg.className = 'wide';
-  dlg.setAttribute('aria-label', label);
+  dlg.className = [wide ? 'wide' : '', className].filter(Boolean).join(' ');
+  if (labelledBy) dlg.setAttribute('aria-labelledby', labelledBy); else dlg.setAttribute('aria-label', label);
   render(dlg, content);
   document.body.appendChild(dlg);
   const prev = document.activeElement;
   dlg.addEventListener('close', () => { dlg.remove(); if (prev && prev.focus) prev.focus(); });
   dlg.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
+  // Keep Tab inside the dialog (showModal makes the page inert; this also stops focus leaving to the browser's chrome).
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...dlg.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]')].filter((x) => x.offsetParent !== null || x === document.activeElement);
+    if (!f.length) return;
+    const first = f[0]; const last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
   dlg.showModal();
   const first = dlg.querySelector('[autofocus], input:not([type=hidden]), textarea, select, button:not([data-close])');
   if (first) first.focus();
@@ -262,6 +276,10 @@ export const ICON = {
   ext: html`<svg class="i" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>`,
   plus: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   link: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>`,
+  more: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>`,
+  bookmark: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg>`,
+  book: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 5a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2V5Z"/><path d="M5 19a2 2 0 0 1 2-2h12"/></svg>`,
+  settings: html`<svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1"/></svg>`,
   chevron: html`<svg class="i" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`,
 };
 
@@ -299,7 +317,7 @@ export function tile(a, { selectable = false, selected = false, showStatus = fal
     <span class="badges">${badges(a, { showStatus })}</span>
     ${thumbHtml(a)}
     <span class="meta"><span class="t">${a.title}</span><span class="s">${subline(a)}</span>${a.description ? html`<span class="d">${a.description}</span>` : ''}</span>
-  </a><button type="button" class="tile-copy" data-copylink="${assetPath(a)}" aria-label="Copy link to ${a.title}${a.variant ? ` (${a.variant})` : ''}" title="Copy link">${ICON.link}</button>${selectable ? html`<label class="sel"><span class="sr">Select ${a.title}</span><input type="checkbox" data-select="${a.id}" ${selected ? 'checked' : ''} /></label>` : ''}</li>`;
+  </a><button type="button" class="tile-more" data-overlay data-tilemenu="${a.id}" data-path="${assetPath(a)}" data-title="${a.title}${a.variant ? ` (${a.variant})` : ''}" aria-haspopup="true" aria-expanded="false" aria-label="More for ${a.title}${a.variant ? ` (${a.variant})` : ''}" title="Copy link, add to my collection">${ICON.more}</button>${selectable ? html`<label class="sel"><span class="sr">Select ${a.title}</span><input type="checkbox" data-select="${a.id}" ${selected ? 'checked' : ''} /></label>` : ''}</li>`;
 }
 export function grid(assets, opts = {}) {
   if (!assets.length) return '';
@@ -405,4 +423,88 @@ export function feedbackAsset(id, label) {
 export async function copyText(text, what = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(`${what} to the clipboard.`); }
   catch { toast('Couldn\'t copy. Select the text and copy it yourself.', { error: true }); }
+}
+
+// ---------- personal collections: "Add to my collection" ----------
+/** A dialog listing the person's collections (tick to add, untick to remove, saved at once) and a new-collection field. */
+export async function addToMyCollection(asset) {
+  const mine = await loadMine(true);
+  const label = `${asset.title}${asset.variant ? ` (${asset.variant})` : ''}`;
+  const { dlg } = openDialog(html`<div class="dlg" data-mine-dlg>
+    <div class="dlg-head"><div><p class="eyebrow">Add to my collection</p><h2 id="mine-h">${label}</h2></div>${closeX}</div>
+    <p class="small muted">Your collections are yours only. Find them again on the home page.</p>
+    <div data-mine-list></div>
+    <form class="mine-new" data-mine-new><label for="mine-name">New collection</label>
+      <div class="mine-row"><input id="mine-name" class="input" name="name" maxlength="80" placeholder="e.g. Pitch deck images" ${mine.length ? '' : html`value="My collection"`} />
+      <button type="submit" class="btn">${ICON.plus} Create and add</button></div></form>
+    <p class="small" role="status" aria-live="polite" data-mine-status></p>
+    <div class="dlg-foot"><button type="button" class="btn primary" data-close>Done</button></div>
+  </div>`, { labelledBy: 'mine-h' });
+  const status = $('[data-mine-status]', dlg);
+  const draw = () => render($('[data-mine-list]', dlg), state.mine.length ? html`<fieldset class="mine-list"><legend class="label">Your collections</legend>${state.mine.map((c) => html`<label class="check"><input type="checkbox" data-mine="${c.id}" ${c.asset_ids.includes(asset.id) ? 'checked' : ''} /> ${c.name} <span class="small muted">${plural(c.count, 'asset')}</span></label>`)}</fieldset>` : '');
+  draw();
+  dlg.addEventListener('change', async (e) => {
+    const box = e.target.closest('[data-mine]');
+    if (!box) return;
+    const c = state.mine.find((x) => x.id === box.dataset.mine);
+    try {
+      await api(`my/collections/${c.id}/items${box.checked ? '' : '/remove'}`, { method: 'POST', body: { asset_id: asset.id } });
+      status.textContent = box.checked ? `Added to ${c.name}.` : `Removed from ${c.name}.`;
+      await loadMine(true);
+    } catch (err) { box.checked = !box.checked; showError(err); }
+  });
+  $('[data-mine-new]', dlg).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = e.target.name.value.trim();
+    if (!name) { e.target.name.focus(); return; }
+    try {
+      await api('my/collections', { method: 'POST', body: { name, asset_id: asset.id } });
+      await loadMine(true);
+      e.target.name.value = '';
+      draw();
+      status.textContent = `Added to your new collection ${name}.`;
+    } catch (err) { showError(err); }
+  });
+  return dlg;
+}
+
+// ---------- brand guidelines modal ----------
+/** Guideline text: "## " heading, "- " bullet, other lines paragraphs. Always escaped (no HTML from the database). */
+export function guideBody(text) {
+  const out = []; let list = null;
+  for (const line of String(text || '').split('\n')) {
+    const t = line.trim();
+    if (t.startsWith('- ')) { (list || (list = [])).push(t.slice(2)); continue; }
+    if (list) { out.push(html`<ul>${list.map((x) => html`<li>${x}</li>`)}</ul>`); list = null; }
+    if (!t) continue;
+    out.push(t.startsWith('## ') ? html`<h4>${t.slice(3)}</h4>` : html`<p>${t}</p>`);
+  }
+  if (list) out.push(html`<ul>${list.map((x) => html`<li>${x}</li>`)}</ul>`);
+  return html`${out}`;
+}
+const LEVEL = { asset: 'For this asset', collection: 'For this collection', type: 'For every asset of this type' };
+/** "Brand guidelines": a modal with the guidelines that apply to this asset, or a calm "Coming soon". */
+export async function openGuidelines(asset) {
+  const label = `${asset.title}${asset.variant ? ` · ${asset.variant}` : ''}`;
+  const { dlg } = openDialog(html`<div class="dlg guide-dlg" data-guidelines>
+    <div class="dlg-head"><div><p class="eyebrow">Brand guidelines</p><h2 id="gl-h">${label}</h2></div>${closeX}</div>
+    <div data-gl-body aria-live="polite"><p class="muted">Loading…</p></div>
+    <div class="dlg-foot"><button type="button" class="btn primary" data-close>Close</button></div>
+  </div>`, { labelledBy: 'gl-h', className: 'guide' });
+  const box = $('[data-gl-body]', dlg);
+  try {
+    const g = await api(`assets/${asset.id}/guidelines`);
+    if (!g.items.length) {
+      render(box, html`<div class="soon" data-coming-soon><p class="soon-title">Coming soon</p><p>Guidelines for this asset are on their way.</p>
+        <p class="small muted">Need help with it now? Ask the brand team.</p><p><button type="button" class="btn" data-gl-ask>Ask the brand team</button></p></div>`);
+      $('[data-gl-ask]', box).addEventListener('click', () => { dlg.close(); if (hooks.request) hooks.request({ q: `Brand guidelines for ${label}`.slice(0, 300) }); });
+      return dlg;
+    }
+    render(box, html`<p class="small muted">${LEVEL[g.level] || ''}</p>${g.items.map((it) => html`<section class="guide-item">
+      <h3>${it.title}</h3>${guideBody(it.body)}
+      ${it.images.length ? html`<div class="guide-imgs">${it.images.map((im) => html`<figure><span class="gi-art" data-preview><img src="/files/a/${im.asset_id}/thumb?v=${im.v || ''}" alt="${im.caption || im.title}" loading="lazy" /></span>${im.caption ? html`<figcaption class="small muted">${im.caption}</figcaption>` : ''}</figure>`)}</div>` : ''}
+      ${it.links.length ? html`<ul class="guide-links">${it.links.map((l) => html`<li><a href="${l.url}" target="_blank" rel="noopener">${l.label} ${ICON.ext}</a></li>`)}</ul>` : ''}
+    </section>`)}`);
+  } catch (e) { render(box, html`<p class="field-error">${e.message}</p>`); }
+  return dlg;
 }

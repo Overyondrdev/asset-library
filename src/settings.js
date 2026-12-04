@@ -10,10 +10,14 @@ export const SETTINGS = {
   // straight to Published. On: every asset goes through In review first (src/assets.js `transition`, `createAsset`).
   require_review: { type: 'bool', min: 0, max: 1, default: 0, label: 'Require review before publishing',
     help: 'On: every asset is submitted for review (In review) before a Brand admin can publish it, and nothing is uploaded straight to Published. Off: Brand admins can also publish drafts directly.' },
+  // On by default (owner's request, Dec 2026): managing assets (src/assets.js canManage) is for owners only. Off: the
+  // earlier rules, where Brand admins managed any asset and uploaders their own drafts and items in review.
+  owner_only_management: { type: 'bool', min: 0, max: 1, default: 1, label: 'Only owners manage assets',
+    help: 'On: only owners edit published assets, upload new versions, add or remove extra files, unpublish, archive and restore (in Manage asset). Brand admins still review, publish and feature uploads; uploaders edit their own drafts. Off: the earlier rules (Brand admins manage any asset; uploaders also manage their own drafts and items in review).' },
 };
 
 export function defaults(env) {
-  return { transform_monthly_cap: Number.parseInt(env.TRANSFORM_MONTHLY_CAP || '5000', 10) || 5000, transform_warn_pct: 80, require_review: 0 };
+  return { transform_monthly_cap: Number.parseInt(env.TRANSFORM_MONTHLY_CAP || '5000', 10) || 5000, transform_warn_pct: 80, require_review: 0, owner_only_management: 1 };
 }
 
 export async function getSettings(env) {

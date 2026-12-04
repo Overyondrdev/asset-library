@@ -45,12 +45,27 @@ for (const width of WIDTHS) {
       ['manage', '/manage'],
       ['people', '/people'],
       ['insights', '/insights'],
+      ['my collections', '/my-collections'],
+      ['curated collections', '/collections?v=all'],
+      ...['logo', 'photo'].filter(one).map((t) => [`manage a ${t}`, `/manage/asset/${one(t).id}`]),
+      ['brand guidelines (owners)', '/manage/guidelines'],
     ];
     const problems = [];
     for (const [label, path] of pages) {
       await page.goto(path);
       await settle(page);
       try { await expectCleanLayout(page, `${label} (${path}) at ${width}px`); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
+    }
+    // The modals: Brand guidelines (with content, and "Coming soon") and Add to my collection.
+    for (const [label, t, button] of [['guidelines', 'logo', 'Brand guidelines'], ['guidelines coming soon', 'deck', 'Brand guidelines'], ['add to my collection', 'photo', 'Add to my collection']]) {
+      if (!one(t)) continue;
+      await page.goto(`/a/${one(t).id}`);
+      await settle(page);
+      await page.getByRole('button', { name: button, exact: true }).first().click();
+      await expect(page.locator('dialog[open]')).toBeVisible();
+      await expect(page.locator('dialog[open]')).not.toContainText('Loading…');
+      try { await expectCleanLayout(page, `${label} modal on a ${t} at ${width}px`); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
+      await page.keyboard.press('Escape');
     }
     expect(problems, problems.join('\n')).toEqual([]);
     // The first-visit vertical picker.
