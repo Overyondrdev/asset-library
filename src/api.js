@@ -22,7 +22,8 @@ async function me(env, user, ctx) {
   const settings = await getSettings(env);
   const out = {
     email: user.email, name: user.name, role: user.role, counts: {},
-    settings: { require_review: settings.require_review === 1, owner_only_management: settings.owner_only_management !== 0 },
+    // owner_only_management stays for pages opened before Dec 2026; asset_managers: 'admins' | 'owners'.
+    settings: { require_review: settings.require_review === 1, asset_managers: settings.asset_managers === 1 ? 'owners' : 'admins', owner_only_management: settings.asset_managers === 1 },
     links: { marketing_requests: trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com') },
     staging: isStaging(env),
   };
@@ -87,7 +88,7 @@ export async function handleApi(request, env, ctx, route, user) {
     if (R('POST', /^assets$/)) return json(await A.createAsset(env, user, await body(), ctx), 201);
     if (R('POST', /^assets\/bulk$/)) return json(await A.bulk(env, user, await body(), ctx));
     if (R('POST', /^assets\/featured$/)) return json(await A.setFeatured(env, user, await body()));
-    // Manage asset (owners; src/assets.js canManage)
+    // Manage asset (Brand admins and owners; src/assets.js canManage)
     if (method === 'GET' && seg[0] === 'manage' && seg[1] === 'assets' && seg[2] && seg.length === 3) return json(await A.manageDetail(env, user, seg[2], ctx));
     if (R('POST', /^uploads\/check$/)) { if (!atLeast(user, 'contributor')) throw forbidden(); return json(await A.checkHashes(env, user, (await body()).hashes)); }
     if (seg[0] === 'assets' && seg[1]) {

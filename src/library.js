@@ -204,8 +204,13 @@ export async function listPeople(env, user) {
   const seen = await env.DB.prepare('SELECT COUNT(*) AS n FROM people_seen WHERE last_seen >= ?').bind(new Date(Date.now() - 30 * 86400000).toISOString()).first();
   const list = roles.filter((r) => !owners.includes(r.email)).map((r) => ({ email: r.email, name: r.name, role: r.role, source: 'library', added_by: r.added_by, added_at: r.added_at, last_seen: r.last_seen }));
   for (const e of owners) list.unshift({ email: e, name: null, role: 'owner', source: 'secret', added_by: null, added_at: null, last_seen: null });
-  return { people: list, active_30d: seen.n };
+  return { people: list, active_30d: seen.n, can_change_admin: user.role === 'owner' };
 }
+
+// Owners decide who has admin access (owner's decision, Dec 2026): only owners give or take away Brand admin and
+// Owner. Brand admins still add and remove Contributors (as before), never touching an admin's or owner's role.
+const ADMIN_ACCESS = 'Only owners can change admin access.';
+const isAdminRole = (r) => r === 'admin' || r === 'owner';
 
 export async function setRole(env, user, b) {
   if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins can change roles.');
@@ -217,6 +222,7 @@ export async function setRole(env, user, b) {
   if (ownerList(env).includes(email)) throw bad('This person is an owner through the OWNER_EMAILS secret; change it there.');
   const current = await env.DB.prepare('SELECT role FROM roles WHERE email = ?').bind(email).first();
   if ((role === 'owner' || (current && current.role === 'owner')) && user.role !== 'owner') throw forbidden('Only owners can add or change owners.');
+  if ((isAdminRole(role) || (current && isAdminRole(current.role))) && user.role !== 'owner') throw forbidden(ADMIN_ACCESS);
   await env.DB.prepare('INSERT INTO roles (email, role, name, added_by, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET role = excluded.role, name = COALESCE(excluded.name, roles.name), added_by = excluded.added_by, added_at = excluded.added_at')
     .bind(email, role, str(b.name, 120) || null, user.email, nowIso()).run();
   await audit(env.DB, user.email, 'role.set', email, { from: current ? current.role : 'viewer', to: role });
@@ -229,6 +235,7 @@ export async function removeRole(env, user, b) {
   const current = await env.DB.prepare('SELECT role FROM roles WHERE email = ?').bind(email).first();
   if (!current) throw notFound('That person has no role here (everyone is a Viewer).');
   if (RANK[current.role] >= RANK.owner && user.role !== 'owner') throw forbidden('Only owners can remove owners.');
+  if (isAdminRole(current.role) && user.role !== 'owner') throw forbidden(ADMIN_ACCESS);
   await env.DB.prepare('DELETE FROM roles WHERE email = ?').bind(email).run();
   await audit(env.DB, user.email, 'role.remove', email, { from: current.role });
   return { ok: true };

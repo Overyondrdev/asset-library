@@ -21,14 +21,13 @@ export async function manageView(main) {
   const edits = new Map(); // id -> { title, tags }
   const admin = can('admin');
   const owner = state.me.role === 'owner';
-  const ownerOnly = !state.me.settings || state.me.settings.owner_only_management !== false;
+  // Manage asset: Brand admins and owners, or owners only (owner setting "Who manages assets"; src/assets.js canManage).
+  const manager = owner || (admin && !(state.me.settings && state.me.settings.asset_managers === 'owners'));
   // Who may change an asset's details here (the Worker decides; this only greys out what would be refused).
-  const editable = (a) => owner || (ownerOnly
-    ? (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft')
-    : admin || (a.mine && (a.status === 'draft' || a.status === 'review')));
-  const canArchive = owner || (!ownerOnly && admin);
+  const editable = (a) => manager || (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft');
+  const canArchive = manager;
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Check new uploads, fix titles, tags and rights in one go, then approve them. Only published assets are visible to everyone. Feature assets to show them on everyone's home page.${owner ? ' Open one to manage it (versions, extra files, guidelines).' : ''}` : 'Your drafts and submissions. Submit them for review when they\'re ready; a Brand admin approves them.'}</p></div>
+    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Check new uploads, fix titles, tags and rights in one go, then approve them. Only published assets are visible to everyone. Feature assets to show them on everyone's home page.${manager ? ' Open one with Manage to change it (versions, extra files, archive).' : ''}` : 'Your drafts and submissions. Submit them for review when they\'re ready; a Brand admin approves them.'}</p></div>
       <a class="btn primary" href="/upload" data-link>${ICON.upload} Upload</a></div>
     ${hooks.usageBanner ? hooks.usageBanner() : ''}
     <div data-batch></div>
@@ -60,7 +59,7 @@ export async function manageView(main) {
       ${list.map((a) => { const e = edits.get(a.id) || {}; return html`<tr data-row="${a.id}">
         <td><input type="checkbox" data-sel="${a.id}" aria-label="Select ${a.title}" ${sel.has(a.id) ? 'checked' : ''} /></td>
         <td>${a.type === 'font' ? html`<span class="pill">Font</span>` : a.has_thumb ? html`<a href="/a/${a.id}" data-link><img class="th ${a.is_vector ? 'contain' : ''}" src="${thumbUrl(a)}" alt="Open ${a.title}" loading="lazy" /></a>` : html`<a href="/a/${a.id}" data-link class="pill warn">Open</a>`}</td>
-        <td><label class="sr" for="t-${a.id}">Title</label><input id="t-${a.id}" class="input" data-title="${a.id}" value="${e.title ?? a.title}" ${editable(a) ? '' : 'disabled'} /><span class="small muted">${typeLabel(a.type)} · ${fmtLabel(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${a.folder_path ? ` · ${a.folder_path}` : ''}</span>${owner ? html` <a class="small" href="/manage/asset/${a.id}" data-link>Manage<span class="sr"> ${a.title}</span></a>` : ''}</td>
+        <td><label class="sr" for="t-${a.id}">Title</label><input id="t-${a.id}" class="input" data-title="${a.id}" value="${e.title ?? a.title}" ${editable(a) ? '' : 'disabled'} /><span class="small muted">${typeLabel(a.type)} · ${fmtLabel(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${a.folder_path ? ` · ${a.folder_path}` : ''}</span>${manager ? html` <a class="small" href="/manage/asset/${a.id}" data-link>Manage<span class="sr"> ${a.title}</span></a>` : ''}</td>
         <td><label class="sr" for="g-${a.id}">Tags, separated by commas</label><input id="g-${a.id}" class="input" data-tags="${a.id}" value="${e.tags ?? (a.tags || []).join(', ')}" ${editable(a) ? '' : 'disabled'} /></td>
         <td class="small">${(a.collections || []).map(colName).filter(Boolean).join(', ') || html`<span class="muted">No collection</span>`}${a.contains_minors ? html`<br /><span class="pill warn">Students</span>` : ''}${a.expired ? html` <span class="pill danger">Expired</span>` : ''}</td>
         <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br /><span class="small muted">${a.created_by}</span>` : ''}</td>
@@ -350,26 +349,32 @@ export async function peopleView(main) {
   if (!can('admin')) { render(main, html`<div class="wrap"><div class="empty section"><h1>Brand admins only</h1></div></div>`); return; }
   const d = await api('people');
   const owner = state.me.role === 'owner';
-  render(main, html`<div class="wrap" data-view-root><div class="page-head"><div><h1>People &amp; roles</h1><p>Everyone at Yondr can browse and download (Viewer). Give colleagues more when they need it. ${plural(d.active_30d, 'person', 'people')} used the library in the last 30 days.</p></div></div>
+  // Owners decide who has admin access (the Worker enforces it, src/library.js setRole). Brand admins see every role
+  // read-only and can only give or remove Contributor.
+  const roleCell = (p) => p.source === 'secret' ? html`<span class="pill dark">Owner</span> <span class="small muted">(set in the Worker secret)</span>`
+    : !owner ? html`<span class="pill ${p.role === 'contributor' ? '' : 'dark'}" data-role-ro>${ROLE_LABEL[p.role]}</span>`
+      : html`<label class="sr" for="r-${p.email}">Role for ${p.email}</label><select id="r-${p.email}" class="input" data-role="${p.email}">${['contributor', 'admin', 'owner'].map((r) => html`<option value="${r}" ${p.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select>`;
+  const removable = (p) => p.source !== 'secret' && (owner || p.role === 'contributor');
+  render(main, html`<div class="wrap" data-view-root><div class="page-head"><div><h1>People &amp; roles</h1><p>Everyone at Yondr can browse and download (Viewer). Give colleagues more when they need it. ${plural(d.active_30d, 'person', 'people')} used the library in the last 30 days.</p>
+      ${owner ? '' : html`<div class="note" data-admin-note>${ICON.info}<span>Only owners can change admin access.</span></div>`}</div></div>
     <div class="two">
       <form class="card" data-add autocomplete="off"><h2 class="h3">Give someone a role</h2>
         <div class="field"><label for="p-email">Colleague</label><input id="p-email" class="input" type="email" name="email" required data-people placeholder="Type a name or email" /><input type="hidden" name="name" /></div>
-        <div class="field"><label for="p-role">Role</label><select id="p-role" class="input" name="role"><option value="contributor">Contributor: uploads and edits their own drafts</option><option value="admin">Brand admin: approves, edits anything, archives, roles, Insights</option>${owner ? html`<option value="owner">Owner: everything, including settings</option>` : ''}</select></div>
+        <div class="field"><label for="p-role">Role</label><select id="p-role" class="input" name="role"><option value="contributor">Contributor: uploads and edits their own drafts</option>${owner ? html`<option value="admin">Brand admin: approves, manages assets, collections, requests, Insights</option><option value="owner">Owner: everything, including admin access and settings</option>` : ''}</select></div>
         <p class="small" role="alert" data-err></p>
         <button class="btn primary" type="submit">Give role</button>
       </form>
       <div class="card"><h2 class="h3">What each role can do</h2><dl class="kv">
         <dt>Viewer</dt><dd>Everyone signed in: browse, search, download, request assets.</dd>
         <dt>Contributor</dt><dd>Uploads (bulk import), edits their own drafts, submits them for review.</dd>
-        <dt>Brand admin</dt><dd>Approves and publishes, edits any asset, archives, manages collections, roles and requests, sees Insights.</dd>
-        <dt>Owner</dt><dd>Everything, plus settings (like the monthly transformation cap) and owners.</dd></dl></div>
+        <dt>Brand admin</dt><dd>Approves and publishes, manages assets (Manage asset: versions, extra files, archive), collections, Contributors and requests, sees Insights.</dd>
+        <dt>Owner</dt><dd>Everything, plus who is a Brand admin or owner, brand guidelines and settings (like the monthly transformation cap).</dd></dl></div>
     </div>
     <div class="tablewrap section" tabindex="0" role="region" aria-label="People with a role"><table><caption class="sr">People with a role</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last seen</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
       ${d.people.map((p) => html`<tr><td><b>${p.name || p.email}</b>${p.name ? html`<br /><span class="small muted">${p.email}</span>` : ''}</td>
-        <td>${p.source === 'secret' ? html`<span class="pill dark">Owner</span> <span class="small muted">(set in the Worker secret)</span>`
-          : html`<label class="sr" for="r-${p.email}">Role for ${p.email}</label><select id="r-${p.email}" class="input" data-role="${p.email}" ${p.role === 'owner' && !owner ? 'disabled' : ''}>${['contributor', 'admin', ...(owner || p.role === 'owner' ? ['owner'] : [])].map((r) => html`<option value="${r}" ${p.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select>`}</td>
+        <td>${roleCell(p)}</td>
         <td class="nowrap">${fmtAgo(p.last_seen)}</td>
-        <td>${p.source !== 'secret' && (owner || p.role !== 'owner') ? html`<button type="button" class="btn sm danger" data-remove="${p.email}">Remove role</button>` : ''}</td></tr>`)}
+        <td>${removable(p) ? html`<button type="button" class="btn sm danger" data-remove="${p.email}">Remove role</button>` : ''}</td></tr>`)}
     </tbody></table></div></div>`);
   const root = $('[data-view-root]', main);
   const form = $('[data-add]', root);
@@ -407,7 +412,9 @@ export async function settingsView(main) {
       <div class="card"><h2 class="h3">Image transformations</h2>${usageMeter(s.usage)}
         <dl class="kv"><dt>Sizes cached</dt><dd>${fmtNum(s.ops.cached_renditions)} (${fmtBytes(s.ops.cached_bytes)})</dd><dt>Warning at</dt><dd>${s.values.transform_warn_pct}% of the cap</dd></dl></div>
       <form class="card" data-settings><h2 class="h3">Settings</h2>
-        ${Object.entries(s.defs).map(([k, def]) => def.type === 'bool'
+        ${Object.entries(s.defs).map(([k, def]) => def.type === 'choice'
+          ? html`<div class="field"><label for="s-${k}">${def.label}</label><select id="s-${k}" class="input" name="${k}" ${s.can_edit ? '' : 'disabled'}>${def.options.map(([o, l]) => html`<option value="${o}" ${s.values[k] === o ? 'selected' : ''}>${l}</option>`)}</select><p class="hint">${def.help}</p></div>`
+          : def.type === 'bool'
           ? html`<div class="field"><label class="check" for="s-${k}"><input id="s-${k}" type="checkbox" name="${k}" ${s.values[k] ? 'checked' : ''} ${s.can_edit ? '' : 'disabled'} /> ${def.label}</label><p class="hint">${def.help}</p><p class="small" data-state="${k}">${def.label}: <b>${s.values[k] ? 'on' : 'off'}</b></p></div>`
           : html`<div class="field"><label for="s-${k}">${def.label}</label><input id="s-${k}" class="input" type="number" name="${k}" min="${def.min}" max="${def.max}" value="${s.values[k]}" ${s.can_edit ? '' : 'disabled'} /><p class="hint">${def.help}</p></div>`)}
         ${s.can_edit ? html`<button class="btn primary" type="submit">Save settings</button>` : ''}
@@ -433,16 +440,16 @@ export async function settingsView(main) {
   });
 }
 
-// ---------- Manage asset (owners) ----------
+// ---------- Manage asset (Brand admins and owners) ----------
 // Everything that used to be on the asset page for editors: status and workflow, details and guidance, verticals,
 // the Featured flag, focal point, web preview, versions, extra files (the approved alternates people can pick in the
-// download panel) and this asset's own brand guidelines. The Worker allows it to owners only (src/assets.js canManage),
-// or, with the owner setting "Only owners manage assets" off, to the earlier editors.
+// download panel) and this asset's own brand guidelines (edited by owners only). The Worker allows it to Brand admins
+// and owners (src/assets.js canManage), or to owners only with the owner setting "Who manages assets" set so.
 export async function manageAssetView(main, id) {
   let d;
   try { d = await api(`manage/assets/${id}`); } catch (e) {
     if (e.status === 403 || e.status === 404) {
-      render(main, html`<div class="wrap"><div class="empty section" data-owners-only><p class="eyebrow">Manage asset</p><h1>Owners only</h1><p>Managing assets (versions, extra files, details of published assets, archiving) is for owners. Ask an owner if something needs changing.</p><a class="btn primary" href="/a/${encodeURIComponent(id)}" data-link>Open the asset</a></div></div>`);
+      render(main, html`<div class="wrap"><div class="empty section" data-owners-only><p class="eyebrow">Manage asset</p><h1>Brand admins and owners only</h1><p>Managing assets (versions, extra files, details of published assets, archiving) is for Brand admins and owners. Ask one of them if something needs changing.</p><a class="btn primary" href="/a/${encodeURIComponent(id)}" data-link>Open the asset</a></div></div>`);
       return;
     }
     throw e;
@@ -457,9 +464,10 @@ export async function manageAssetView(main, id) {
   const acts = workflowActions(d, { manage: true });
   const own = d.guidelines.filter((g) => g.scope === 'asset');
   const typeG = d.guidelines.filter((g) => g.scope === 'type');
+  const ownerG = state.me.role === 'owner'; // brand guidelines: owners only (src/guidelines.js)
   render(main, html`<div class="wrap" data-view-root>
     <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/manage" data-link>Review &amp; manage</a></li><li>${a.title}</li></ol>
-    <div class="page-head"><div><p class="eyebrow">Manage asset · owners</p><h1>${a.title}${a.variant ? ` · ${a.variant}` : ''}</h1>
+    <div class="page-head"><div><p class="eyebrow">Manage asset</p><h1>${a.title}${a.variant ? ` · ${a.variant}` : ''}</h1>
       <p>${badges({ ...a }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''} <span class="small muted">${typeLabel(a.type)} · last changed ${fmtDate(a.updated_at)}${a.created_by ? ` · uploaded by ${a.created_by}` : ''}</span></p></div>
       <a class="btn" href="${assetPath(a)}" data-link>Open the asset page</a></div>
     <div class="manage-grid">
@@ -501,9 +509,9 @@ export async function manageAssetView(main, id) {
     </section>
     <section class="card section" aria-labelledby="gd-h"><h2 id="gd-h" class="h3">Brand guidelines</h2>
       <p class="small muted">The “Brand guidelines” button on the asset page shows this asset's own guidelines; without any, those for every ${typeLabel(a.type).toLowerCase()}; without those, “Coming soon”.</p>
-      ${own.length ? html`<ul class="list">${own.map((g) => html`<li class="file-row"><span><b>${g.title}</b><br /><span class="s">This asset · updated ${fmtDate(g.updated_at)}</span></span><button type="button" class="btn sm" data-editg="${g.id}">Edit</button></li>`)}</ul>` : ''}
-      ${typeG.length ? html`<p class="small">For every ${typeLabel(a.type).toLowerCase()}: ${typeG.map((g, i) => html`${i ? ', ' : ''}<b>${g.title}</b>`)}${own.length ? ' (not shown while this asset has its own)' : ''}. <a href="/manage/guidelines" data-link>All guidelines</a></p>` : html`<p class="small">No guidelines for every ${typeLabel(a.type).toLowerCase()} yet. <a href="/manage/guidelines" data-link>All guidelines</a></p>`}
-      <p><button type="button" class="btn sm" data-addg>${ICON.plus} Add guidelines for this asset</button></p>
+      ${own.length ? html`<ul class="list">${own.map((g) => html`<li class="file-row"><span><b>${g.title}</b><br /><span class="s">This asset · updated ${fmtDate(g.updated_at)}</span></span>${ownerG ? html`<button type="button" class="btn sm" data-editg="${g.id}">Edit</button>` : ''}</li>`)}</ul>` : ''}
+      ${typeG.length ? html`<p class="small">For every ${typeLabel(a.type).toLowerCase()}: ${typeG.map((g, i) => html`${i ? ', ' : ''}<b>${g.title}</b>`)}${own.length ? ' (not shown while this asset has its own)' : ''}.${ownerG ? html` <a href="/manage/guidelines" data-link>All guidelines</a>` : ''}</p>` : html`<p class="small">No guidelines for every ${typeLabel(a.type).toLowerCase()} yet.${ownerG ? html` <a href="/manage/guidelines" data-link>All guidelines</a>` : ''}</p>`}
+      ${ownerG ? html`<p><button type="button" class="btn sm" data-addg>${ICON.plus} Add guidelines for this asset</button></p>` : html`<p class="small muted">Owners edit brand guidelines.</p>`}
     </section>
   </div>`);
   const root = $('[data-view-root]', main);

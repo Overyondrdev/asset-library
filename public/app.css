@@ -453,10 +453,8 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 .hero .quick .chip { background: rgb(244 249 209 / .08); border-color: rgb(244 249 209 / .28); color: var(--offwhite); }
 .hero .quick .chip:hover { border-color: var(--lichen); }
 .quick .chip .n { font-weight: 600; font-size: 12px; padding: 1px 7px; border-radius: 999px; background: rgb(244 249 209 / .14); }
-.hero .quick .chip.is-empty { opacity: .5; border-style: dashed; }
+.hero .quick .chip.is-empty { opacity: .5; border-style: dashed; color: var(--offwhite); }
 .quick .chip.is-empty { border-style: dashed; color: var(--moss); }
-.home .quick { margin: 0 0 16px; max-width: none; }
-.home .quick .chip .n { background: var(--mist); }
 .result-count .link { border: 0; background: none; padding: 0; color: var(--forest); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 /* Copy link: on asset pages, and on each tile (shown on hover/focus; always on touch screens) */
 .cell { position: relative; }
@@ -543,9 +541,7 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 .more-files summary { cursor: pointer; padding: 6px 0; color: var(--forest); min-height: 36px; }
 
 /* ---------- Asset page rework (Dec 2026): home sections, one download panel, guidelines, my collections, Manage asset ---------- */
-.home-head { margin: 18px 0 8px; }
-.home-head h1 { font-size: clamp(2rem, 4vw, 3rem); max-width: 22ch; }
-.home-head .lead { color: var(--moss); margin: 0; }
+.tb-spacer { flex: 1; }
 .empty.slim { padding: 20px; text-align: left; }
 .empty.slim p { margin: 0; }
 .banner-body { display: grid; gap: 8px; min-width: 0; }

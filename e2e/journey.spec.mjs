@@ -15,10 +15,11 @@ const catalog = async (page) => (await (await req(page).get('/api/catalog')).jso
 test('viewer searches, opens a photo and downloads it in a custom size', async ({ browser }) => {
   const page = await pageAs(browser, P.viewer);
   await page.goto('/');
-  // Home: Browse assets has the search (results filter as you type)
+  // Home: the header's search filters Browse assets below (as you type; Search scrolls to the results)
   const browse = page.locator('[data-home-browse]');
-  await browse.getByRole('searchbox', { name: 'Search the library' }).fill('lichen field');
+  await page.getByRole('combobox', { name: 'Search the library' }).fill('lichen field');
   await expect(page).toHaveURL(/[?&]q=lichen/);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await browse.getByRole('link', { name: /Sample photo: Lichen field/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sample photo: Lichen field' })).toBeVisible();
   const panel = page.locator('[data-dl]');
@@ -90,9 +91,9 @@ test('rights: the daily job warns before they end; once they have ended the asse
   const warned = (await outbox(admin)).filter((m) => m.kind === 'expiring');
   expect(warned.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.contributor, P.admin, P.owner]));
   expect(warned[0].subject).toMatch(/Sample photo: Rights end soon/);
-  // Published assets are managed by owners: a Brand admin can't change the rights any more, an owner can.
+  // Published assets are managed by Brand admins and owners (Manage asset): both can change the rights.
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  expect((await req(admin).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(403);
+  expect((await req(admin).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(200);
   await admin.context().close();
   const owner = await pageAs(browser, P.owner);
   expect((await req(owner).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(200);

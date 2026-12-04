@@ -68,6 +68,15 @@ for (const width of WIDTHS) {
       await page.keyboard.press('Escape');
     }
     expect(problems, problems.join('\n')).toEqual([]);
+    // A Brand admin: People & roles read-only (only owners change admin access) and Manage asset.
+    const adm = await pageAs(browser, P.admin, { viewport, vertical: 'education' });
+    await quietFeedback(adm);
+    for (const [label, path] of [['people (Brand admin)', '/people'], ...['photo'].filter(one).map((t) => [`manage a ${t} (Brand admin)`, `/manage/asset/${one(t).id}`])]) {
+      await adm.goto(path);
+      await settle(adm);
+      await expectCleanLayout(adm, `${label} (${path}) at ${width}px`);
+    }
+    await adm.context().close();
     // The first-visit vertical picker.
     const fresh = await pageAs(browser, P.viewer, { viewport, vertical: null });
     await quietFeedback(fresh);

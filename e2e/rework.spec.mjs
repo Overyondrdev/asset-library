@@ -1,6 +1,7 @@
 // The asset page rework (Dec 2026), through the real UI: one download panel per asset kind, the Brand guidelines modal
 // ("Coming soon" and seeded content), personal collections on the home page, Featured assets set by a Brand admin,
-// owner-only management (a new version) and non-owners kept out of it. Uses the sample library from global-setup.
+// management by Brand admins and owners (a new version, in Manage asset, off the asset page), contributors and viewers
+// kept out of it, and admin access decided by owners only (People & roles). Uses the sample library from global-setup.
 import { expect, test } from '@playwright/test';
 import { gradientPng } from '../scripts/seed-staging.mjs';
 import { P, pageAs, req } from './helpers.mjs';
@@ -91,6 +92,13 @@ test('add to my collection → it appears on the home page (and only for this pe
   await expect(page.locator('[data-home-mine]')).toContainText('Add to my collection');
   // the three sections, in order; no Recently added / Featured collections / Browse by type
   await expect(page.locator('main section > .section-head h2')).toHaveText(['Featured assets', 'Your collections', 'Browse assets']);
+  // the header is back: search and the quick types, once (not repeated in Browse assets)
+  const hero = page.locator('[data-home-hero]');
+  await expect(hero.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(hero.getByRole('combobox', { name: 'Search the library' })).toBeVisible();
+  await expect(hero.getByRole('navigation', { name: 'Jump to a type' }).getByRole('link')).toHaveCount(8);
+  await expect(page.getByRole('navigation', { name: 'Jump to a type' })).toHaveCount(1);
+  await expect(page.locator('[data-home-browse]').getByRole('searchbox')).toHaveCount(0);
   for (const gone of ['Recently added', 'Featured collections', 'Browse by type', 'Most used']) await expect(page.getByRole('heading', { name: gone })).toHaveCount(0);
   await page.goto(`/a/${PHOTO.id}`);
   await page.getByRole('button', { name: 'Add to my collection' }).click();
@@ -144,28 +152,32 @@ test('a Brand admin features an asset → it appears in Featured assets on every
   await viewer.context().close();
 });
 
-test('owner management: upload a new version in Manage asset', async ({ browser }) => {
-  const owner = await pageAs(browser, P.owner);
+test('a Brand admin manages an asset: the small Manage link, then a new version in Manage asset', async ({ browser }) => {
+  const owner = await pageAs(browser, P.admin);
   await owner.goto(`/a/${PHOTO.id}`);
+  // the asset page itself has no management section
+  for (const gone of ['Versions', 'Extra files', 'Manage this asset']) await expect(owner.getByRole('heading', { name: gone })).toHaveCount(0);
   await owner.getByRole('link', { name: 'Manage', exact: true }).click();
   await expect(owner).toHaveURL(new RegExp(`/manage/asset/${PHOTO.id}$`));
   await expect(owner.getByRole('heading', { name: 'Versions' })).toBeVisible();
   await owner.locator('input[data-newversion]').setInputFiles({ name: 'lichen-field-v2.png', mimeType: 'image/png', buffer: gradientPng(1600, 1000, [218, 255, 107], [42, 66, 22]) });
   await expect(owner.getByText('New version uploaded and made current.')).toBeVisible({ timeout: 60_000 });
   await expect(owner.getByRole('row', { name: /v2.*Current/ })).toBeVisible();
-  // Extra files and guidelines are managed here too
+  // Extra files are managed here too; brand guidelines are shown, but only owners edit them
   await expect(owner.getByRole('heading', { name: 'Extra files' })).toBeVisible();
   await expect(owner.getByRole('heading', { name: 'Brand guidelines' })).toBeVisible();
+  await expect(owner.getByRole('button', { name: 'Add guidelines for this asset' })).toHaveCount(0);
+  await expect(owner.getByText('Owners edit brand guidelines.')).toBeVisible();
   await owner.context().close();
 });
 
-test('a non-owner can’t reach management', async ({ browser }) => {
-  for (const who of [P.admin, P.contributor, P.viewer]) {
+test('contributors and viewers can’t reach management', async ({ browser }) => {
+  for (const who of [P.contributor, P.viewer]) {
     const page = await pageAs(browser, who);
     expect((await req(page).get(`/api/manage/assets/${PHOTO.id}`)).status()).toBe(403);
     expect((await req(page).post(`/api/assets/${PHOTO.id}/files`, { upload: 'x', label: 'x' })).status()).toBe(403);
     await page.goto(`/manage/asset/${PHOTO.id}`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Owners only' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Brand admins and owners only' })).toBeVisible();
     await page.goto(`/a/${PHOTO.id}`);
     await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
@@ -173,4 +185,27 @@ test('a non-owner can’t reach management', async ({ browser }) => {
     await expect(page.getByRole('heading', { level: 1, name: 'Owners only' })).toBeVisible();
     await page.context().close();
   }
+});
+
+test('admin access: a Brand admin sees roles read-only and can’t change anyone’s admin role; an owner can', async ({ browser }) => {
+  const admin = await pageAs(browser, P.admin);
+  const r = req(admin);
+  expect((await r.post('/api/people', { email: P.contributor, role: 'admin' })).status()).toBe(403);
+  expect((await r.post('/api/people', { email: P.admin, role: 'contributor' })).status()).toBe(403);
+  expect((await r.post('/api/people/remove', { email: P.admin })).status()).toBe(403);
+  await admin.goto('/people');
+  await expect(admin.getByText('Only owners can change admin access.')).toBeVisible();
+  await expect(admin.locator('select[data-role]')).toHaveCount(0);
+  await expect(admin.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Contributor/]);
+  await admin.goto('/manage/guidelines');
+  await expect(admin.getByRole('heading', { level: 1, name: 'Owners only' })).toBeVisible();
+  await admin.context().close();
+
+  const owner = await pageAs(browser, P.owner);
+  await owner.goto('/people');
+  await expect(owner.getByRole('heading', { level: 1, name: 'People & roles' })).toBeVisible();
+  await expect(owner.getByText('Only owners can change admin access.')).toHaveCount(0);
+  await expect(owner.locator(`select[data-role="${P.admin}"]`)).toHaveValue('admin');
+  await expect(owner.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Contributor/, /^Brand admin/, /^Owner/]);
+  await owner.context().close();
 });

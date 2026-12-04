@@ -100,9 +100,9 @@ test('workflow: a contributor uploads a draft, submits it, an admin approves; vi
   const cat = await call(env, worker, '/api/catalog');
   assert.equal(cat.data.assets.length, 1);
   assert.equal(cat.data.assets[0].title, 'Concert crowd, Leeds');
-  // archive (soft) hides it again: owners only (Manage asset)
-  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'archive' } })).status, 403);
-  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: OWNER, body: { action: 'archive' } })).data.status, 'archived');
+  // archive (soft) hides it again: Brand admins and owners (Manage asset), not contributors
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'archive' } })).status, 403);
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'archive' } })).data.status, 'archived');
   assert.equal((await call(env, worker, '/api/catalog')).data.assets.length, 0);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { as: ADMIN })).data.asset.status, 'archived');
   const audit = env.DB.sqlite.prepare('SELECT action FROM audit ORDER BY id').all().map((r) => r.action);

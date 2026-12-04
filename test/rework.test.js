@@ -1,4 +1,4 @@
-// The asset page rework (Dec 2026): owner-only management, brand guidelines, personal collections, Featured assets and
+// The asset page rework (Dec 2026): management by Brand admins and owners (off the asset page), admin access by owners, brand guidelines, personal collections, Featured assets and
 // the "Recently added" filter. Through the Worker's fetch handler, as fictional people (scripts/check.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -17,13 +17,12 @@ async function contribDraft(env, title = 'Open day flyer') {
   return r.data.id;
 }
 
-test('owner-only management: versions, extra files, Manage asset, editing published assets, archive (403 for everyone else)', async () => {
+test('managing assets: Brand admins and owners (versions, extra files, Manage asset, editing published assets, archive); 403 for everyone else', async () => {
   const env = await makeEnv();
   await roles(env);
   const id = await publishedPhoto(env, worker);
-  const d = await call(env, worker, `/api/manage/assets/${id}`, { as: OWNER });
-  const vid = d.data.version.id;
-  for (const who of [ADMIN, CONTRIB, STAFF]) {
+  const vid = (await call(env, worker, `/api/manage/assets/${id}`, { as: OWNER })).data.version.id;
+  for (const who of [CONTRIB, STAFF]) {
     const v2 = await upload(env, worker, OWNER, new Uint8Array(20).fill(9), { name: 'v2.jpg' });
     assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: who })).status, 403, `manage page data: ${who}`);
     assert.equal((await call(env, worker, `/api/assets/${id}/versions`, { method: 'POST', as: who, body: { original: v2 } })).status, 403, `new version: ${who}`);
@@ -31,26 +30,40 @@ test('owner-only management: versions, extra files, Manage asset, editing publis
     assert.equal((await call(env, worker, `/api/assets/${id}/files`, { method: 'POST', as: who, body: { upload: v2, label: 'EPS' } })).status, 403, `extra file: ${who}`);
     assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: who, body: { title: 'Nope' } })).status, 403, `edit published: ${who}`);
     for (const action of ['unpublish', 'archive']) assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: who, body: { action } })).status, 403, `${action}: ${who}`);
+    assert.deepEqual((await call(env, worker, '/api/assets/bulk', { method: 'POST', as: who, body: { ids: [id], action: 'archive' } })).data?.done || [], [], `bulk archive: ${who}`);
   }
-  // the asset page carries no versions any more, and says who may manage
+  // the asset page carries no management section (no versions, no guidelines list); only the small Manage link flag
   const page = await call(env, worker, `/api/assets/${id}`, { as: ADMIN });
   assert.equal(page.data.versions, undefined);
-  assert.deepEqual([page.data.can.manage, page.data.can.edit, page.data.can.feature], [false, false, true]);
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { as: OWNER })).data.can.manage, true);
-  // owners can do all of it
-  const eps = await upload(env, worker, OWNER, new Uint8Array(30), { name: 'logo.eps', type: 'application/postscript', role: 'file' });
-  const f = await call(env, worker, `/api/assets/${id}/files`, { method: 'POST', as: OWNER, body: { upload: eps, label: 'EPS (print)' } });
+  assert.equal(page.data.guidelines, undefined);
+  assert.deepEqual([page.data.can.manage, page.data.can.edit, page.data.can.feature, page.data.can.archive], [true, true, true, true]);
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { as: CONTRIB })).data.can.manage, false);
+  // a Brand admin does all of it through Manage asset
+  const m = await call(env, worker, `/api/manage/assets/${id}`, { as: ADMIN });
+  assert.equal(m.status, 200);
+  assert.equal(m.data.versions.length, 1);
+  const eps = await upload(env, worker, ADMIN, new Uint8Array(30), { name: 'logo.eps', type: 'application/postscript', role: 'file' });
+  const f = await call(env, worker, `/api/assets/${id}/files`, { method: 'POST', as: ADMIN, body: { upload: eps, label: 'EPS (print)' } });
   assert.equal(f.status, 201);
-  assert.equal((await call(env, worker, `/api/assets/${id}/files/${f.data.id}/archive`, { method: 'POST', as: ADMIN })).status, 403);
-  assert.equal((await call(env, worker, `/api/assets/${id}/files/${f.data.id}/archive`, { method: 'POST', as: OWNER })).status, 200);
-  const v3 = await upload(env, worker, OWNER, new Uint8Array(40).fill(1), { name: 'v3.jpg' });
-  assert.equal((await call(env, worker, `/api/assets/${id}/versions`, { method: 'POST', as: OWNER, body: { original: v3, width: 400, height: 300 } })).data.version, 2);
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: OWNER, body: { title: 'Classroom, retouched' } })).status, 200);
+  assert.equal((await call(env, worker, `/api/assets/${id}/files/${f.data.id}/archive`, { method: 'POST', as: CONTRIB })).status, 403);
+  assert.equal((await call(env, worker, `/api/assets/${id}/files/${f.data.id}/archive`, { method: 'POST', as: ADMIN })).status, 200);
+  const v3 = await upload(env, worker, ADMIN, new Uint8Array(40).fill(1), { name: 'v3.jpg' });
+  assert.equal((await call(env, worker, `/api/assets/${id}/versions`, { method: 'POST', as: ADMIN, body: { original: v3, width: 400, height: 300 } })).data.version, 2);
+  assert.equal((await call(env, worker, `/api/assets/${id}/versions/${vid}/restore`, { method: 'POST', as: ADMIN })).status, 200);
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { title: 'Classroom, retouched', verticals: ['education'] } })).status, 200);
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'unpublish' } })).data.status, 'draft');
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'approve' } })).data.status, 'published');
+  assert.deepEqual((await call(env, worker, '/api/assets/bulk', { method: 'POST', as: ADMIN, body: { ids: [id], action: 'archive' } })).data.done, [id]);
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'restore' } })).status, 404, 'archived: contributors don\'t even see it');
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { credit: 'Yondr' } })).status, 200, 'archived: admins edit');
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'restore' } })).data.status, 'draft');
+  // owners too
+  assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: OWNER })).status, 200);
   assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: OWNER, body: { action: 'archive' } })).data.status, 'archived');
-  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'restore' } })).status, 403);
-  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: OWNER, body: { action: 'restore' } })).data.status, 'draft');
-  const audit = env.DB.sqlite.prepare('SELECT action FROM audit').all().map((r) => r.action);
-  assert.ok(audit.includes('asset.version') && audit.includes('asset.file_add') && audit.includes('asset.restore'));
+  // brand guidelines stay owners only, also from Manage asset
+  assert.equal((await call(env, worker, '/api/guidelines', { method: 'POST', as: ADMIN, body: { scope: 'asset', scope_key: id, title: 'x' } })).status, 403);
+  const audit = env.DB.sqlite.prepare('SELECT action, actor FROM audit').all();
+  for (const action of ['asset.version', 'asset.file_add', 'asset.restore', 'asset.unpublish']) assert.ok(audit.some((r) => r.action === action && r.actor === ADMIN), action);
 });
 
 test('the review queue stays: uploaders edit and submit their own drafts, Brand admins edit, approve and return; uploads still finish', async () => {
@@ -74,24 +87,66 @@ test('the review queue stays: uploaders edit and submit their own drafts, Brand 
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { credit: 'Yondr' } })).status, 200);
   const bulk = await call(env, worker, '/api/assets/bulk', { method: 'POST', as: ADMIN, body: { ids: [id], patch: { add_tags: ['open day'] }, action: 'approve' } });
   assert.deepEqual(bulk.data.done, [id]);
-  // published: Brand admins can't change it any more, and can't archive it
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { credit: 'x' } })).status, 403);
-  const arch = await call(env, worker, '/api/assets/bulk', { method: 'POST', as: ADMIN, body: { ids: [id], action: 'archive' } });
+  // published: the uploader can't change or archive it any more
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: CONTRIB, body: { credit: 'x' } })).status, 403);
+  const arch = await call(env, worker, '/api/assets/bulk', { method: 'POST', as: CONTRIB, body: { ids: [id], action: 'archive' } });
   assert.deepEqual(arch.data.done, []);
-  assert.match(arch.data.skipped[0].reason, /owners/i);
 });
 
-test('the setting "Only owners manage assets" (owners only) switches back to the earlier rules', async () => {
+test('the setting "Who manages assets" (owners only to change): Owners only narrows management to owners; the old setting is ignored', async () => {
   const env = await makeEnv();
   await roles(env);
   const id = await publishedPhoto(env, worker);
-  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: ADMIN, body: { key: 'owner_only_management', value: 0 } })).status, 403);
-  assert.equal((await call(env, worker, '/api/me', { as: ADMIN })).data.settings.owner_only_management, true);
-  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: OWNER, body: { key: 'owner_only_management', value: 0 } })).status, 200);
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { title: 'Edited by a Brand admin' } })).status, 200);
+  assert.equal((await call(env, worker, '/api/me', { as: ADMIN })).data.settings.asset_managers, 'admins');
+  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: ADMIN, body: { key: 'asset_managers', value: 1 } })).status, 403);
+  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: OWNER, body: { key: 'asset_managers', value: 2 } })).status, 400);
+  // a stored row of the old setting is harmless: never read, and it can't be changed any more
+  env.DB.sqlite.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('owner_only_management', '1', 'x', 'x')").run();
+  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: OWNER, body: { key: 'owner_only_management', value: 0 } })).status, 400);
   assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: ADMIN })).status, 200);
+  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: OWNER, body: { key: 'asset_managers', value: 1 } })).status, 200);
+  const me = (await call(env, worker, '/api/me', { as: ADMIN })).data.settings;
+  assert.deepEqual([me.asset_managers, me.owner_only_management], ['owners', true]);
+  assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: ADMIN })).status, 403);
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { title: 'Nope' } })).status, 403);
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'archive' } })).status, 403);
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { as: ADMIN })).data.can.manage, false);
+  assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: OWNER })).status, 200);
+  assert.equal((await call(env, worker, '/api/settings', { method: 'PATCH', as: OWNER, body: { key: 'asset_managers', value: 0 } })).status, 200);
   assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'archive' } })).data.status, 'archived');
   assert.equal((await call(env, worker, `/api/manage/assets/${id}`, { as: CONTRIB })).status, 403);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'setting.change' AND target = 'asset_managers'").get().n, 2);
+});
+
+test('admin access: only owners give or take away Brand admin (and Owner); Brand admins still manage Contributors; audited', async () => {
+  const env = await makeEnv();
+  await roles(env);
+  const people = await call(env, worker, '/api/people', { as: ADMIN });
+  assert.equal(people.data.can_change_admin, false);
+  assert.equal((await call(env, worker, '/api/people', { as: OWNER })).data.can_change_admin, true);
+  // a Brand admin can't make anyone an admin or owner, demote an admin, or remove an admin's role (403)
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: ADMIN, body: { email: NEWBIE, role: 'admin' } })).status, 403);
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: ADMIN, body: { email: CONTRIB, role: 'admin' } })).status, 403);
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: ADMIN, body: { email: NEWBIE, role: 'owner' } })).status, 403);
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: ADMIN, body: { email: ADMIN, role: 'contributor' } })).status, 403);
+  assert.equal((await call(env, worker, '/api/people/remove', { method: 'POST', as: ADMIN, body: { email: ADMIN } })).status, 403);
+  assert.equal((await call(env, worker, '/api/me', { as: NEWBIE })).data.role, 'viewer');
+  assert.equal((await call(env, worker, '/api/me', { as: ADMIN })).data.role, 'admin');
+  // contributors and viewers can't change roles at all
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: CONTRIB, body: { email: NEWBIE, role: 'contributor' } })).status, 403);
+  // a Brand admin still adds and removes Contributors (as before)
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: ADMIN, body: { email: NEWBIE, role: 'contributor' } })).status, 200);
+  assert.equal((await call(env, worker, '/api/people/remove', { method: 'POST', as: ADMIN, body: { email: NEWBIE } })).status, 200);
+  // owners grant and revoke admin access
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: OWNER, body: { email: NEWBIE, role: 'admin' } })).status, 200);
+  assert.equal((await call(env, worker, '/api/me', { as: NEWBIE })).data.role, 'admin');
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: OWNER, body: { email: NEWBIE, role: 'contributor' } })).status, 200);
+  assert.equal((await call(env, worker, '/api/people', { method: 'POST', as: OWNER, body: { email: NEWBIE, role: 'admin' } })).status, 200);
+  assert.equal((await call(env, worker, '/api/people/remove', { method: 'POST', as: OWNER, body: { email: NEWBIE } })).status, 200);
+  assert.equal((await call(env, worker, '/api/me', { as: NEWBIE })).data.role, 'viewer');
+  const audit = env.DB.sqlite.prepare("SELECT action, actor, target, detail FROM audit WHERE action LIKE 'role.%' AND target = ?").all(NEWBIE);
+  assert.deepEqual(audit.map((r) => [r.action, r.actor === OWNER ? 'owner' : 'admin']), [
+    ['role.set', 'admin'], ['role.remove', 'admin'], ['role.set', 'owner'], ['role.set', 'owner'], ['role.set', 'owner'], ['role.remove', 'owner']]);
 });
 
 test('guidelines: asset-specific first, then collection, then type; none = coming soon; owners edit, nobody else', async () => {
@@ -188,8 +243,8 @@ test('the Featured flag: Brand admins and owners only; the catalogue carries it'
   assert.ok(cat[0].featured_at);
   assert.equal((await call(env, worker, '/api/assets/featured', { method: 'POST', as: OWNER, body: { ids: [id], featured: false } })).status, 200);
   assert.equal((await call(env, worker, '/api/catalog')).data.assets[0].featured, false);
-  // a PATCH with featured still needs a Brand admin, and on a published asset only owners PATCH at all
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { featured: true } })).status, 403);
+  // a PATCH with featured still needs a Brand admin
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: CONTRIB, body: { featured: true } })).status, 403);
   assert.ok(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'asset.feature'").get().n === 1);
 });
 

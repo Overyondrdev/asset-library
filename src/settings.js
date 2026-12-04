@@ -10,14 +10,17 @@ export const SETTINGS = {
   // straight to Published. On: every asset goes through In review first (src/assets.js `transition`, `createAsset`).
   require_review: { type: 'bool', min: 0, max: 1, default: 0, label: 'Require review before publishing',
     help: 'On: every asset is submitted for review (In review) before a Brand admin can publish it, and nothing is uploaded straight to Published. Off: Brand admins can also publish drafts directly.' },
-  // On by default (owner's request, Dec 2026): managing assets (src/assets.js canManage) is for owners only. Off: the
-  // earlier rules, where Brand admins managed any asset and uploaders their own drafts and items in review.
-  owner_only_management: { type: 'bool', min: 0, max: 1, default: 1, label: 'Only owners manage assets',
-    help: 'On: only owners edit published assets, upload new versions, add or remove extra files, unpublish, archive and restore (in Manage asset). Brand admins still review, publish and feature uploads; uploaders edit their own drafts. Off: the earlier rules (Brand admins manage any asset; uploaders also manage their own drafts and items in review).' },
+  // Who manages assets (src/assets.js canManage): Manage asset, versions, extra files, editing published or archived
+  // assets, unpublish, archive and restore. Owner's decision (Dec 2026): Brand admins and owners (0, the default), off
+  // the asset page; owners can narrow it to owners only (1). Replaces "Only owners manage assets"
+  // (owner_only_management), which is no longer read: a stored row of it is ignored, never deleted.
+  asset_managers: { type: 'choice', min: 0, max: 1, default: 0, label: 'Who manages assets',
+    options: [[0, 'Brand admins and owners'], [1, 'Owners only']],
+    help: 'Who can use Manage asset: edit published or archived assets, upload new versions, add or remove extra files, unpublish, archive and restore. Brand admins still review, publish and feature uploads either way; uploaders edit their own drafts. Who is a Brand admin is decided by owners (People & roles).' },
 };
 
 export function defaults(env) {
-  return { transform_monthly_cap: Number.parseInt(env.TRANSFORM_MONTHLY_CAP || '5000', 10) || 5000, transform_warn_pct: 80, require_review: 0, owner_only_management: 1 };
+  return { transform_monthly_cap: Number.parseInt(env.TRANSFORM_MONTHLY_CAP || '5000', 10) || 5000, transform_warn_pct: 80, require_review: 0, asset_managers: 0 };
 }
 
 export async function getSettings(env) {
@@ -32,6 +35,7 @@ export function validateSetting(key, value) {
   if (!def) return { error: `Unknown setting ${key}.` };
   const n = Number(value); // booleans become 1 / 0
   if (def.type === 'bool' && n !== 0 && n !== 1) return { error: `${def.label}: on (1) or off (0).` };
+  if (def.type === 'choice' && !def.options.some(([o]) => o === n)) return { error: `${def.label}: one of ${def.options.map(([o, l]) => `${o} (${l})`).join(', ')}.` };
   if (!Number.isInteger(n) || n < def.min || n > def.max) return { error: `${def.label}: a whole number from ${def.min} to ${def.max}.` };
   return { value: n };
 }
