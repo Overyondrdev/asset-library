@@ -6,12 +6,12 @@ import { api, LIVE, P, pageAs, req } from './helpers.mjs';
 const IN_REVIEW = 'smpreview'; // Colin's sample photo, In review
 const PUBLISHED = 'smpfield';
 
-test('viewers see published assets only, and can’t change anything or open management pages', async ({ browser }) => {
+test('viewers see published assets (and drafts open for feedback) only, and can’t change anything or open management pages', async ({ browser }) => {
   const page = await pageAs(browser, P.viewer);
   const r = req(page);
   const cat = (await (await r.get('/api/catalog')).json()).assets;
   expect(cat.length).toBeGreaterThan(5);
-  expect(cat.every((a) => a.status === 'published')).toBeTruthy();
+  expect(cat.every((a) => a.status === 'published' || (a.status === 'draft' && a.feedback_open))).toBeTruthy();
   expect(cat.some((a) => a.id === IN_REVIEW)).toBeFalsy();
   expect((await r.get(`/api/assets/${IN_REVIEW}`)).status()).toBe(404);
   expect((await r.get(`/files/a/${IN_REVIEW}/original`)).status()).toBe(404);

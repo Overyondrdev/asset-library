@@ -472,9 +472,10 @@ export async function manageAssetView(main, id) {
       <a class="btn" href="${assetPath(a)}" data-link>Open the asset page</a></div>
     <div class="manage-grid">
       <section class="card" aria-labelledby="ma-st"><h2 id="ma-st" class="h3">Status</h2>
-        <p class="small muted">${{ draft: 'Draft: only the uploader and Brand admins see it.', review: 'In review: waiting for a Brand admin.', published: 'Published: everyone can see and download it.', archived: 'Archived: hidden from everyone but Brand admins. Nothing is deleted.' }[a.status]}</p>
+        <p class="small muted">${a.feedback_open ? 'Draft: open for feedback. Every member of staff can see it and comment with the Feedback button; only Brand admins, owners and the uploader can download it.' : { draft: 'Draft: only the uploader and Brand admins see it.', review: 'In review: waiting for a Brand admin.', published: 'Published: everyone can see and download it.', archived: 'Archived: hidden from everyone but Brand admins. Nothing is deleted.' }[a.status]}</p>
         <div class="chips" data-acts>${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}
-          <button type="button" class="btn sm" data-feature="${a.featured ? '0' : '1'}" aria-pressed="${a.featured}">${a.featured ? 'Stop featuring on home' : 'Feature on home'}</button></div>
+          ${d.can.feedback ? html`<button type="button" class="btn sm" data-feedbackopen="${a.feedback_open ? '0' : '1'}" aria-pressed="${a.feedback_open}">${a.feedback_open ? 'Close for feedback' : 'Open for feedback'}</button>` : ''}
+          ${a.feedback_open ? '' : html`<button type="button" class="btn sm" data-feature="${a.featured ? '0' : '1'}" aria-pressed="${a.featured}">${a.featured ? 'Stop featuring on home' : 'Feature on home'}</button>`}</div>
       </section>
       <section class="card" aria-labelledby="ma-dt"><h2 id="ma-dt" class="h3">Details and guidance</h2>
         <p class="small muted">Title, description, “Use this when…”, best backgrounds, colours, rights, tags and collections.</p>
@@ -531,6 +532,7 @@ export async function manageAssetView(main, id) {
     if (!b) return;
     try {
       if (b.dataset.act) { await runWorkflow(d, b.dataset.act, b); return; }
+      if (b.dataset.feedbackopen) { const on = b.dataset.feedbackopen === '1'; await api(`assets/${a.id}`, { method: 'PATCH', body: { feedback_open: on } }); toast(on ? 'Open for feedback: every member of staff can see it now (no downloads).' : 'Closed for feedback: only the uploader and Brand admins see it.'); reload(); }
       if (b.dataset.feature) { await api('assets/featured', { method: 'POST', body: { ids: [a.id], featured: b.dataset.feature === '1' } }); toast(b.dataset.feature === '1' ? 'Featured on the home page.' : 'No longer featured.'); reload(); }
       if (b.hasAttribute('data-edit')) editAssetDialog(d, reload);
       if (b.dataset.vt) {

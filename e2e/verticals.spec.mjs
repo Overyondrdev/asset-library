@@ -23,7 +23,7 @@ test('first visit: pick a vertical, jump to a quick type, open an asset, copy it
 
   // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there.
   const quick = page.getByRole('navigation', { name: 'Jump to a type' });
-  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*1$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
+  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*2$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
   await expect(quick.getByRole('link', { name: 'Videos (none yet)' })).toHaveClass(/is-empty/);
 
   await quick.getByRole('link', { name: /^Decks/ }).click();

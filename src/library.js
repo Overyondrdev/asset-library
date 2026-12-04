@@ -1,6 +1,6 @@
 // Collections, download history, searches, "Can't find it?" requests, Insights and People & roles.
 import { atLeast, ownerList, RANK } from './auth.js';
-import { canSee, loadAsset } from './assets.js';
+import { canDownload, canSee, loadAsset, openForFeedback } from './assets.js';
 import { bad, forbidden, notFound } from './http.js';
 import { notifyNewRequest, notifyRequestAnswered } from './notify.js';
 import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str, trimSlashes } from './util.js';
@@ -9,10 +9,10 @@ import { audit, EMAIL_RE, newId, nowIso, parseJson, slugify, str, trimSlashes } 
 export async function listCollections(env, user) {
   const rows = (await env.DB.prepare('SELECT * FROM collections WHERE archived_at IS NULL ORDER BY featured DESC, sort, name').all()).results;
   const counts = new Map();
-  const visible = (await env.DB.prepare('SELECT ac.collection_id, a.id, a.status, a.created_by, a.rights_expires, a.current_version_id, a.is_vector, a.type, a.best_on, v.thumb_key FROM asset_collections ac JOIN assets a ON a.id = ac.asset_id LEFT JOIN asset_versions v ON v.id = a.current_version_id ORDER BY a.featured DESC, a.sort, a.download_count DESC').all()).results;
+  const visible = (await env.DB.prepare('SELECT ac.collection_id, a.id, a.status, a.feedback_open, a.created_by, a.rights_expires, a.current_version_id, a.is_vector, a.type, a.best_on, v.thumb_key FROM asset_collections ac JOIN assets a ON a.id = ac.asset_id LEFT JOIN asset_versions v ON v.id = a.current_version_id ORDER BY a.featured DESC, a.sort, a.download_count DESC').all()).results;
   const covers = new Map();
   for (const r of visible) {
-    if (r.status !== 'published' || !canSee(user, r)) continue;
+    if ((r.status !== 'published' && !openForFeedback(r)) || !canSee(user, r)) continue;
     counts.set(r.collection_id, (counts.get(r.collection_id) || 0) + 1);
     if (!covers.has(r.collection_id) && r.thumb_key) covers.set(r.collection_id, { id: r.id, v: r.current_version_id, vector: !!r.is_vector, best_on: parseJson(r.best_on, []) });
   }
@@ -77,7 +77,7 @@ export async function logDownload(env, user, a, d) {
 /** Downloads made in the browser (vector rasterising): logged by the page afterwards. */
 export async function recordClientDownload(env, user, b) {
   const a = await loadAsset(env, str(b.asset_id, 20));
-  if (!a || !canSee(user, a)) throw notFound('Asset not found.');
+  if (!a || !canDownload(user, a)) throw notFound('Asset not found.');
   const kind = ['preset', 'custom', 'original', 'file', 'zip'].includes(b.kind) ? b.kind : 'custom';
   const n = (v) => (Number.isInteger(v) && v > 0 && v < 100000 ? v : null);
   await logDownload(env, user, a, { kind, preset: str(b.preset, 40) || null, format: str(b.format, 20) || null, width: n(b.width), height: n(b.height), bytes: Number.isInteger(b.bytes) ? b.bytes : null });

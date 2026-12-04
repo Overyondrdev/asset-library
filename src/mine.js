@@ -19,7 +19,7 @@ async function own(env, user, id) {
 export async function listMine(env, user) {
   const cols = (await env.DB.prepare('SELECT id, name, sort, created_at, updated_at FROM user_collections WHERE email = ? AND archived_at IS NULL ORDER BY sort, created_at').bind(user.email).all()).results;
   if (!cols.length) return [];
-  const items = (await env.DB.prepare('SELECT i.collection_id, i.added_at, a.id, a.status, a.created_by, a.rights_expires FROM user_collection_items i JOIN assets a ON a.id = i.asset_id WHERE i.email = ? ORDER BY i.added_at DESC').bind(user.email).all()).results;
+  const items = (await env.DB.prepare('SELECT i.collection_id, i.added_at, a.id, a.status, a.feedback_open, a.created_by, a.rights_expires FROM user_collection_items i JOIN assets a ON a.id = i.asset_id WHERE i.email = ? ORDER BY i.added_at DESC').bind(user.email).all()).results;
   const by = new Map(cols.map((c) => [c.id, []]));
   for (const r of items) if (by.has(r.collection_id) && r.status !== 'archived' && canSee(user, r)) by.get(r.collection_id).push(r.id);
   return cols.map((c) => ({ ...c, asset_ids: by.get(c.id), count: by.get(c.id).length }));

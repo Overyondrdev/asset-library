@@ -4,7 +4,9 @@
 // font, web embed code), one Download button and a plain summary of what you'll get. Also on the page: Copy link,
 // Add to my collection, Brand guidelines (a modal) and, for Brand admins and owners, a small "Manage" link. Versions,
 // extra files and managing the asset live in Manage asset (Brand admins and owners; js/manage.js manageAssetView). Drafts and items in review keep
-// their review buttons in the status banner (the review queue).
+// their review buttons in the status banner (the review queue). A draft open for feedback (README "Drafts open for
+// feedback") shows a banner with a Feedback button, all its pages, and "Not approved for use yet" instead of downloads
+// for everyone but Brand admins, owners and its uploader (the Worker enforces it: src/assets.js canDownload).
 import {
   $, $$, addToMyCollection, api, ApiError, BACKGROUNDS, closeX, confirmDialog, copyText, debounce, devAs, fmtBytes, fmtDate,
   fmtLabel, hooks, html, ICON, invalidate, MAX_SIDE, openDialog, openGuidelines, render, saveBlob, showError, STAGE_BGS,
@@ -25,7 +27,7 @@ export async function assetView(main, id) {
   // The shareable address (/a/<id>/<slug>), whichever form of the link was opened; old links keep working.
   if (location.pathname !== d.share_path) history.replaceState(null, '', d.share_path + location.hash);
   // The feedback widget: feedback from this page is about this asset (cleared again by the router on other pages).
-  feedbackAsset(d.asset.id, `${d.asset.title}${d.asset.variant ? ` · ${d.asset.variant}` : ''}`);
+  feedbackAsset(d.asset.id, feedbackLabel(d.asset));
   if (d.asset.type === 'font') return typeView(main, d);
   const a = d.asset;
   const t = TYPES[a.type];
@@ -45,18 +47,18 @@ export async function assetView(main, id) {
         <div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
-        <figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
+        ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
           ${d.version && (d.version.has_preview || isLogo)
             ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
-            : html`<p class="muted">No preview yet. The file can still be downloaded.</p>`}
+            : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
         </figure>
         <div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${view.bg === k}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
           </div>
           <span class="swatch-label" data-bglabel></span>
-        </div>
-        <a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>
+        </div>`}
+        ${d.can.download === false ? '' : html`<a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>`}
 
         <div class="guide">
           ${a.use_when || a.dont_use ? html`
@@ -100,6 +102,7 @@ export async function assetView(main, id) {
   // Stage background
   const stage = $('[data-stage]', root);
   const setBg = (k) => {
+    if (!stage) return; // page images (e.g. a two-page flyer) have no preview background
     view.bg = k;
     stage.className = `stage ${isLogo ? 'vector' : ''} ${k === 'checker' ? 'bg-checker' : `bg-${k}`}`;
     $$('[data-stagebg]', root).forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.stagebg === k)); b.tabIndex = b.dataset.stagebg === k ? 0 : -1; });
@@ -107,7 +110,7 @@ export async function assetView(main, id) {
     $('[data-bglabel]', root).textContent = `${STAGE_LABEL[k] || BACKGROUNDS[k].label}${isLogo && (a.best_on || []).length ? (fit ? ' · recommended' : ' · not recommended for this colourway') : ''}`;
   };
   setBg(view.bg);
-  const sw = $('[role=radiogroup]', root);
+  const sw = $('[data-stage] + .stage-bar [role=radiogroup]', root) || { addEventListener() {} };
   sw.addEventListener('click', (e) => { const b = e.target.closest('[data-stagebg]'); if (b) setBg(b.dataset.stagebg); });
   sw.addEventListener('keydown', (e) => {
     if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
@@ -123,6 +126,16 @@ export async function assetView(main, id) {
 }
 
 // ---------- shared bits of the asset page ----------
+const feedbackLabel = (a) => `${a.title}${a.variant ? ` · ${a.variant}` : ''}`;
+/** Attributes that make a button open the feedback widget about this asset (feedback.overyondrdev.com widget.js). */
+const feedbackButton = (a) => html`data-yfb-open data-yfb-asset="${a.id}" data-yfb-asset-label="${feedbackLabel(a)}"`;
+/** Every page of a multi-page file (e.g. both sides of a flyer), as images: viewable, not a download. */
+function pagesView(d) {
+  const a = d.asset; const n = d.pages.length;
+  return html`<div class="pages" data-pages role="group" aria-label="${n} pages">${d.pages.map((p, i) => html`<figure class="page-fig">
+    <img src="/files/f/${p.id}" alt="${a.title}, page ${i + 1} of ${n}" ${p.width ? html`width="${p.width}" height="${p.height}"` : ''} loading="${i ? 'lazy' : 'eager'}" decoding="async" />
+    <figcaption class="small muted">${p.label || `Page ${i + 1}`} of ${n}</figcaption></figure>`)}</div>`;
+}
 function titleActions(d) {
   return html`<div class="title-actions">
     <button type="button" class="btn" data-copylink="${d.share_path || assetPath(d.asset)}">${ICON.link} Copy link</button>
@@ -193,6 +206,12 @@ function statusBanner(d) {
   const a = d.asset;
   if (a.status === 'published') return '';
   const acts = workflowActions(d);
+  if (a.feedback_open) {
+    return html`<div class="banner green" role="status" data-workflow data-feedback-draft>${ICON.info}<div class="banner-body">
+      <p><b>Draft for review:</b> share your thoughts with the Feedback button.</p>
+      <p class="small">Not approved for use yet: every member of staff can see it and comment, and it can't be downloaded until the brand team publishes it.</p>
+      <p class="chips"><button type="button" class="btn sm primary" ${feedbackButton(a)}>${ICON.chat} Give feedback on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
+  }
   return html`<div class="banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p>This asset is <b>${STATUS_LABEL[a.status]}</b>${a.status === 'archived' ? html` and hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}` : ': only its uploader and Brand admins can see it until it is approved.'}</p>
     ${acts.length ? html`<p class="chips">${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}</p>` : ''}</div></div>`;
 }
@@ -297,6 +316,15 @@ const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCas
  */
 function downloadPanel(el, d) {
   const a = d.asset; const v = d.version;
+  if (d.can.download === false) {
+    // A draft open for feedback: not approved for use yet (the Worker refuses its files and resized copies too).
+    render(el, html`<div class="card dl-card" data-not-approved>
+      <h2>Not approved for use yet</h2>
+      <p>This design is a draft shared for comments, so it can't be downloaded. Once the brand team approves it, it is published here for everyone to use.</p>
+      <button type="button" class="btn primary block" ${feedbackButton(a)}>${ICON.chat} Give feedback</button>
+    </div>`);
+    return;
+  }
   const kind = a.is_vector ? 'logo' : d.render.server ? 'image' : 'file';
   const srcW = a.width || (v && v.width) || 0; const srcH = a.height || (v && v.height) || 0;
   const bestHex = ((a.best_on || []).map((b) => BACKGROUNDS[b]).find(Boolean) || BACKGROUNDS.white).hex.toLowerCase();

@@ -268,6 +268,10 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .stage.vector img { width: 70%; max-height: 50vh; padding: 10% 0; }
 .stage .focal { position: absolute; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--lichen); box-shadow: 0 0 0 2px var(--forest); transform: translate(-50%, -50%); pointer-events: none; }
 .stage .stage-img-wrap { position: relative; display: inline-block; line-height: 0; }
+/* Every page of a multi-page file (a draft flyer open for feedback): stacked, each a white sheet. */
+.pages { display: grid; gap: 16px; }
+.page-fig { margin: 0; display: grid; gap: 6px; justify-items: center; background: var(--offwhite); border: 1px solid var(--stone); border-radius: 20px; padding: 16px; }
+.page-fig img { display: block; width: 100%; max-width: 720px; height: auto; background: #fff; box-shadow: 0 1px 6px rgba(28, 48, 11, 0.12); }
 .jump-dl { display: none; margin-top: 12px; }
 .dl:focus { outline: none; }
 .stage-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 0; }
