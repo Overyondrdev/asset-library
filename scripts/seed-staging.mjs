@@ -40,6 +40,9 @@ export const PHOTOS = [
   ['smpsocialedu', 'Sample social post: Back to school', 1080, 1350, [250, 251, 247], [79, 107, 53], { type: 'social', tags: ['sample', 'social'], verticals: ['education'] }],
   // A draft open for feedback (README "Drafts open for feedback"): every viewer sees it, nobody but admins downloads it.
   ['smpflyerdraft', 'Sample flyer: Draft for feedback', 900, 1165, [218, 255, 107], [28, 48, 11], { type: 'flyer', tags: ['sample', 'flyer', 'draft'], verticals: ['education'], status: 'draft', feedback_open: 1, pages: 2 }],
+  // Three design options in one curated collection: its page shows the compare view (README "Compare view"). Large
+  // pages (1,236 × 1,600) so the e2e test can check the previews are sharp. Commercial, so Education's counts stay.
+  ...[1, 2, 3].map((n) => [`smpopt${n}`, `Sample flyer: design option ${n}`, 1236, 1600, [[244, 249, 209], [218, 255, 107], [157, 174, 126]][n - 1], [28, 48, 11], { type: 'flyer', tags: ['sample', 'flyer', 'option'], verticals: ['commercial'], status: 'draft', feedback_open: 1, pages: 2, collection: 'colsmpoptions', sort: n }]),
 ];
 
 /** A one-page PDF with a title (for the sample decks and flyers), made without dependencies. */
@@ -102,6 +105,7 @@ export function buildFixture() {
   const add = (rows) => { for (const [table, row] of rows) (data[table] || (data[table] = [])).push(row); };
   add(collectionRows(NOW));
   add([['collections', { id: 'colsamples', slug: 'staging-samples', name: 'Staging samples', description: 'Generated sample photos for trying the library on staging. Not real assets.', type_hint: 'photo', featured: 1, folder_match: '[]', rights_default: RIGHTS, people_note_default: '', minors_default: 0, sort: 5, created_by: 'staging-seed', created_at: NOW, updated_at: NOW }]]);
+  add([['collections', { id: 'colsmpoptions', slug: 'sample-flyer-options', name: 'Sample flyer: design options', description: 'Three generated flyer options shared as drafts for feedback (staging only).', type_hint: 'flyer', featured: 0, folder_match: '[]', rights_default: '', people_note_default: '', minors_default: 0, sort: 6, created_by: 'staging-seed', created_at: NOW, updated_at: NOW }]]);
   for (const entry of LOGO) {
     const bytes = logoFile(entry[1]);
     const { rows, key } = logoRows(entry, bytes, NOW);
@@ -146,12 +150,14 @@ export function buildFixture() {
         use_when: 'Trying the library on staging', dont_use: 'Anything real: this is a generated sample', best_on: '[]', colors: '[]', color_names: '',
         credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, rights_expires: extra.rights_expires || null,
         feedback_open: extra.feedback_open || null,
+        sort: extra.sort || 0,
         orientation: w === h ? 'square' : w > h ? 'landscape' : 'portrait', width: w, height: h, format: pdf ? 'application/pdf' : 'image/png', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(bytes),
         created_by: COLIN, created_at: NOW, updated_by: COLIN, updated_at: NOW,
         ...(status === 'published' ? { published_by: TEST_PEOPLE.admin.email, published_at: NOW } : status === 'review' ? { submitted_at: NOW } : {}),
       }],
       ['asset_versions', { id: `v${id}`, asset_id: id, version: 1, original_key: key, original_name: `${id}.${pdf ? 'pdf' : 'png'}`, original_type: pdf ? 'application/pdf' : 'image/png', original_size: bytes.length, preview_key: previewKey, thumb_key: thumbKey, width: w, height: h, sha256: sha(bytes), note: 'Generated sample', created_by: COLIN, created_at: NOW }],
       ['asset_collections', { asset_id: id, collection_id: 'colsamples', added_at: NOW }],
+      ...(extra.collection ? [['asset_collections', { asset_id: id, collection_id: extra.collection, added_at: NOW }]] : []),
       ...extra.tags.map((t) => ['asset_tags', { asset_id: id, tag: t }]),
     ]);
   }

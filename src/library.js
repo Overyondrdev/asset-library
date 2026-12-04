@@ -14,7 +14,7 @@ export async function listCollections(env, user) {
   for (const r of visible) {
     if ((r.status !== 'published' && !openForFeedback(r)) || !canSee(user, r)) continue;
     counts.set(r.collection_id, (counts.get(r.collection_id) || 0) + 1);
-    if (!covers.has(r.collection_id) && r.thumb_key) covers.set(r.collection_id, { id: r.id, v: r.current_version_id, vector: !!r.is_vector, best_on: parseJson(r.best_on, []) });
+    if (!covers.has(r.collection_id) && r.thumb_key) covers.set(r.collection_id, { id: r.id, v: r.current_version_id, type: r.type, vector: !!r.is_vector, best_on: parseJson(r.best_on, []) });
   }
   return rows.map((c) => ({
     id: c.id, slug: c.slug, name: c.name, description: c.description, type_hint: c.type_hint, featured: !!c.featured,

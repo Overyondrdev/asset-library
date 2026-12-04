@@ -119,3 +119,16 @@ test('never featured or "Recently added"; collections and personal collections c
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: false } })).status, 200);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { as: STAFF })).status, 404);
 });
+
+test('the catalogue lists page images for the compare view (only of assets the person may see)', async () => {
+  const { env, id, plain } = await setup();
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: OWNER, body: { feedback_open: true } });
+  const cat = await call(env, worker, '/api/catalog', { as: STAFF });
+  const a = cat.data.assets.find((x) => x.id === id);
+  assert.deepEqual(a.pages.map((p) => [p.label, p.width, p.height]), [['Page 1', 1583, 2048], ['Page 2', 1583, 2048]]);
+  for (const p of a.pages) assert.equal((await call(env, worker, `/files/f/${p.id}`, { as: STAFF })).status, 200);
+  assert.ok(!cat.data.assets.some((x) => x.id === plain), 'ordinary drafts stay out');
+  // An asset without page images has no `pages` field (the payload stays small).
+  const own = (await call(env, worker, '/api/catalog', { as: CONTRIB })).data.assets.find((x) => x.id === plain);
+  assert.equal(own ? own.pages : undefined, undefined);
+});
