@@ -34,6 +34,22 @@ rules, data, roles, secrets and deploy.
 | `scripts/check.mjs` | Repo rules: syntax, Wrangler safety, additive SQL, CSP, no personal emails, secret scan |
 | `test/` | `node --test`; fake D1/R2/Images in `test/helpers.js`; TIFF fixtures written by libtiff |
 
+## Auto-fix
+`.github/workflows/autofix.yml`, `autofix-guard.yml` and `autofix-report.yml` let Yondr Ops fix objective bugs from the
+feedback tool, and build an owner's **Implement** requests, automatically (rules: overyondr-website-v1
+docs/OPERATIONS.md §6.3; flow, setup and security: `Overyondrdev/yondr-ops` README "Auto-fix"). Only issues labelled
+`autofix` by the ops account (variable `AUTOFIX_ACTORS`) start them, and nothing runs until the `OPS_INGEST_TOKEN`,
+`ANTHROPIC_API_KEY` and `AUTOFIX_PR_TOKEN` secrets reach this repository. The builder runs `npm run check`, `npm test`
+and `npm run deploy:dry`; it may never change sign-in, routing and the CSP (`src/index.js`, `src/auth.js`, the session
+copy), the CSRF rule (`src/http.js`), the stored-file sandbox (`src/files.js`), the Cloudflare Images cost guard
+(`src/render.js`, `src/usage.js`, `src/settings.js`), `src/ops-roles.js`, `src/schema.js`, staging and its fictional
+people, `scripts/`, `e2e/`, Wrangler/CI config, dependencies and the tests of those areas (`FORBIDDEN`, checked twice).
+Its pull requests go live only after an owner's **Approve and publish** in Ops, which asks the owner to try the branch
+on staging first (`npm run deploy:staging`). The merge is not live until someone runs `npm run deploy`: Ops waits for
+that deployment (and reminds the owners), then watches the site and reverts automatically if anything breaks (a revert
+needs a deploy too). Keep `FORBIDDEN` identical in `autofix.yml` and `autofix-guard.yml`; changes to these workflows go
+through the owner (CODEOWNERS `.github/`).
+
 ## Rules
 - **Sign-in on everything** except `/robots.txt`, `/brand/*` and the token-only `GET /api/ops/usage`. Pages → 302 to
   `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback. `workers_dev` and `preview_urls` stay `false`.
