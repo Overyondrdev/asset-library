@@ -95,11 +95,18 @@ export async function api(path, { method = 'GET', body, raw: rawBody, headers = 
   const as = devAs();
   if (as) h['x-dev-email'] = as;
   let res;
-  try {
-    res = await fetch(`/api/${path}`, { method, headers: h, body: rawBody !== undefined ? rawBody : body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', signal });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'Can\'t reach the Asset Library. Check your connection and try again.');
+  // Reads are retried twice on a network error or a 5xx, so a brief hiccup doesn't show an error page.
+  const tries = method === 'GET' || method === 'HEAD' ? 3 : 1;
+  for (let i = 1; ; i++) {
+    try {
+      res = await fetch(`/api/${path}`, { method, headers: h, body: rawBody !== undefined ? rawBody : body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', signal });
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      if (i < tries) { await new Promise((r) => setTimeout(r, 400 * i)); continue; }
+      throw new ApiError(0, 'Can\'t reach the Asset Library. Check your connection and try again.');
+    }
+    if (res.status >= 500 && i < tries) { await new Promise((r) => setTimeout(r, 400 * i)); continue; }
+    break;
   }
   if (res.status === 401) { location.href = `https://auth.overyondrdev.com/login?return=${encodeURIComponent(location.href)}`; throw new ApiError(401, 'Please sign in.'); }
   const type = res.headers.get('content-type') || '';
