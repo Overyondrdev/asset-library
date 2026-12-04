@@ -38,6 +38,8 @@ export const PHOTOS = [
   ['smpflyercom', 'Sample flyer: Phone-free meetings', 900, 1270, [218, 255, 107], [42, 66, 22], { type: 'flyer', tags: ['sample', 'flyer'], verticals: ['commercial'] }],
   ['smpsocialent', 'Sample social post: Tour announcement', 1080, 1080, [28, 48, 11], [218, 255, 107], { type: 'social', tags: ['sample', 'social', 'square'], verticals: ['entertainment'] }],
   ['smpsocialedu', 'Sample social post: Back to school', 1080, 1350, [250, 251, 247], [79, 107, 53], { type: 'social', tags: ['sample', 'social'], verticals: ['education'] }],
+  // A draft open for feedback (README "Drafts open for feedback"): every viewer sees it, nobody but admins downloads it.
+  ['smpflyerdraft', 'Sample flyer: Draft for feedback', 900, 1165, [218, 255, 107], [28, 48, 11], { type: 'flyer', tags: ['sample', 'flyer', 'draft'], verticals: ['education'], status: 'draft', feedback_open: 1, pages: 2 }],
 ];
 
 /** A one-page PDF with a title (for the sample decks and flyers), made without dependencies. */
@@ -131,15 +133,22 @@ export function buildFixture() {
     blobs.push({ key, type: pdf ? 'application/pdf' : 'image/png', bytes }, { key: thumbKey, type: 'image/png', bytes: thumb });
     if (pdf) blobs.push({ key: previewKey, type: 'image/png', bytes: image });
     const status = extra.status || 'published';
+    // Page images (kind 'page'), shown on the asset page: page 1 is the preview, the others are generated too.
+    for (let n = 1; n <= (extra.pages || 0); n++) {
+      const pageKey = n === 1 ? previewKey : `sample/photos/${id}-page-${n}.png`;
+      if (n > 1) blobs.push({ key: pageKey, type: 'image/png', bytes: gradientPng(w, h, to, from) });
+      add([['asset_files', { id: `${id}p${n}`, asset_id: id, kind: 'page', label: `Page ${n}`, key: pageKey, name: `${id}-page-${n}.png`, type: 'image/png', size: n === 1 ? image.length : 0, meta: JSON.stringify({ page: n, width: w, height: h }), sort: n, created_by: 'staging-seed', created_at: NOW }]]);
+    }
     add([
       ['assets', {
         id, type, title, description: `A generated sample ${type === 'photo' ? 'image' : type === 'social' ? 'social post' : type} for the staging library (not a real asset).`, status, current_version_id: `v${id}`,
         verticals: extra.verticals ? JSON.stringify(extra.verticals) : null,
         use_when: 'Trying the library on staging', dont_use: 'Anything real: this is a generated sample', best_on: '[]', colors: '[]', color_names: '',
         credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, rights_expires: extra.rights_expires || null,
+        feedback_open: extra.feedback_open || null,
         orientation: w === h ? 'square' : w > h ? 'landscape' : 'portrait', width: w, height: h, format: pdf ? 'application/pdf' : 'image/png', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(bytes),
         created_by: COLIN, created_at: NOW, updated_by: COLIN, updated_at: NOW,
-        ...(status === 'published' ? { published_by: TEST_PEOPLE.admin.email, published_at: NOW } : { submitted_at: NOW }),
+        ...(status === 'published' ? { published_by: TEST_PEOPLE.admin.email, published_at: NOW } : status === 'review' ? { submitted_at: NOW } : {}),
       }],
       ['asset_versions', { id: `v${id}`, asset_id: id, version: 1, original_key: key, original_name: `${id}.${pdf ? 'pdf' : 'png'}`, original_type: pdf ? 'application/pdf' : 'image/png', original_size: bytes.length, preview_key: previewKey, thumb_key: thumbKey, width: w, height: h, sha256: sha(bytes), note: 'Generated sample', created_by: COLIN, created_at: NOW }],
       ['asset_collections', { asset_id: id, collection_id: 'colsamples', added_at: NOW }],

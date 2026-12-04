@@ -105,7 +105,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS asset_files (
     id TEXT PRIMARY KEY,
     asset_id TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'format', -- format | font | zip | other
+    kind TEXT NOT NULL DEFAULT 'format', -- format | font | zip | other | page (an image of one page, shown on the asset page)
     label TEXT NOT NULL,
     key TEXT NOT NULL,
     name TEXT NOT NULL,
@@ -302,6 +302,10 @@ export const ADDED_COLUMNS = [
   // Who featured an asset on the home page (Featured assets) and when; `featured` itself is the older column.
   ['assets', 'featured_at', 'TEXT'],
   ['assets', 'featured_by', 'TEXT'],
+  // "Draft: open for feedback" (Dec 2026): 1 on a draft that every signed-in member of staff may see and comment on
+  // with the Feedback button, but only Brand admins, owners and its uploader may download (src/assets.js canDownload).
+  // NULL = an ordinary draft (or any other status). Cleared when the asset leaves draft.
+  ['assets', 'feedback_open', 'INTEGER'],
 ];
 
 let ready = null;

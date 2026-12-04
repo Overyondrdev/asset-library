@@ -39,7 +39,9 @@ rules, data, roles, secrets and deploy.
   `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback. `workers_dev` and `preview_urls` stay `false`.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of
   its own when upstream changes.
-- **Roles are enforced in the Worker**; the page only hides. Only published, unexpired assets are visible to Viewers.
+- **Roles are enforced in the Worker**; the page only hides. Only published, unexpired assets are visible to Viewers,
+  plus drafts a Brand admin opened for feedback (`openForFeedback`: viewable, never downloadable by them; README
+  "Drafts open for feedback").
 - **Staging** (`src/staging.js`): everything staging-only is behind `STAGING = "1"`, which only `env.staging` in
   `wrangler.jsonc` may set; `npm run check:staging` fails if `STAGING`/`STAGING_TEST_JWK` reach the production config,
   or staging shares a database, bucket or host, sends email, or has an Images cap above 100. Fictional people only.

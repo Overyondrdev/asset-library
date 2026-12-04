@@ -203,11 +203,12 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
   `verticals`),
   `asset_versions`, `asset_files`, `renditions`, `collections`, `asset_collections`, `asset_tags`, `downloads`,
   `searches` (words + result count, no names), `requests`, `uploads`, `roles`, `people_seen`, `audit`, `settings`,
-  `transform_usage`, `guidelines` (brand guidelines), `user_collections` / `user_collection_items` (personal
+  `transform_usage`, `guidelines` (brand guidelines), `assets.feedback_open` (drafts open for feedback; `asset_files` kind
+`page` holds page images), `user_collections` / `user_collection_items` (personal
   collections, keyed by email). `assets.featured_at` / `featured_by` record who featured an asset.
 - **R2 `yondr-asset-library`** (private): `u/…` uploads (originals, thumbnails, previews, masters, extra files),
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
-- Workflow: Draft → In review → Published → Archived. Nothing is hard-deleted. `notify_log` records who was emailed
+- Workflow: Draft → In review → Published → Archived (a draft can be **open for feedback**: below). Nothing is hard-deleted. `notify_log` records who was emailed
   about what (for the "at most once" rules below); `settings` also holds `job:daily` (the day the daily jobs last ran).
 
 **Brief hiccups** (`src/util.js` `retry`/`quietly`; the 4 Dec 2026 incident). A passing D1 or R2 error doesn't show an
@@ -230,6 +231,33 @@ which is how the library has always worked: a Brand admin can publish a draft di
 Published. **On**: every asset goes through **In review** first. A Brand admin submits their own draft like anyone else,
 "Approve & publish" only works on assets In review (the API answers 400 for a draft), and uploads marked "Publish
 straight away" go to In review instead (the option is hidden). Assets already published stay published.
+
+## Drafts open for feedback
+
+A Brand admin or owner can share a **draft** with every member of staff for comments (owner's request, Dec 2026: the
+three US Education flyer design options): **Manage asset → Open for feedback** (and *Close for feedback*; audited
+`asset.feedback_open` / `asset.feedback_close`). It is a flag on the draft (`assets.feedback_open = 1`), not a new
+status, so the workflow is unchanged: publish it later with *Approve & publish* as usual, which ends the flag (so does
+submitting or archiving it; an unpublished asset starts closed again).
+
+| | Draft open for feedback | Ordinary draft |
+| --- | --- | --- |
+| Who sees it | Every signed-in member of staff: Browse, search, its quick type (counted), its vertical, curated collections, related assets, personal collections; always with the **Draft** badge | The uploader, Brand admins and owners |
+| Asset page | Banner "**Draft for review:** share your thoughts with the Feedback button" with a *Give feedback on this design* button (the widget opens about this asset); **every page** shown as images | The review buttons |
+| Download panel | "**Not approved for use yet**" (no download) for viewers and contributors; Brand admins, owners and the uploader get the normal panel | Normal |
+| Featured / Recently added | Never (can't be featured; not in the "Recently added" filter) | Not shown in Browse |
+
+Enforced in the Worker (`src/assets.js` `openForFeedback`, `canDownload`): for anyone but Brand admins, owners and the
+uploader, `/files/a/<id>/original` and `/master`, any `?dl=1`, its extra files, `/api/assets/<id>/render` and the
+download log answer 404/403; the thumbnail, preview and page images open inline. Ordinary drafts stay hidden from
+viewers. **Page images** are extra files of kind `page` (`asset_files`, "Page 1", "Page 2", with `meta.width/height`),
+shown on the asset page and never offered as downloads; the asset page API returns them as `pages`.
+
+The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
+files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
+and preview made like the upload page's WebP ones, page images, tags, the curated collection "US Education flyer: new
+design options", audit), as `system (seed)`, insert-only. The staging sample library has a fictional one
+(`smpflyerdraft`).
 
 ## Notifications (email)
 
@@ -285,9 +313,9 @@ scripts or styles. Ops' auto-fix triage maps the project `assets` to this reposi
 
 | Role | Who | Can |
 | --- | --- | --- |
-| Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections |
+| Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections; see and comment on drafts open for feedback (no download) |
 | Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw |
-| Brand admin | given by an **Owner only** | + approve/publish/return, edit drafts and items in review, feature assets, **Manage asset** (versions, extra files, published and archived assets, unpublish/archive/restore, verticals), curated collections, requests, Insights, give/remove Contributor |
+| Brand admin | given by an **Owner only** | + approve/publish/return, edit drafts and items in review, open a draft for feedback, feature assets, **Manage asset** (versions, extra files, published and archived assets, unpublish/archive/restore, verticals), curated collections, requests, Insights, give/remove Contributor |
 | Owner | `OWNER_EMAILS` secret, or given by an Owner | + who is a Brand admin or owner, brand guidelines, Settings (incl. **Who manages assets**) |
 
 **Owners decide who has admin access** (owner's decision, Dec 2026; `src/library.js` `setRole` / `removeRole`): only

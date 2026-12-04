@@ -40,6 +40,8 @@ for (const width of WIDTHS) {
       ['Colours', '/c/colours?v=all'],
       ['collections', '/collections?v=all'],
       ...['logo', 'font', 'photo', 'deck'].filter(one).map((t) => [`a ${t}`, `/a/${one(t).id}`]),
+      ['a draft open for feedback', '/a/smpflyerdraft'],
+      ['manage a draft open for feedback', '/manage/asset/smpflyerdraft'],
       ['not available', '/a/doesnotexist'],
       ['upload', '/upload'],
       ['manage', '/manage'],

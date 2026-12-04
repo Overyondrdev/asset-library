@@ -51,6 +51,7 @@ function emailStatus(env) {
 async function render(request, env, user, id, ctx) {
   const url = new URL(request.url);
   const a = await A.loadVisible(env, user, id);
+  if (!A.canDownload(user, a)) throw forbidden('This draft isn\'t approved for use yet, so it can\'t be downloaded.');
   const v = await A.loadVersion(env, a);
   const p = normalizeParams(url.searchParams, a);
   const size = outputSize(v.width, v.height, p);
