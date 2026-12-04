@@ -28,7 +28,7 @@ const ROUTES = [
   [/^\/requests$/, () => requestsView()],
   [/^\/upload$/, async () => (await import('./js/import.js')).importView(main)],
   [/^\/manage$/, async () => (await import('./js/manage.js')).manageView(main)],
-  // Manage asset and Brand guidelines: owners (the Worker enforces it)
+  // Manage asset: Brand admins and owners; Brand guidelines: owners (the Worker enforces both)
   [/^\/manage\/asset\/([a-z0-9]+)$/, async (m) => (await import('./js/manage.js')).manageAssetView(main, m[1])],
   [/^\/manage\/guidelines$/, async () => (await import('./js/manage.js')).guidelinesView(main)],
   [/^\/insights$/, async () => (await import('./js/manage.js')).insightsView(main)],
@@ -294,14 +294,28 @@ async function homeView() {
   const assets = inView(all);
   const featured = featuredAssets(assets).slice(0, 12);
   const admin = can('admin');
-  // Exactly three sections, in this order (owner, Dec 2026): Featured assets, Your collections, Browse assets.
+  // The header (owner, Dec 2026: "bring the header back … with the quick buttons"): the search, which filters Browse
+  // assets below, and the quick types with counts for the vertical. Then exactly three sections, in this order:
+  // Featured assets, Your collections, Browse assets (no second search or quick types there).
+  const q = new URLSearchParams(location.search).get('q') || '';
   render(main, html`<div class="wrap home">
     ${usageBanner()}
-    <div class="home-head">
+    <section class="hero" aria-labelledby="hero-h" data-home-hero>
+      <img class="hero-mark" src="/brand/yondr-lichen.svg" alt="" />
       <p class="eyebrow">Yondr Asset Library${state.vertical !== ALL ? ` · ${verticalLabel(state.vertical)}` : ''}</p>
-      <h1 id="home-h">Every approved Yondr asset, ready to use.</h1>
+      <h1 id="hero-h">Every approved Yondr asset, ready to use.</h1>
       <p class="lead">Find the right logo, font or photo, see how to use it, and download it in the size and format you need.</p>
-    </div>
+      <div class="search-wrap" data-hero-search>
+        <form class="hero-search" role="search" data-hero-form>
+          ${ICON.search}
+          <label class="sr" for="hero-q">Search the library</label>
+          <input id="hero-q" type="search" value="${q}" placeholder="Find a logo, font or photo…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hero-suggest" aria-autocomplete="list" />
+          <button class="btn lichen" type="submit">Search</button>
+        </form>
+        <div class="suggest" id="hero-suggest" role="listbox" aria-label="Suggestions" hidden></div>
+      </div>
+      ${quickTypes()}
+    </section>
     ${featured.length || admin ? html`<section class="section" aria-labelledby="fa-h" data-home-featured>
       <div class="section-head"><h2 id="fa-h">Featured assets</h2></div>
       ${featured.length ? grid(featured, { label: 'Featured assets', compact: true })
@@ -314,12 +328,47 @@ async function homeView() {
     </section>
     <section class="section" aria-labelledby="ba-h" data-home-browse>
       <div class="section-head"><h2 id="ba-h">Browse assets</h2></div>
-      ${quickTypes()}
       <div data-browse></div>
     </section>
   </div>`);
   keyboardGrid(main.firstElementChild);
-  await browseInto($('[data-browse]', main), { title: 'Browse assets', embedded: true });
+  const heroQ = $('#hero-q', main);
+  await browseInto($('[data-browse]', main), { title: 'Browse assets', embedded: true, searchEl: heroQ });
+  heroSearch(assets, heroQ, () => $('[data-home-browse]', main).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }));
+}
+
+/** The header search: quick matches as you type (arrow keys, Enter, Esc); Search (or "See all") shows the results in
+ *  Browse assets below, which the same input already filters. */
+function heroSearch(assets, input, showBrowse) {
+  const box = $('#hero-suggest'); const form = $('[data-hero-form]');
+  let sel = -1;
+  const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); sel = -1; input.removeAttribute('aria-activedescendant'); };
+  const show = () => {
+    const q = input.value.trim();
+    if (q.length < 1) return close();
+    const items = search(assets, q).slice(0, 6);
+    render(box, html`${items.map((a, i) => html`<a id="sg-${i}" role="option" aria-selected="false" href="${assetPath(a)}" data-link>
+      ${a.type === 'font' ? html`<span class="th" aria-hidden="true"></span>` : html`<img class="th" src="${thumbUrl(a)}" alt="" />`}
+      <span><span class="t">${a.title}</span><br /><span class="m">${typeLabel(a.type)}${a.variant ? ` · ${a.variant}` : ''}</span></span></a>`)}
+      <a id="sg-all" role="option" aria-selected="false" class="all" href="#ba-h" data-show-all>${items.length ? `See all results for “${q}”` : `No quick matches. Show results for “${q}”`}</a>`);
+    box.hidden = false; input.setAttribute('aria-expanded', 'true');
+  };
+  const all = () => { close(); showBrowse(); };
+  input.addEventListener('input', debounce(show, 60));
+  input.addEventListener('keydown', (e) => {
+    const opts = $$('[role=option]', box);
+    if (box.hidden || !opts.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length;
+      opts.forEach((o, i) => o.setAttribute('aria-selected', String(i === sel)));
+      input.setAttribute('aria-activedescendant', opts[sel].id);
+    } else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); if (opts[sel].hasAttribute('data-show-all')) all(); else go(opts[sel].getAttribute('href')); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+  box.addEventListener('click', (e) => { if (e.target.closest('[data-show-all]')) { e.preventDefault(); all(); } });
+  form.addEventListener('submit', (e) => { e.preventDefault(); input.dispatchEvent(new Event('search-now')); all(); });
 }
 
 /** Personal collection cards (cover: the first asset in it). `all`: the catalogue, to find covers. */
@@ -387,7 +436,7 @@ async function browse({ fixedType = null, fixedCol = null, fixedIds = null, titl
 }
 
 /** The browse UI (search, filters, sort incl. Recently added, grid/list) inside `box`: pages and the home page. */
-async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = null, title, embedded = false }) {
+async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = null, title, embedded = false, searchEl = null }) {
   const all = await loadCatalog();
   const assets = fixedIds ? all.filter((a) => fixedIds.includes(a.id)) : inView(all);
   const base = assets.filter((a) => (!fixedType || a.type === fixedType) && (!fixedCol || (a.collections || []).includes(fixedCol)));
@@ -398,7 +447,7 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
       <aside class="filters" data-filters aria-label="Filters"></aside>
       <div>
         <div class="toolbar">
-          <div class="search-in grow">${ICON.search}<label class="sr" for="in-q">Search${fixedType ? ` ${TYPES[fixedType].label.toLowerCase()}` : embedded ? ' the library' : ''}</label><input id="in-q" type="search" value="${f.q}" placeholder="${fixedType === 'photo' ? 'Search photos: school, concert, bag…' : fixedType === 'logo' ? 'Search logos: lichen, dark, wordmark…' : 'Find a logo, font or photo…'}" autocomplete="off" /></div>
+          ${searchEl ? html`<span class="tb-spacer"></span>` : html`<div class="search-in grow">${ICON.search}<label class="sr" for="in-q">Search${fixedType ? ` ${TYPES[fixedType].label.toLowerCase()}` : embedded ? ' the library' : ''}</label><input id="in-q" type="search" value="${f.q}" placeholder="${fixedType === 'photo' ? 'Search photos: school, concert, bag…' : fixedType === 'logo' ? 'Search logos: lichen, dark, wordmark…' : 'Find a logo, font or photo…'}" autocomplete="off" /></div>`}
           <button type="button" class="btn filter-btn" data-open-filters aria-expanded="false">${ICON.filter} Filters</button>
           <label class="sr" for="sort">Sort</label>
           <select id="sort" class="input" data-sort>
@@ -416,6 +465,7 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
       </div>
     </div>`);
   const sortSel = $('[data-sort]', box);
+  const qInput = searchEl || $('#in-q', box); // on the home page, the header's search drives Browse assets
   sortSel.value = f.sort || (f.q ? 'relevance' : 'popular');
 
   const update = ({ keepFocus = true } = {}) => {
@@ -485,8 +535,8 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.remove) { const k = b.dataset.remove; if (Array.isArray(f[k])) f[k] = f[k].filter((v) => v !== b.dataset.v); else f[k] = ''; if (k === 'q') $('#in-q', box).value = ''; update({ keepFocus: false }); $('#in-q', box).focus(); }
-    if (b.hasAttribute('data-clear-all')) { Object.assign(f, { q: '', type: [], bg: '', color: [], o: [], col: [], tag: [], fmt: [], people: '', recent: '' }); $('#in-q', box).value = ''; update({ keepFocus: false }); $('#in-q', box).focus(); }
+    if (b.dataset.remove) { const k = b.dataset.remove; if (Array.isArray(f[k])) f[k] = f[k].filter((v) => v !== b.dataset.v); else f[k] = ''; if (k === 'q') qInput.value = ''; update({ keepFocus: false }); qInput.focus(); }
+    if (b.hasAttribute('data-clear-all')) { Object.assign(f, { q: '', type: [], bg: '', color: [], o: [], col: [], tag: [], fmt: [], people: '', recent: '' }); qInput.value = ''; update({ keepFocus: false }); qInput.focus(); }
     if (b.dataset.clearFacet) { f[b.dataset.clearFacet] = ''; update(); }
     if (b.hasAttribute('data-more-tags')) { showMoreTags.open = !showMoreTags.open; update(); }
     if (b.dataset.view) { f.view = b.dataset.view; try { localStorage.setItem('view', f.view); } catch { /* ignore */ } $$('[data-view]', box).forEach((x) => x.setAttribute('aria-pressed', String(x === b))); update(); }
@@ -495,7 +545,9 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
     if (b.hasAttribute('data-open-filters')) { $('[data-filters]', box).classList.add('open'); b.setAttribute('aria-expanded', 'true'); update(); const first = $('[data-filters] input', box); if (first) first.focus(); }
     if (b.hasAttribute('data-close-filters')) { $('[data-filters]', box).classList.remove('open'); $('[data-open-filters]', box).setAttribute('aria-expanded', 'false'); update(); $('[data-open-filters]', box).focus(); }
   });
-  $('#in-q', box).addEventListener('input', debounce((e) => { f.q = e.target.value.trim(); if (f.q && !f.sort) sortSel.value = 'relevance'; update(); }, 120));
+  const onQ = () => { f.q = qInput.value.trim(); if (f.q && !f.sort) sortSel.value = 'relevance'; update(); };
+  qInput.addEventListener('input', debounce(onQ, 120));
+  qInput.addEventListener('search-now', onQ);
   keyboardGrid(root);
   update({ keepFocus: false });
 }

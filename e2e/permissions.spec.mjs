@@ -41,7 +41,7 @@ test('contributors edit only their own drafts; they can’t publish, manage peop
   // Colin's own sample in review: visible to him, but he can't approve it
   expect((await r.get(`/api/assets/${IN_REVIEW}`)).status()).toBe(200);
   expect((await r.post(`/api/assets/${IN_REVIEW}/status`, { action: 'approve' })).status()).toBe(403);
-  expect((await r.patch(`/api/assets/${PUBLISHED}`, { title: 'Nope' })).status()).toBe(403); // published: owners only
+  expect((await r.patch(`/api/assets/${PUBLISHED}`, { title: 'Nope' })).status()).toBe(403); // published: Brand admins and owners
   expect((await r.get('/api/people')).status()).toBe(403);
   expect((await r.get('/api/insights')).status()).toBe(403);
   expect((await r.patch('/api/settings', { key: 'require_review', value: 1 })).status()).toBe(403);
@@ -49,12 +49,12 @@ test('contributors edit only their own drafts; they can’t publish, manage peop
   await page.context().close();
 });
 
-test('Brand admins can’t change settings (owners only) or make owners, or manage published assets', async ({ browser }) => {
+test('Brand admins manage assets, but can’t change settings, brand guidelines or admin access (owners only)', async ({ browser }) => {
   const page = await pageAs(browser, P.admin);
   const r = req(page);
-  expect((await r.patch(`/api/assets/${PUBLISHED}`, { title: 'Nope' })).status()).toBe(403);
-  expect((await r.post(`/api/assets/${PUBLISHED}/status`, { action: 'archive' })).status()).toBe(403);
-  expect((await r.get(`/api/manage/assets/${PUBLISHED}`)).status()).toBe(403);
+  expect((await r.get(`/api/manage/assets/${PUBLISHED}`)).status()).toBe(200);
+  expect((await r.post(`/api/assets/${PUBLISHED}/status`, { action: 'nope' })).status()).toBe(400);
+  expect((await r.post('/api/people', { email: P.viewer, role: 'admin' })).status()).toBe(403);
   expect((await r.post('/api/guidelines', { scope: 'type', scope_key: 'deck', title: 'Nope' })).status()).toBe(403);
   expect((await r.get('/api/settings')).status()).toBe(200);
   expect((await r.patch('/api/settings', { key: 'require_review', value: 1 })).status()).toBe(403);

@@ -76,7 +76,7 @@ test('API: assets carry verticals; ?vertical= shows that vertical plus everythin
   assert.equal(d.share_path, `/a/${edu}/classroom`);
 });
 
-test('setting verticals: managers only (owners by default), validated, none = universal, bulk too', async () => {
+test('setting verticals: managers only (Brand admins and owners), validated, none = universal, bulk too', async () => {
   const env = await makeEnv();
   await call(env, worker, '/api/people', { method: 'POST', as: OWNER, body: { email: ADMIN, role: 'admin' } });
   await call(env, worker, '/api/people', { method: 'POST', as: OWNER, body: { email: CONTRIB, role: 'contributor' } });
@@ -84,14 +84,14 @@ test('setting verticals: managers only (owners by default), validated, none = un
   // a viewer or a contributor can't change a published asset
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: STAFF, body: { verticals: ['education'] } })).status, 403);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: CONTRIB, body: { verticals: ['education'] } })).status, 403);
-  // published: owners manage it (Manage asset); Brand admins no longer edit published assets
-  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { verticals: ['education'] } })).status, 403);
+  // published: Brand admins and owners manage it (Manage asset)
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { verticals: ['education'] } })).status, 200);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: OWNER, body: { verticals: ['schools'] } })).status, 400);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: OWNER, body: { verticals: ['commercial', 'education'] } })).status, 200);
   assert.deepEqual((await call(env, worker, `/api/assets/${id}`)).data.asset.verticals, ['education', 'commercial']);
   assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: OWNER, body: { verticals: [] } })).status, 200);
   assert.equal(env.DB.sqlite.prepare('SELECT verticals FROM assets WHERE id = ?').get(id).verticals, null, 'none is stored as NULL (universal)');
-  assert.deepEqual((await call(env, worker, '/api/assets/bulk', { method: 'POST', as: ADMIN, body: { ids: [id], patch: { verticals: ['entertainment'] } } })).data.done, []);
+  assert.deepEqual((await call(env, worker, '/api/assets/bulk', { method: 'POST', as: CONTRIB, body: { ids: [id], patch: { verticals: ['entertainment'] } } })).data.done, []);
   const b = await call(env, worker, '/api/assets/bulk', { method: 'POST', as: OWNER, body: { ids: [id], patch: { verticals: ['entertainment'] } } });
   assert.deepEqual(b.data.done, [id]);
   assert.deepEqual((await call(env, worker, `/api/assets/${id}`)).data.asset.verticals, ['entertainment']);

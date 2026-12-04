@@ -2,8 +2,8 @@
 // ONE download panel with choices that suit the asset (logos: format, size, background, colourway; photos: format and
 // size; decks, flyers, video and other files: the file and any approved alternates; fonts: family ZIP, desktop or web
 // font, web embed code), one Download button and a plain summary of what you'll get. Also on the page: Copy link,
-// Add to my collection, Brand guidelines (a modal) and, for owners, a small "Manage" link. Versions, extra files and
-// managing the asset live in Manage asset (owners; js/manage.js manageAssetView). Drafts and items in review keep
+// Add to my collection, Brand guidelines (a modal) and, for Brand admins and owners, a small "Manage" link. Versions,
+// extra files and managing the asset live in Manage asset (Brand admins and owners; js/manage.js manageAssetView). Drafts and items in review keep
 // their review buttons in the status banner (the review queue).
 import {
   $, $$, addToMyCollection, api, ApiError, BACKGROUNDS, closeX, confirmDialog, copyText, debounce, devAs, fmtBytes, fmtDate,

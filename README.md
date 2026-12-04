@@ -19,19 +19,22 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 | | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence; the download panel offers the family ZIP, a desktop font, a web font (WOFF2) and the web embed code |
 | | **My collections** (personal, private), My downloads; "Can't find it?" requests (and My requests, with a link to create a Marketing Request when something has to be made); the Feedback tab |
 | Contributor | Bulk import (files and whole folders), edit own **drafts**, submit for review / withdraw |
-| Brand admin | The review queue: review & approve (bulk edit titles, tags, rights of drafts and items in review; bulk approve), return to draft with a note; **feature assets on the home page**; curated collections, requests inbox, **Insights**, People & roles, usage |
-| Owner | Everything, plus **Manage asset** (versions, extra files, editing published assets, verticals, focal point, unpublish, archive, restore), **Brand guidelines**, Settings (the monthly transformation cap, **Require review before publishing**, **Only owners manage assets**) and owners |
+| Brand admin | The review queue: review & approve (bulk edit titles, tags, rights of drafts and items in review; bulk approve), return to draft with a note; **feature assets on the home page**; **Manage asset** (versions, extra files, editing published and archived assets, verticals, focal point, unpublish, archive, restore; bulk Archive); curated collections, requests inbox, **Insights**, People & roles (Contributors only; admin access is read-only), usage |
+| Owner | Everything, plus **who is a Brand admin or owner**, **Brand guidelines**, Settings (the monthly transformation cap, **Require review before publishing**, **Who manages assets**) |
 
 ## Home page
 
-Exactly three sections, in this order (owner's request, Dec 2026):
+**The header** (back by the owner's request, Dec 2026): the big Dark Green header with the vertical, the search (quick
+matches as you type; *Search* shows the results in Browse assets, which the same search filters, `?q=`) and the
+**quick types** with counts for the vertical (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours). Then
+exactly three sections, in this order (owner's request, Dec 2026):
 
 1. **Featured assets**: published assets a Brand admin or owner flagged (`assets.featured`, with `featured_at` /
    `featured_by`), most recently featured first. Set in **Review & manage** (select → *Feature on home* / *Stop
    featuring*) or in Manage asset. With none, Brand admins see a one-line empty state ("Feature assets from Manage");
    viewers don't see the section.
 2. **Your collections**: the signed-in person's own collections (below), with a one-line empty state.
-3. **Browse assets**: the quick types, then search, filters (incl. **Recently added**: the last 30 days), sort (Most
+3. **Browse assets**: driven by the header's search (no second search or quick types here), filters (incl. **Recently added**: the last 30 days), sort (Most
    used, **Recently added**, A–Z) and grid/list, in the current vertical. `public/js/rules.js` has the sort and
    "Recently added" rules (tested in `test/rework.test.js`).
 
@@ -54,32 +57,37 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection**, **Brand guidelines** and, for owners only, a small **Manage**
+Also on the page: *Copy link*, **Add to my collection**, **Brand guidelines** and, for Brand admins and owners, a small **Manage**
 link. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
 Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
 "Manage this asset" are no longer on the asset page.
 
-## Manage asset (owners)
+## Manage asset (Brand admins and owners)
 
 `/manage/asset/<id>`, reached from the asset page (*Manage*) and from Review & manage (*Manage* on each row): status
 (approve, return, unpublish, archive, restore) and the Featured flag; *Edit details & guidance*; verticals; focal point
 (photos); a web preview for files without one; **Versions** (history, *Make current*, *Upload a new version*);
 **Extra files** (the approved alternates shown in the download panel; *Remove* archives, never deletes); this asset's
-**Brand guidelines**. `GET /api/manage/assets/<id>` answers 403 to anyone else.
+**Brand guidelines** (shown to Brand admins; only owners add or edit them). `GET /api/manage/assets/<id>` answers 403 to
+anyone else. None of it is on the asset page, which has only the small *Manage* link.
 
-**Who manages assets** (owner setting **Only owners manage assets**, `owner_only_management`, Settings & usage; **on by
-default**; `src/assets.js` `canManage` / `canEdit`):
+**Who manages assets** (owner's decision, Dec 2026: Brand admins and owners, off the asset page; `src/assets.js`
+`canManage` / `canEdit`). The owner setting **Who manages assets** (`asset_managers`, Settings & usage, audited) can
+narrow it: **Brand admins and owners** (default) or **Owners only**.
 
-| | On (default) | Off (the earlier rules) |
+| | Brand admins and owners (default) | Owners only |
 | --- | --- | --- |
-| Versions, extra files, unpublish, archive, restore, Manage asset | Owners | Brand admins (any asset); uploaders (own drafts and items in review) |
-| Edit details of a published or archived asset | Owners | Brand admins |
-| Edit details of a draft / item in review | Owners, Brand admins; the uploader on their own **draft** | Owners, Brand admins, the uploader (draft or in review) |
-| Submit / withdraw, approve / return, upload, review queue | As before | As before |
-| Feature on home | Brand admins and owners | Brand admins and owners |
+| Versions, extra files, unpublish, archive, restore (incl. bulk Archive), Manage asset | Owners, Brand admins | Owners |
+| Edit details of a published or archived asset (incl. verticals, focal point) | Owners, Brand admins | Owners |
+| Edit details of a draft / item in review | Owners, Brand admins; the uploader on their own **draft** | The same |
+| Submit / withdraw, approve / return, upload, review queue, feature on home | As before | As before |
+| Brand guidelines | Owners | Owners |
 
-The uploader can still attach a preview or web master to their own upload (`/versions/<v>/derivatives`, `/master`), so
-uploads finish as before; they can't add versions or extra files.
+Contributors and viewers get 403 from all of it. The uploader can still attach a preview or web master to their own
+upload (`/versions/<v>/derivatives`, `/master`), so uploads finish as before; they can't add versions or extra files.
+The earlier setting **Only owners manage assets** (`owner_only_management`, from #9) is retired: it is no longer read
+or offered, and a stored row of it is harmless (kept, never deleted). `/api/me` still answers `owner_only_management`
+(true only with **Owners only**) for pages opened before the change, next to `asset_managers` (`admins` / `owners`).
 
 ## Brand guidelines
 
@@ -265,12 +273,16 @@ scripts or styles. Ops' auto-fix triage maps the project `assets` to this reposi
 | Role | Who | Can |
 | --- | --- | --- |
 | Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections |
-| Contributor | given by a Brand admin | + upload, edit own drafts, submit / withdraw |
-| Brand admin | given by an Owner or Brand admin | + approve/publish/return, edit drafts and items in review, feature assets, curated collections, requests, Insights, roles |
-| Owner | `OWNER_EMAILS` secret, or given by an Owner | + Manage asset (versions, extra files, published assets, unpublish/archive/restore), brand guidelines, Settings, owners |
+| Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw |
+| Brand admin | given by an **Owner only** | + approve/publish/return, edit drafts and items in review, feature assets, **Manage asset** (versions, extra files, published and archived assets, unpublish/archive/restore, verticals), curated collections, requests, Insights, give/remove Contributor |
+| Owner | `OWNER_EMAILS` secret, or given by an Owner | + who is a Brand admin or owner, brand guidelines, Settings (incl. **Who manages assets**) |
 
-With the owner setting **Only owners manage assets** off, Brand admins and uploaders get their earlier management
-powers back (table in "Manage asset").
+**Owners decide who has admin access** (owner's decision, Dec 2026; `src/library.js` `setRole` / `removeRole`): only
+owners give, change or remove the Brand admin and Owner roles; a Brand admin trying it gets 403 ("Only owners can change
+admin access."). Brand admins still give and remove Contributor, as before, but never touch an admin's or owner's role.
+People & roles shows non-owners every role read-only with that note. Every role change is audited (`role.set`,
+`role.remove`, Settings & usage → Recent changes). With **Who manages assets** set to Owners only, Brand admins lose
+Manage asset (table in "Manage asset").
 
 Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do.
 People & roles uses the shared directory picker.
@@ -348,10 +360,11 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
 the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
-and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, an owner uploads a
-version in Manage asset, non-owners kept out of management), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
+version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin
+and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
 **Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px, incl. My collections, Manage asset, Brand
-guidelines and the guidelines and "Add to my collection" modals): no
+guidelines, People & roles and Manage asset as a Brand admin, and the guidelines and "Add to my collection" modals): no
 horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
 no heading, label, button or link clipped without an ellipsis; nothing to press or read in the strip at the right edge
 where the feedback tab sits. It measures boxes, not pixels, so it is deterministic. The rule behind it (handbook 13):

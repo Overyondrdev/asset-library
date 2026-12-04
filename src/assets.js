@@ -4,10 +4,11 @@
 //   "Require review before publishing" (require_review) on, Brand admins can only publish assets that are In review.
 //   Viewers see published assets whose rights haven't expired. Contributors also see their own drafts.
 //   Brand admins and owners see everything (expired and archived assets flagged).
-// Managing an asset (owner setting "Only owners manage assets", owner_only_management, on by default): editing a
-// published asset, new versions, extra files, unpublish, archive and restore are for owners only (Manage asset,
-// /manage/asset/<id>). Brand admins keep the review queue (edit, approve and return drafts and items in review) and
-// the Featured flag; uploaders edit their own drafts. Off: the earlier rules (legacyCanEdit).
+// Managing an asset (Manage asset, /manage/asset/<id>, never on the asset page): editing a published or archived
+// asset, new versions, extra files, unpublish, archive and restore. Brand admins and owners (owner's decision, Dec
+// 2026); the owner setting "Who manages assets" (asset_managers) can narrow it to owners only. Brand admins always keep
+// the review queue (edit, approve and return drafts and items in review) and the Featured flag; uploaders edit their
+// own drafts. Owners decide who is a Brand admin (src/library.js setRole).
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, notFound } from './http.js';
 import { notifyTransitions } from './notify.js';
@@ -31,20 +32,15 @@ export function canSee(user, a) {
   if (a.status === 'published' && !isExpired(a)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
-/** The rule before owner-only management (still used when the owner switches the setting off). */
-export function legacyCanEdit(user, a) {
-  if (atLeast(user, 'admin')) return true;
-  return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
-}
-/** Manage: versions, extra files, editing a published asset, unpublish, archive, restore, Manage asset page. */
-export function canManage(user, a, ownerOnly = true) {
+/** Manage: versions, extra files, editing a published asset, unpublish, archive, restore, Manage asset page.
+ *  Brand admins and owners; owners only when the setting "Who manages assets" says so (`ownerOnly`). */
+export function canManage(user, a, ownerOnly = false) {
   if (user.role === 'owner') return true;
-  return ownerOnly ? false : legacyCanEdit(user, a);
+  return !ownerOnly && atLeast(user, 'admin');
 }
 /** Edit details: managers; Brand admins on drafts and items in review (the review queue); uploaders their own drafts. */
-export function canEdit(user, a, ownerOnly = true) {
+export function canEdit(user, a, ownerOnly = false) {
   if (canManage(user, a, ownerOnly)) return true;
-  if (!ownerOnly) return false;
   if (atLeast(user, 'admin')) return a.status === 'draft' || a.status === 'review';
   return atLeast(user, 'contributor') && a.created_by === user.email && a.status === 'draft';
 }
@@ -56,7 +52,7 @@ function canFinishUpload(user, a, ownerOnly) {
 /** The owner settings that decide the rules: { ownerOnly, requireReview }. */
 export async function policy(env) {
   const s = await getSettings(env);
-  return { ownerOnly: s.owner_only_management !== 0, requireReview: s.require_review === 1 };
+  return { ownerOnly: s.asset_managers === 1, requireReview: s.require_review === 1 };
 }
 
 /** Is "Require review before publishing" on? (Owner setting; off by default.) */
@@ -75,20 +71,20 @@ export async function loadVisible(env, user, id) {
 async function loadEditable(env, user, id) {
   const a = await loadVisible(env, user, id);
   const { ownerOnly } = await policy(env);
-  if (!canEdit(user, a, ownerOnly)) throw forbidden(ownerOnly ? (atLeast(user, 'admin') ? 'Only owners can change published or archived assets (Manage asset).' : 'You can only edit your own drafts.') : a.status === 'published' ? 'Only Brand admins can change published assets.' : 'You can only edit your own drafts.');
+  if (!canEdit(user, a, ownerOnly)) throw forbidden(atLeast(user, 'admin') ? 'Only owners can change published or archived assets (Manage asset).' : a.status === 'draft' ? 'You can only edit your own drafts.' : 'Only Brand admins and owners can change this asset (Manage asset).');
   return a;
 }
-/** Versions, extra files: owners (or, with the setting off, the earlier editors). */
+/** Versions, extra files: Brand admins and owners (owners only if the setting says so). */
 async function loadManageable(env, user, id) {
   const a = await loadVisible(env, user, id);
   const { ownerOnly } = await policy(env);
-  if (!canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Only owners can manage versions and extra files.' : 'You can only change your own drafts.');
+  if (!canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Only owners can manage versions and extra files.' : 'Only Brand admins and owners can manage versions and extra files.');
   return a;
 }
 async function loadFinishable(env, user, id) {
   const a = await loadVisible(env, user, id);
   const { ownerOnly } = await policy(env);
-  if (!canFinishUpload(user, a, ownerOnly)) throw forbidden('Only owners can change this asset\'s files.');
+  if (!canFinishUpload(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Only owners can change this asset\'s files.' : 'Only Brand admins and owners can change this asset\'s files.');
   return a;
 }
 export async function loadVersion(env, a, vid) {
@@ -178,7 +174,7 @@ export async function detail(env, user, id, ctx) {
     files: files.results.map((f) => ({ ...f, meta: parseJson(f.meta, {}) })),
     related: related.slice(0, 12),
     // The asset page shows workflow buttons only on drafts and items in review (the review queue); everything else is
-    // in Manage asset (owners). `mine`: the uploader (submit / withdraw).
+    // in Manage asset (Brand admins and owners; the page shows only a small "Manage" link). `mine`: the uploader (submit / withdraw).
     can: {
       edit: editable, manage, publish: atLeast(user, 'admin'), archive: pol.ownerOnly ? user.role === 'owner' : atLeast(user, 'admin'),
       submit: (editable || a.created_by === user.email) && a.status === 'draft' && atLeast(user, 'contributor'),
@@ -191,11 +187,11 @@ export async function detail(env, user, id, ctx) {
   };
 }
 
-/** Manage asset (owners): the asset page's data plus every version and the asset's own guidelines. */
+/** Manage asset (Brand admins and owners): the asset page's data plus every version and the asset's own guidelines. */
 export async function manageDetail(env, user, id, ctx) {
   const a = await loadVisible(env, user, id).catch(() => null);
   const { ownerOnly } = await policy(env);
-  if (!a || !canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Managing assets is for owners.' : 'You can\'t manage this asset.');
+  if (!a || !canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Managing assets is for owners.' : 'Managing assets is for Brand admins and owners.');
   const d = await detail(env, user, id, ctx);
   d.versions = (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results.map(versionView);
   d.guidelines = (await env.DB.prepare("SELECT id, scope, scope_key, title, updated_at FROM guidelines WHERE archived_at IS NULL AND ((scope = 'asset' AND scope_key = ?) OR (scope = 'type' AND scope_key = ?)) ORDER BY scope, sort, title").bind(a.id, a.type).all()).results;
@@ -348,7 +344,7 @@ export async function updateAsset(env, user, id, b) {
   return { ok: true };
 }
 
-// role 'manage': owners with "Only owners manage assets" on (the default), Brand admins with it off.
+// role 'manage': Brand admins and owners (the default), owners only with "Who manages assets" set to Owners only.
 const TRANSITIONS = {
   submit: { from: ['draft'], to: 'review', role: 'contributor' },
   withdraw: { from: ['review'], to: 'draft', role: 'contributor' },
@@ -359,11 +355,11 @@ const TRANSITIONS = {
   restore: { from: ['archived'], to: 'draft', role: 'manage' },
 };
 
-async function transition(env, user, a, action, note, { requireReview = false, ownerOnly = true } = {}) {
+async function transition(env, user, a, action, note, { requireReview = false, ownerOnly = false } = {}) {
   const t = TRANSITIONS[action];
   if (!t) throw bad('Unknown action.');
   const role = t.role === 'manage' ? (ownerOnly ? 'owner' : 'admin') : t.role;
-  if (!atLeast(user, role)) throw forbidden(role === 'owner' ? 'Only owners can do that (Manage asset).' : role === 'admin' ? 'Only Brand admins can do that.' : 'You can\'t do that.');
+  if (!atLeast(user, role)) throw forbidden(role === 'owner' ? 'Only owners can do that (Manage asset).' : role === 'admin' ? (t.role === 'manage' ? 'Only Brand admins and owners can do that (Manage asset).' : 'Only Brand admins can do that.') : 'You can\'t do that.');
   if (t.role === 'contributor' && !atLeast(user, 'admin') && a.created_by !== user.email) throw forbidden('You can only submit your own drafts.');
   if (!t.from.includes(a.status)) throw bad(`A ${a.status} asset can't be ${action === 'approve' ? 'approved' : action + 'ed'}.`);
   if (action === 'approve' && a.status === 'draft' && requireReview) throw bad('Review is required before publishing: submit it for review first.');
@@ -401,7 +397,7 @@ export async function bulk(env, user, b, ctx) {
     try {
       const a = await loadVisible(env, user, id);
       if (patch) {
-        if (!canEdit(user, a, pol.ownerOnly)) throw forbidden(pol.ownerOnly && atLeast(user, 'admin') ? 'Published: only owners can change it.' : 'Not yours to edit.');
+        if (!canEdit(user, a, pol.ownerOnly)) throw forbidden(atLeast(user, 'admin') ? 'Published: only owners can change it.' : 'Not yours to edit.');
         if (Object.keys(fields).length) await env.DB.prepare(`UPDATE assets SET ${Object.keys(fields).map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`).bind(...Object.values(fields), user.email, nowIso(), a.id).run();
         const stmts = [];
         for (const t of cleanTags(patch.add_tags)) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)').bind(a.id, t));
