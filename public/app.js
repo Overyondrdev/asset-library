@@ -4,8 +4,9 @@ import {
   $, $$, api, applyStyles, can, closeX, debounce, devAs, esc, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, grid, html,
   ICON, initials, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
   ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeByPath, typeLabel, TYPES, BACKGROUNDS, hooks, bgClass,
-  copyText, feedbackAsset, inView, setVertical, shareUrl, loadMine, addToMyCollection, thumbHtml, confirmDialog,
+  copyText, feedbackAsset, inView, setVertical, shareUrl, loadMine, addToMyCollection, thumbHtml, confirmDialog, isDocument,
 } from './js/core.js';
+import { bindCompare, compareFits, compareHtml } from './js/compare.js';
 import { featuredAssets, isRecent, RECENT_DAYS, sortAssets as sortBy, SORTS } from './js/rules.js';
 import { ALL, assetIdFromPath, assetPath, BRAND_COLOURS, inVertical, QUICK_TYPES, quickTypeCounts, VERTICAL_KEYS, VERTICALS, verticalLabel } from './js/verticals.js';
 
@@ -594,7 +595,7 @@ async function coloursView() {
 // ---------- collections ----------
 function collectionCards(cols) {
   return html`<ul class="grid" aria-label="Collections">${cols.map((c) => html`<li><a class="tile" href="/collections/${c.slug}" data-link>
-    <div class="thumb ${c.cover && c.cover.vector ? `contain ${bgClass({ type: 'logo', is_vector: true, best_on: c.cover.best_on })}` : c.type_hint === 'font' ? 'bg-off-white' : ''}">${c.cover ? html`<img src="/files/a/${c.cover.id}/thumb${c.cover.v ? `?v=${c.cover.v}` : ''}" alt="" loading="lazy" />` : c.type_hint === 'font' && c.count ? html`<span class="font-spec" aria-hidden="true">Aa</span>` : html`<span class="placeholder">${c.count ? '' : 'Empty for now: assets appear here once imported'}</span>`}</div>
+    <div class="thumb ${c.cover && c.cover.vector ? `contain ${bgClass({ type: 'logo', is_vector: true, best_on: c.cover.best_on })}` : c.cover && isDocument(c.cover) ? 'doc' : c.type_hint === 'font' ? 'bg-off-white' : ''}">${c.cover ? html`<img src="/files/a/${c.cover.id}/thumb${c.cover.v ? `?v=${c.cover.v}` : ''}" alt="" loading="lazy" />` : c.type_hint === 'font' && c.count ? html`<span class="font-spec" aria-hidden="true">Aa</span>` : html`<span class="placeholder">${c.count ? '' : 'Empty for now: assets appear here once imported'}</span>`}</div>
     <span class="meta"><span class="t">${c.name}</span><span class="s">${plural(c.count, 'asset')}${c.type_hint ? ` · ${TYPES[c.type_hint] ? TYPES[c.type_hint].label : c.type_hint}` : ''}</span></span></a></li>`)}</ul>`;
 }
 async function collectionsView() {
@@ -611,7 +612,16 @@ async function collectionView(slug) {
   await loadCatalog();
   const c = state.collections.find((x) => x.slug === slug);
   if (!c) return notFoundView();
-  await browse({ fixedCol: c.id, title: c.name, intro: c.description, eyebrow: 'Collection', crumbs: [['/', 'Library'], ['/collections', 'Curated collections'], [null, c.name]] });
+  const crumbs = [['/', 'Library'], ['/collections', 'Curated collections'], [null, c.name]];
+  // Flyers and documents only (e.g. design options to choose from): the compare view, large and side by side.
+  const options = inView(state.catalog).filter((a) => (a.collections || []).includes(c.id)).sort((x, y) => (x.sort ?? 0) - (y.sort ?? 0) || x.title.localeCompare(y.title));
+  if (compareFits(options)) {
+    render(main, html`<div class="wrap"><ol class="crumbs" aria-label="Breadcrumb">${crumbs.map(([h, l]) => html`<li>${h ? html`<a href="${h}" data-link>${l}</a>` : l}</li>`)}</ol>
+      <div class="page-head"><div><p class="eyebrow">Collection</p><h1>${c.name}</h1>${c.description ? html`<p>${c.description}</p>` : ''}</div></div>
+      ${usageBanner()}
+      ${compareHtml(options)}</div>`);
+    bindCompare($('[data-compare]', main), options);
+  } else await browse({ fixedCol: c.id, title: c.name, intro: c.description, eyebrow: 'Collection', crumbs });
   if (can('admin')) {
     const head = $('.page-head', main);
     const b = document.createElement('button');

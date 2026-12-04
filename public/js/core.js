@@ -304,12 +304,16 @@ export function fmtLabel(type) {
   const m = { 'image/svg+xml': 'SVG', 'image/jpeg': 'JPG', 'image/png': 'PNG', 'image/tiff': 'TIFF', 'image/webp': 'WebP', 'image/heic': 'HEIC', 'application/pdf': 'PDF', 'application/zip': 'ZIP', 'application/postscript': 'EPS', 'image/gif': 'GIF', 'video/mp4': 'MP4' };
   return m[type] || (type.split('/')[1] || type).toUpperCase().slice(0, 6);
 }
+/** Flyers and documents (pages people read): shown whole, never cropped. */
+export const isDocument = (a) => !!a && (a.type === 'flyer' || a.type === 'document');
 export function thumbHtml(a, { eager = false } = {}) {
   if (a.type === 'font') {
     const fam = (a.title || '').replace(/[^\w\s-]/g, '');
     return html`<div class="thumb bg-off-white"><span class="font-spec" data-ff="'${fam}', var(--text)" aria-hidden="true">Aa</span></div>`;
   }
   if (!a.has_thumb) return html`<div class="thumb"><span class="placeholder">${a.needs_preview ? 'Preview coming: needs a web version' : 'No preview'}</span></div>`;
+  // Flyers and documents: the whole page, uncropped, on a neutral background (handbook 13: art scaled to fit).
+  if (isDocument(a)) return html`<div class="thumb doc"><img src="${thumbUrl(a)}" alt="" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="${a.width || 300}" height="${a.height || 400}" /></div>`;
   const contain = a.is_vector || a.type === 'logo' || a.type === 'icon';
   return html`<div class="thumb ${contain ? `contain ${bgClass(a)}` : ''}"><img src="${thumbUrl(a)}" alt="" loading="${eager ? 'eager' : 'lazy'}" decoding="async" width="400" height="300" /></div>`;
 }

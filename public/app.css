@@ -606,3 +606,44 @@ textarea.tall { min-height: 220px; }
 @media (max-width: 860px) {
   .manage-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Flyers and documents: whole pages, never cropped (Dec 2026) ---------- */
+/* Tiles: the portrait page scaled to fit on a neutral background (handbook 13: previews and text never overlap). */
+.thumb.doc { background: var(--mist); }
+.thumb.doc img { object-fit: contain; padding: 10px; filter: drop-shadow(0 1px 3px rgb(28 48 11 / .18)); }
+.list .thumb.doc img { padding: 6px; }
+
+/* Compare view (a curated collection of flyers or documents, e.g. design options): large, side by side. */
+.compare-head { display: grid; gap: 4px; margin-bottom: 16px; }
+.compare-head h2 { margin: 0; }
+.compare-head p { margin: 0; }
+.compare-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.cmp-card { display: grid; gap: 0; background: var(--white); border: 1px solid var(--stone); border-radius: 16px; overflow: hidden; min-width: 0; }
+.cmp-pages { display: grid; gap: 12px; padding: 16px; background: var(--mist); }
+.cmp-page { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 4px; }
+.cmp-page[hidden] { display: none; }
+.cmp-page img { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 2px 10px rgb(28 48 11 / .16); }
+.cmp-page:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
+.cmp-meta { display: grid; gap: 8px; padding: 14px 16px 16px; min-width: 0; }
+.cmp-title { font-family: var(--text); font-size: 17px; font-weight: 600; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
+.cmp-title a { color: var(--forest); text-decoration: none; }
+.cmp-title a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.cmp-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.cmp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1000px) { .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .compare-grid { grid-template-columns: 1fr; gap: 16px; } }
+
+/* The lightbox: one page as large as the screen allows, at its own ratio. */
+dialog.lightbox { width: min(1100px, calc(100vw - 24px)); }
+dialog.lightbox .lb { padding: 18px 22px 22px; display: grid; gap: 12px; }
+dialog.lightbox .dlg-head { margin-bottom: 0; }
+dialog.lightbox .dlg-head p { margin: 0; }
+.lb-fig { margin: 0; display: grid; place-items: center; background: var(--mist); border-radius: 12px; padding: 12px; }
+.lb-fig img { display: block; max-width: 100%; width: auto; height: auto; max-height: calc(100dvh - 210px); background: #fff; box-shadow: 0 2px 12px rgb(28 48 11 / .2); }
+.lb-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+@media (max-width: 640px) {
+  dialog.lightbox { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  dialog.lightbox .lb { padding: 14px 16px 16px; }
+  .lb-fig { padding: 8px; }
+  .lb-fig img { max-height: calc(100dvh - 220px); }
+}

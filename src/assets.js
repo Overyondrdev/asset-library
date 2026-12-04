@@ -110,7 +110,7 @@ export async function loadVersion(env, a, vid) {
 }
 
 // Light view of an asset for the catalogue and grids.
-function light(a, tags, cols, user) {
+function light(a, tags, cols, user, pages) {
   const out = {
     id: a.id, type: a.type, title: a.title, description: a.description.slice(0, 240), status: a.status,
     family: a.family, variant: a.variant, tags: tags || [], collections: cols || [],
@@ -123,6 +123,8 @@ function light(a, tags, cols, user) {
     mine: a.created_by === user.email, feedback_open: openForFeedback(a),
     verticals: cleanVerticals(a.verticals), universal: isUniversal(a),
   };
+  // Page images (kind 'page', e.g. both pages of a flyer): the collection page's compare view shows them large.
+  if (pages && pages.length) out.pages = pages;
   if (atLeast(user, 'admin')) out.created_by = a.created_by;
   return out;
 }
@@ -144,7 +146,13 @@ export async function catalog(env, user, scope = 'browse', vertical = '') {
   const tags = new Map(); const cols = new Map();
   for (const t of (await env.DB.prepare('SELECT asset_id, tag FROM asset_tags').all()).results) if (ids.has(t.asset_id)) (tags.get(t.asset_id) || tags.set(t.asset_id, []).get(t.asset_id)).push(t.tag);
   for (const c of (await env.DB.prepare('SELECT asset_id, collection_id FROM asset_collections').all()).results) if (ids.has(c.asset_id)) (cols.get(c.asset_id) || cols.set(c.asset_id, []).get(c.asset_id)).push(c.collection_id);
-  return rows.filter((a) => inVertical(a, vertical)).map((a) => light(a, tags.get(a.id), cols.get(a.id), user));
+  const pages = new Map();
+  for (const f of (await env.DB.prepare('SELECT id, asset_id, label, meta FROM asset_files WHERE kind = \'page\' AND archived_at IS NULL ORDER BY sort, label').all()).results) {
+    if (!ids.has(f.asset_id)) continue;
+    const m = parseJson(f.meta, {});
+    (pages.get(f.asset_id) || pages.set(f.asset_id, []).get(f.asset_id)).push({ id: f.id, label: f.label, width: m.width || null, height: m.height || null });
+  }
+  return rows.filter((a) => inVertical(a, vertical)).map((a) => light(a, tags.get(a.id), cols.get(a.id), user, pages.get(a.id)));
 }
 
 function full(a) {

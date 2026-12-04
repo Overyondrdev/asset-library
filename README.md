@@ -259,6 +259,27 @@ and preview made like the upload page's WebP ones, page images, tags, the curate
 design options", audit), as `system (seed)`, insert-only. The staging sample library has a fictional one
 (`smpflyerdraft`).
 
+## Compare view (flyers and documents)
+
+Owner's request (Dec 2026: "better previews of the flyers on the page where you pick from one of the three drafts").
+A **curated collection that holds only flyers or documents** (2 to 12, each with a preview), such as "US Education
+flyer: new design options", opens as a **compare view** instead of the tile grid (`public/js/compare.js`):
+
+- every option's page 1 **large, uncropped, at the page's own ratio**, side by side: 3 columns on desktop, 2 on
+  tablets, 1 on phones (≤ 700 px), in the collection's sort order;
+- under each: the option's name (a link to its asset page), the **Draft** badge, the number of pages, **Show page 2**
+  (`aria-pressed`; page 2 loads only then), **Open** and, for a draft open for feedback, **Give feedback** about that
+  option (the widget's `data-yfb-asset`, so comments stay per option, as on the asset page);
+- selecting a page opens it in a **lightbox** (native `<dialog>`: focus trapped and returned, Escape closes,
+  ← / → or *Previous / Next page* move between pages, full screen on phones), with alt text "<option>, page n of N";
+- images: the page images (`asset_files` kind `page`, which the catalogue now returns as `pages` with width and
+  height) at 2,048 px tall, with the 640 px thumbnail in `srcset` for 1x screens. No Cloudflare Images.
+
+**Tiles**: in every grid, list, personal collection and collection card, flyers and documents show the whole page
+(`object-fit: contain` on a neutral mist background, class `thumb doc`) instead of a 4:3 crop. Other types are
+unchanged. The staging sample library has a fictional collection "Sample flyer: design options" (`smpopt1`–`3`,
+Commercial) for `e2e/compare.spec.mjs`.
+
 ## Notifications (email)
 
 Sent by `src/notify.js` through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6),
@@ -422,7 +443,7 @@ the review setting) and `permissions.spec.mjs` (each role through the API and UI
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
 and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
 version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin
-and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) `compare.spec.mjs` (the compare view of a flyer collection at 1280/768/375 incl. the layout check, its lightbox by keyboard, flyer tiles uncropped) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
 **Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px, incl. My collections, Manage asset, Brand
 guidelines, People & roles and Manage asset as a Brand admin, and the guidelines and "Add to my collection" modals): no
 horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
