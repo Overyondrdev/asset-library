@@ -14,6 +14,7 @@ import { isStaging } from './staging.js';
 import { opsUsage, usageNow } from './usage.js';
 import { COMMON } from './http.js';
 import { trimSlashes } from './util.js';
+import { opsRoles } from './ops-roles.js';
 import { disposition, FILE_CSP } from './files.js';
 
 async function me(env, user, ctx) {
@@ -140,6 +141,8 @@ export async function handleApi(request, env, ctx, route, user) {
     if (seg[0] === 'requests' && seg.length === 2 && method === 'PATCH') return json(await L.updateRequest(env, user, seg[1], await body(), ctx));
     // Insights, people, settings
     if (R('GET', /^insights$/)) return json(await L.insights(env, user, url.searchParams.get('days')));
+    // Roles from Yondr Ops: owners only, their own session (./ops-roles.js)
+    if (seg[0] === 'ops' && seg[1] === 'roles' && seg.length === 2) return json(await opsRoles(request, env, user));
     if (R('GET', /^people$/)) return json(await L.listPeople(env, user));
     if (R('POST', /^people$/)) return json(await L.setRole(env, user, await body()));
     if (R('POST', /^people\/remove$/)) return json(await L.removeRole(env, user, await body()));

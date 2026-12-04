@@ -300,6 +300,24 @@ Manage asset (table in "Manage asset").
 Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do.
 People & roles uses the shared directory picker.
 
+### Roles from Yondr Ops
+
+Owners can also manage these roles in **Ops → People & roles** (owner's decision, 4 Dec 2026: one place for every
+portal's roles). Ops never writes this database: it calls the library's own endpoint over its service binding, with the
+owner's own `yondr_session` (nothing else of theirs), `X-Yondr-Assets: 1` and `Origin: https://ops.overyondrdev.com`
+(`src/ops-roles.js`; that origin is accepted on this path only, and no CORS is sent, so only the Ops Worker can make the
+call):
+
+| Method + path | What |
+| --- | --- |
+| `GET /api/ops/roles` | `{ portal: 'assets', roles: [{ id, label, admin }], none_label: 'Viewer (no role)', hint, people: [{ email, name, role, locked, granted_by, granted_at }] }`; owners from `OWNER_EMAILS` have `locked: 'secret'` |
+| `PUT /api/ops/roles` | `{ email, role }` (`'contributor'`, `'admin'`, `'owner'` or `null` = Viewer) → `{ ok, changed, people }` |
+
+Only **owners** may use it (Brand admins, contributors and viewers get 403; Brand admins still manage Contributors on
+People & roles here). Owners set in `OWNER_EMAILS` can't be changed (409), nobody changes their own role from Ops (403)
+and the last owner stays (409). Each change is audited (`role.set` / `role.remove`) with `"via": "ops"` and the owner who
+made it.
+
 ## Sign-in and security
 
 - Every request (pages, files, API) checks the Yondr session (`src/yondr-session.js`, an **unchanged copy** of
@@ -308,7 +326,8 @@ People & roles uses the shared directory picker.
   token-only `GET /api/ops/usage`.
 - Static files are bundled into the Worker (`scripts/build-static.mjs` → `src/static.generated.js`), so they are
   gated too, and deploys work from Claude cloud sessions.
-- CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin`. No CORS.
+- CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
+  `https://ops.overyondrdev.com`: "Roles from Yondr Ops"). No CORS.
 - CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise,
   `style-src 'self' 'unsafe-inline'` (for the feedback widget only); no inline scripts, and no inline styles in this
   app's markup (`npm run check`).
