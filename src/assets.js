@@ -4,6 +4,10 @@
 //   "Require review before publishing" (require_review) on, Brand admins can only publish assets that are In review.
 //   Viewers see published assets whose rights haven't expired. Contributors also see their own drafts.
 //   Brand admins and owners see everything (expired and archived assets flagged).
+// Managing an asset (owner setting "Only owners manage assets", owner_only_management, on by default): editing a
+// published asset, new versions, extra files, unpublish, archive and restore are for owners only (Manage asset,
+// /manage/asset/<id>). Brand admins keep the review queue (edit, approve and return drafts and items in review) and
+// the Featured flag; uploaders edit their own drafts. Off: the earlier rules (legacyCanEdit).
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, notFound } from './http.js';
 import { notifyTransitions } from './notify.js';
@@ -27,9 +31,32 @@ export function canSee(user, a) {
   if (a.status === 'published' && !isExpired(a)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
-export function canEdit(user, a) {
+/** The rule before owner-only management (still used when the owner switches the setting off). */
+export function legacyCanEdit(user, a) {
   if (atLeast(user, 'admin')) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
+}
+/** Manage: versions, extra files, editing a published asset, unpublish, archive, restore, Manage asset page. */
+export function canManage(user, a, ownerOnly = true) {
+  if (user.role === 'owner') return true;
+  return ownerOnly ? false : legacyCanEdit(user, a);
+}
+/** Edit details: managers; Brand admins on drafts and items in review (the review queue); uploaders their own drafts. */
+export function canEdit(user, a, ownerOnly = true) {
+  if (canManage(user, a, ownerOnly)) return true;
+  if (!ownerOnly) return false;
+  if (atLeast(user, 'admin')) return a.status === 'draft' || a.status === 'review';
+  return atLeast(user, 'contributor') && a.created_by === user.email && a.status === 'draft';
+}
+/** Attach a preview or web master to the current version: editors, managers, and the uploader finishing an upload. */
+function canFinishUpload(user, a, ownerOnly) {
+  return canEdit(user, a, ownerOnly) || (atLeast(user, 'contributor') && a.created_by === user.email && a.status !== 'archived');
+}
+
+/** The owner settings that decide the rules: { ownerOnly, requireReview }. */
+export async function policy(env) {
+  const s = await getSettings(env);
+  return { ownerOnly: s.owner_only_management !== 0, requireReview: s.require_review === 1 };
 }
 
 /** Is "Require review before publishing" on? (Owner setting; off by default.) */
@@ -47,7 +74,21 @@ export async function loadVisible(env, user, id) {
 }
 async function loadEditable(env, user, id) {
   const a = await loadVisible(env, user, id);
-  if (!canEdit(user, a)) throw forbidden(a.status === 'published' ? 'Only Brand admins can change published assets.' : 'You can only edit your own drafts.');
+  const { ownerOnly } = await policy(env);
+  if (!canEdit(user, a, ownerOnly)) throw forbidden(ownerOnly ? (atLeast(user, 'admin') ? 'Only owners can change published or archived assets (Manage asset).' : 'You can only edit your own drafts.') : a.status === 'published' ? 'Only Brand admins can change published assets.' : 'You can only edit your own drafts.');
+  return a;
+}
+/** Versions, extra files: owners (or, with the setting off, the earlier editors). */
+async function loadManageable(env, user, id) {
+  const a = await loadVisible(env, user, id);
+  const { ownerOnly } = await policy(env);
+  if (!canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Only owners can manage versions and extra files.' : 'You can only change your own drafts.');
+  return a;
+}
+async function loadFinishable(env, user, id) {
+  const a = await loadVisible(env, user, id);
+  const { ownerOnly } = await policy(env);
+  if (!canFinishUpload(user, a, ownerOnly)) throw forbidden('Only owners can change this asset\'s files.');
   return a;
 }
 export async function loadVersion(env, a, vid) {
@@ -63,7 +104,7 @@ function light(a, tags, cols, user) {
     family: a.family, variant: a.variant, tags: tags || [], collections: cols || [],
     orientation: a.orientation, width: a.width, height: a.height, format: a.format, is_vector: !!a.is_vector,
     has_alpha: !!a.has_alpha, best_on: parseJson(a.best_on, []), color_names: a.color_names, colors: parseJson(a.colors, []),
-    featured: !!a.featured, sort: a.sort, downloads: a.download_count, created_at: a.created_at,
+    featured: !!a.featured, featured_at: a.featured_at || null, sort: a.sort, downloads: a.download_count, created_at: a.created_at,
     published_at: a.published_at, updated_at: a.updated_at, rights_expires: a.rights_expires, expired: isExpired(a),
     contains_minors: !!a.contains_minors, folder_path: a.folder_path, v: a.current_version_id,
     has_thumb: !!(a.thumb_key || a.is_vector), needs_preview: !a.thumb_key && !a.is_vector && a.type !== 'font' && a.vid != null,
@@ -117,13 +158,13 @@ export async function detail(env, user, id, ctx) {
     env.DB.prepare('SELECT c.id, c.slug, c.name FROM asset_collections ac JOIN collections c ON c.id = ac.collection_id WHERE ac.asset_id = ? ORDER BY c.name').bind(a.id).all(),
     env.DB.prepare('SELECT id, kind, label, name, type, size, meta, sort, created_at FROM asset_files WHERE asset_id = ? AND archived_at IS NULL ORDER BY sort, label').bind(a.id).all(),
   ]);
-  const editable = canEdit(user, a);
-  const versions = editable || atLeast(user, 'admin')
-    ? (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results.map(versionView) : null;
+  const pol = await policy(env);
+  const editable = canEdit(user, a, pol.ownerOnly);
+  const manage = canManage(user, a, pol.ownerOnly);
   // Related: other variants of the same family first ("other colours of this logo"), then the same collections ("same shoot").
   const related = [];
   const seen = new Set([a.id]);
-  const push = (rows) => { for (const r of rows) if (!seen.has(r.id) && canSee(user, r) && r.status !== 'archived') { seen.add(r.id); related.push({ id: r.id, title: r.title, type: r.type, variant: r.variant, family: r.family, v: r.current_version_id, is_vector: !!r.is_vector, best_on: parseJson(r.best_on, []), status: r.status, same_family: !!(a.family && r.family === a.family) }); } };
+  const push = (rows) => { for (const r of rows) if (!seen.has(r.id) && canSee(user, r) && r.status !== 'archived') { seen.add(r.id); related.push({ id: r.id, title: r.title, type: r.type, variant: r.variant, family: r.family, v: r.current_version_id, is_vector: !!r.is_vector, best_on: parseJson(r.best_on, []), hex: (parseJson(r.colors, [])[0] || {}).hex || null, status: r.status, same_family: !!(a.family && r.family === a.family) }); } };
   if (a.family) push((await env.DB.prepare('SELECT * FROM assets WHERE family = ? ORDER BY sort, title LIMIT 24').bind(a.family).all()).results);
   const colIds = cols.results.map((c) => c.id);
   if (colIds.length && related.length < 12) {
@@ -132,14 +173,50 @@ export async function detail(env, user, id, ctx) {
   const inputInfo = version ? transformInput(version) : { problem: 'No file yet.' };
   if (ctx && ctx.waitUntil) ctx.waitUntil(env.DB.prepare('UPDATE assets SET view_count = view_count + 1 WHERE id = ?').bind(a.id).run().catch(() => {}));
   return {
-    asset: full(a), share_path: assetPath(a), version: version ? versionView(version) : null, versions,
+    asset: full(a), share_path: assetPath(a), version: version ? versionView(version) : null,
     tags: tags.results.map((t) => t.tag), collections: cols.results,
     files: files.results.map((f) => ({ ...f, meta: parseJson(f.meta, {}) })),
     related: related.slice(0, 12),
-    can: { edit: editable, publish: atLeast(user, 'admin'), archive: atLeast(user, 'admin'), submit: editable && a.status === 'draft' },
-    review_required: await reviewRequired(env),
+    // The asset page shows workflow buttons only on drafts and items in review (the review queue); everything else is
+    // in Manage asset (owners). `mine`: the uploader (submit / withdraw).
+    can: {
+      edit: editable, manage, publish: atLeast(user, 'admin'), archive: pol.ownerOnly ? user.role === 'owner' : atLeast(user, 'admin'),
+      submit: (editable || a.created_by === user.email) && a.status === 'draft' && atLeast(user, 'contributor'),
+      withdraw: a.created_by === user.email && a.status === 'review' && atLeast(user, 'contributor'),
+      feature: atLeast(user, 'admin'),
+    },
+    review_required: pol.requireReview,
+    owner_only: pol.ownerOnly,
     render: { server: !inputInfo.problem, reason: inputInfo.problem || null, vector: !!a.is_vector },
   };
+}
+
+/** Manage asset (owners): the asset page's data plus every version and the asset's own guidelines. */
+export async function manageDetail(env, user, id, ctx) {
+  const a = await loadVisible(env, user, id).catch(() => null);
+  const { ownerOnly } = await policy(env);
+  if (!a || !canManage(user, a, ownerOnly)) throw forbidden(ownerOnly ? 'Managing assets is for owners.' : 'You can\'t manage this asset.');
+  const d = await detail(env, user, id, ctx);
+  d.versions = (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results.map(versionView);
+  d.guidelines = (await env.DB.prepare("SELECT id, scope, scope_key, title, updated_at FROM guidelines WHERE archived_at IS NULL AND ((scope = 'asset' AND scope_key = ?) OR (scope = 'type' AND scope_key = ?)) ORDER BY scope, sort, title").bind(a.id, a.type).all()).results;
+  return d;
+}
+
+/** Feature (or stop featuring) assets on the home page: Brand admins and owners. { ids, featured }. */
+export async function setFeatured(env, user, b) {
+  if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins and owners can feature assets.');
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(String))].slice(0, 200) : [];
+  if (!ids.length) throw bad('Select at least one asset.');
+  const on = b.featured ? 1 : 0;
+  const done = [];
+  for (const id of ids) {
+    const a = await loadAsset(env, id);
+    if (!a || !canSee(user, a)) continue;
+    await env.DB.prepare('UPDATE assets SET featured = ?, featured_at = ?, featured_by = ? WHERE id = ?').bind(on, on ? nowIso() : null, on ? user.email : null, a.id).run();
+    done.push(a.id);
+  }
+  await audit(env.DB, user.email, on ? 'asset.feature' : 'asset.unfeature', done.length === 1 ? done[0] : null, { count: done.length });
+  return { done, featured: !!on };
 }
 
 // ---------- validation of editable fields ----------
@@ -185,7 +262,7 @@ export function fieldsFrom(b, user, { creating = false } = {}) {
   for (const k of ['focal_x', 'focal_y']) if (has(k)) { const n = Number(b[k]); if (!(n >= 0 && n <= 1)) throw bad('Focal point must be between 0 and 1.'); f[k] = n; }
   if (has('featured') || has('sort')) {
     if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins can feature or order assets.');
-    if (has('featured')) f.featured = b.featured ? 1 : 0;
+    if (has('featured')) { f.featured = b.featured ? 1 : 0; f.featured_at = f.featured ? nowIso() : null; f.featured_by = f.featured ? user.email : null; }
     if (has('sort')) f.sort = Number.isInteger(b.sort) ? b.sort : 0;
   }
   return f;
@@ -271,21 +348,23 @@ export async function updateAsset(env, user, id, b) {
   return { ok: true };
 }
 
+// role 'manage': owners with "Only owners manage assets" on (the default), Brand admins with it off.
 const TRANSITIONS = {
   submit: { from: ['draft'], to: 'review', role: 'contributor' },
   withdraw: { from: ['review'], to: 'draft', role: 'contributor' },
   approve: { from: ['draft', 'review'], to: 'published', role: 'admin' },
   return: { from: ['review'], to: 'draft', role: 'admin' },
-  unpublish: { from: ['published'], to: 'draft', role: 'admin' },
-  archive: { from: ['draft', 'review', 'published'], to: 'archived', role: 'admin' },
-  restore: { from: ['archived'], to: 'draft', role: 'admin' },
+  unpublish: { from: ['published'], to: 'draft', role: 'manage' },
+  archive: { from: ['draft', 'review', 'published'], to: 'archived', role: 'manage' },
+  restore: { from: ['archived'], to: 'draft', role: 'manage' },
 };
 
-async function transition(env, user, a, action, note, { requireReview = false } = {}) {
+async function transition(env, user, a, action, note, { requireReview = false, ownerOnly = true } = {}) {
   const t = TRANSITIONS[action];
   if (!t) throw bad('Unknown action.');
-  if (!atLeast(user, t.role)) throw forbidden(t.role === 'admin' ? 'Only Brand admins can do that.' : 'You can\'t do that.');
-  if (t.role === 'contributor' && !canEdit(user, a)) throw forbidden('You can only submit your own drafts.');
+  const role = t.role === 'manage' ? (ownerOnly ? 'owner' : 'admin') : t.role;
+  if (!atLeast(user, role)) throw forbidden(role === 'owner' ? 'Only owners can do that (Manage asset).' : role === 'admin' ? 'Only Brand admins can do that.' : 'You can\'t do that.');
+  if (t.role === 'contributor' && !atLeast(user, 'admin') && a.created_by !== user.email) throw forbidden('You can only submit your own drafts.');
   if (!t.from.includes(a.status)) throw bad(`A ${a.status} asset can't be ${action === 'approve' ? 'approved' : action + 'ed'}.`);
   if (action === 'approve' && a.status === 'draft' && requireReview) throw bad('Review is required before publishing: submit it for review first.');
   if (action === 'approve' && !a.current_version_id) throw bad('Add a file before publishing.');
@@ -302,7 +381,8 @@ async function transition(env, user, a, action, note, { requireReview = false } 
 export async function changeStatus(env, user, id, b, ctx) {
   const a = await loadVisible(env, user, id);
   const action = str(b.action, 20);
-  const status = await transition(env, user, a, action, b.note, { requireReview: await reviewRequired(env) });
+  const pol = await policy(env);
+  const status = await transition(env, user, a, action, b.note, { requireReview: pol.requireReview, ownerOnly: pol.ownerOnly });
   await notifyTransitions(env, ctx, user, [{ asset: a, action, note: str(b.note, 500) }]);
   return { status };
 }
@@ -315,12 +395,13 @@ export async function bulk(env, user, b, ctx) {
   const patch = b.patch && typeof b.patch === 'object' ? b.patch : null;
   const fields = patch ? fieldsFrom(Object.fromEntries(Object.entries(patch).filter(([k]) => !['add_tags', 'remove_tags', 'add_collections', 'remove_collections', 'title', 'type'].includes(k))), user) : {};
   const done = []; const skipped = []; const moved = [];
-  const requireReview = b.action ? await reviewRequired(env) : false;
+  const pol = await policy(env);
+  const requireReview = b.action ? pol.requireReview : false;
   for (const id of ids) {
     try {
       const a = await loadVisible(env, user, id);
       if (patch) {
-        if (!canEdit(user, a)) throw forbidden('Not yours to edit.');
+        if (!canEdit(user, a, pol.ownerOnly)) throw forbidden(pol.ownerOnly && atLeast(user, 'admin') ? 'Published: only owners can change it.' : 'Not yours to edit.');
         if (Object.keys(fields).length) await env.DB.prepare(`UPDATE assets SET ${Object.keys(fields).map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`).bind(...Object.values(fields), user.email, nowIso(), a.id).run();
         const stmts = [];
         for (const t of cleanTags(patch.add_tags)) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag) VALUES (?, ?)').bind(a.id, t));
@@ -330,7 +411,7 @@ export async function bulk(env, user, b, ctx) {
         if (stmts.length) await env.DB.batch(stmts);
       }
       if (b.action) {
-        await transition(env, user, a, str(b.action, 20), b.note, { requireReview });
+        await transition(env, user, a, str(b.action, 20), b.note, { requireReview, ownerOnly: pol.ownerOnly });
         moved.push({ asset: a, action: str(b.action, 20), note: str(b.note, 500) });
       }
       done.push(id);
@@ -345,7 +426,7 @@ export async function bulk(env, user, b, ctx) {
 }
 
 export async function newVersion(env, user, id, b) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadManageable(env, user, id);
   const max = await env.DB.prepare('SELECT COALESCE(MAX(version), 0) AS n FROM asset_versions WHERE asset_id = ?').bind(a.id).first();
   const v = await addVersion(env, user, a, b, max.n + 1);
   await audit(env.DB, user.email, 'asset.version', a.id, { version: v.version, name: v.original_name });
@@ -353,7 +434,7 @@ export async function newVersion(env, user, id, b) {
 }
 
 export async function restoreVersion(env, user, id, vid) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadManageable(env, user, id);
   const v = await loadVersion(env, a, vid);
   await env.DB.prepare('UPDATE assets SET current_version_id = ?, width = ?, height = ?, format = ?, orientation = ?, sha256 = ?, is_vector = ?, updated_by = ?, updated_at = ? WHERE id = ?')
     .bind(v.id, v.width, v.height, v.original_type, orientationOf(v.width, v.height), v.sha256, v.original_type === 'image/svg+xml' ? 1 : 0, user.email, nowIso(), a.id).run();
@@ -363,7 +444,7 @@ export async function restoreVersion(env, user, id, vid) {
 
 /** Attach thumbnail/preview/web master made later (e.g. after a server-made master). */
 export async function attachDerivatives(env, user, id, vid, b) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadFinishable(env, user, id);
   const v = await loadVersion(env, a, vid);
   const sets = {};
   for (const k of ['thumb', 'preview', 'master']) {
@@ -380,7 +461,7 @@ export async function attachDerivatives(env, user, id, vid, b) {
 
 /** Server-made web master (Cloudflare Images) for TIFF/HEIC originals up to 20 MB. Counts as one transformation. */
 export async function serverMaster(env, user, id, vid) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadFinishable(env, user, id);
   const v = await loadVersion(env, a, vid);
   if (v.master_key) return { ok: true, already: true };
   if (!TRANSFORMABLE.has(v.original_type) || v.original_size > BINDING_INPUT_LIMIT) throw bad('Cloudflare can\'t read this original. Upload a JPEG web master instead.');
@@ -393,7 +474,7 @@ export async function serverMaster(env, user, id, vid) {
 }
 
 export async function addFile(env, user, id, b) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadManageable(env, user, id);
   const u = await claimUpload(env, user, b.upload);
   const kind = ['format', 'font', 'zip', 'other'].includes(b.kind) ? b.kind : 'format';
   const ext = (u.name.match(/\.([a-z0-9]{1,6})$/i) || [])[1];
@@ -407,7 +488,7 @@ export async function addFile(env, user, id, b) {
 }
 
 export async function archiveFile(env, user, id, fid) {
-  const a = await loadEditable(env, user, id);
+  const a = await loadManageable(env, user, id);
   const r = await env.DB.prepare('UPDATE asset_files SET archived_at = ? WHERE id = ? AND asset_id = ? AND archived_at IS NULL').bind(nowIso(), String(fid), a.id).run();
   if (!r.meta || !r.meta.changes) throw notFound('File not found.');
   await audit(env.DB, user.email, 'asset.file_archive', a.id, { file: fid });

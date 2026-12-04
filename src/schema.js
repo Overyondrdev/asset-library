@@ -1,3 +1,5 @@
+import { SEED_AT, SEEDED_GUIDELINES } from './guidelines-seed.js';
+
 // D1 schema for the Yondr Asset Library (its OWN database `yondr-asset-library`, binding DB). Applied idempotently on
 // the first API request of each isolate (and by scripts/seed.mjs), so a fresh database needs no manual migration.
 // Every change must be ADDITIVE and IDEMPOTENT (`IF NOT EXISTS`; new nullable columns via ADDED_COLUMNS).
@@ -248,6 +250,48 @@ export const SCHEMA = [
     at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log(kind, recipient, ref, at)`,
+  // Brand guidelines shown in the "Brand guidelines" modal on asset pages (src/guidelines.js). The modal shows the most
+  // specific level that has any: the asset's own (scope 'asset', scope_key = asset id), else its collections'
+  // ('collection', collection id), else its type's ('type', e.g. logo). Owners edit them; never deleted (archived_at).
+  // body: plain text with "## " headings and "- " bullets, rendered escaped (no HTML). links: JSON [{ label, url }]
+  // (https only). images: JSON [{ asset_id, caption }] (library assets, shown only to people who can see them).
+  `CREATE TABLE IF NOT EXISTS guidelines (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,                -- asset | collection | type
+    scope_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    links TEXT NOT NULL DEFAULT '[]',
+    images TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT '',    -- where the content comes from (e.g. the Logo guidelines PDF)
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS guidelines_scope ON guidelines(scope, scope_key)`,
+  // Personal collections ("Add to my collection"): each person's own, private (every query is keyed by email).
+  // A collection is archived, never deleted; items are a link table (removing an item deletes only the link).
+  `CREATE TABLE IF NOT EXISTS user_collections (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    name TEXT NOT NULL,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS user_collections_email ON user_collections(email)`,
+  `CREATE TABLE IF NOT EXISTS user_collection_items (
+    collection_id TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    email TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (collection_id, asset_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS user_collection_items_email ON user_collection_items(email)`,
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.
@@ -255,6 +299,9 @@ export const ADDED_COLUMNS = [
   // Verticals (Education, Entertainment, Commercial) as a JSON array, e.g. ["education"]. NULL = universal: shown in
   // every vertical (public/js/verticals.js). Logos, fonts and colours are universal whatever is stored here.
   ['assets', 'verticals', 'TEXT'],
+  // Who featured an asset on the home page (Featured assets) and when; `featured` itself is the older column.
+  ['assets', 'featured_at', 'TEXT'],
+  ['assets', 'featured_by', 'TEXT'],
 ];
 
 let ready = null;
@@ -264,6 +311,10 @@ async function apply(db) {
     const cols = (await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name);
     if (!cols.includes(col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
   }
+  // Guidelines that already exist in the brand material (src/guidelines.js SEEDED): added once, never overwritten, so
+  // an owner's edits (or archiving one) stay.
+  await db.batch(SEEDED_GUIDELINES.map((g) => db.prepare('INSERT OR IGNORE INTO guidelines (id, scope, scope_key, title, body, links, images, source, sort, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(g.id, g.scope, g.scope_key, g.title, g.body, JSON.stringify(g.links || []), '[]', g.source || '', g.sort || 0, 'system (seed)', SEED_AT, 'system (seed)', SEED_AT)));
 }
 
 /** Create missing tables/columns once per isolate. */

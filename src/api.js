@@ -3,7 +3,9 @@
 import * as A from './assets.js';
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, json, readJson } from './http.js';
+import * as G from './guidelines.js';
 import * as L from './library.js';
+import * as M from './mine.js';
 import { findRendition, getOrCreateRendition, normalizeParams, outputSize, renditionName, transformInput } from './render.js';
 import { emailEnabled } from './notify.js';
 import { getSettings, SETTINGS, setSetting } from './settings.js';
@@ -20,7 +22,7 @@ async function me(env, user, ctx) {
   const settings = await getSettings(env);
   const out = {
     email: user.email, name: user.name, role: user.role, counts: {},
-    settings: { require_review: settings.require_review === 1 },
+    settings: { require_review: settings.require_review === 1, owner_only_management: settings.owner_only_management !== 0 },
     links: { marketing_requests: trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com') },
     staging: isStaging(env),
   };
@@ -84,6 +86,9 @@ export async function handleApi(request, env, ctx, route, user) {
     // Assets
     if (R('POST', /^assets$/)) return json(await A.createAsset(env, user, await body(), ctx), 201);
     if (R('POST', /^assets\/bulk$/)) return json(await A.bulk(env, user, await body(), ctx));
+    if (R('POST', /^assets\/featured$/)) return json(await A.setFeatured(env, user, await body()));
+    // Manage asset (owners; src/assets.js canManage)
+    if (method === 'GET' && seg[0] === 'manage' && seg[1] === 'assets' && seg[2] && seg.length === 3) return json(await A.manageDetail(env, user, seg[2], ctx));
     if (R('POST', /^uploads\/check$/)) { if (!atLeast(user, 'contributor')) throw forbidden(); return json(await A.checkHashes(env, user, (await body()).hashes)); }
     if (seg[0] === 'assets' && seg[1]) {
       const id = seg[1];
@@ -91,6 +96,7 @@ export async function handleApi(request, env, ctx, route, user) {
       if (seg.length === 2 && method === 'PATCH') return json(await A.updateAsset(env, user, id, await body()));
       if (seg[2] === 'status' && method === 'POST') return json(await A.changeStatus(env, user, id, await body(), ctx));
       if (seg[2] === 'render' && method === 'GET') return await render(request, env, user, id, ctx);
+      if (seg[2] === 'guidelines' && seg.length === 3 && method === 'GET') return json(await G.guidelinesFor(env, user, id));
       if (seg[2] === 'versions' && seg.length === 3 && method === 'POST') return json(await A.newVersion(env, user, id, await body()), 201);
       if (seg[2] === 'versions' && seg[4] === 'restore' && method === 'POST') return json(await A.restoreVersion(env, user, id, seg[3]));
       if (seg[2] === 'versions' && seg[4] === 'derivatives' && method === 'POST') return json(await A.attachDerivatives(env, user, id, seg[3], await body()));
@@ -111,6 +117,18 @@ export async function handleApi(request, env, ctx, route, user) {
     if (R('GET', /^collections$/)) return json({ collections: await L.listCollections(env, user) });
     if (R('POST', /^collections$/)) return json(await L.createCollection(env, user, await body()), 201);
     if (seg[0] === 'collections' && seg.length === 2 && method === 'PATCH') return json(await L.updateCollection(env, user, seg[1], await body()));
+    // Personal collections (each person's own)
+    if (R('GET', /^my\/collections$/)) return json({ collections: await M.listMine(env, user) });
+    if (R('POST', /^my\/collections$/)) return json(await M.createMine(env, user, await body()), 201);
+    if (seg[0] === 'my' && seg[1] === 'collections' && seg[2]) {
+      if (seg.length === 3 && method === 'PATCH') return json(await M.updateMine(env, user, seg[2], await body()));
+      if (seg[3] === 'items' && seg.length === 4 && method === 'POST') return json(await M.addToMine(env, user, seg[2], await body()));
+      if (seg[3] === 'items' && seg[4] === 'remove' && method === 'POST') return json(await M.removeFromMine(env, user, seg[2], await body()));
+    }
+    // Brand guidelines (owners edit; everyone reads them per asset above)
+    if (R('GET', /^guidelines$/)) return json({ guidelines: await G.listGuidelines(env, user) });
+    if (R('POST', /^guidelines$/)) return json(await G.createGuideline(env, user, await body()), 201);
+    if (seg[0] === 'guidelines' && seg.length === 2 && method === 'PATCH') return json(await G.updateGuideline(env, user, seg[1], await body()));
     // Downloads, searches
     if (R('GET', /^downloads\/mine$/)) return json({ downloads: await L.myDownloads(env, user) });
     if (R('POST', /^downloads$/)) return json(await L.recordClientDownload(env, user, await body()));

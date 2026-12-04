@@ -3,7 +3,7 @@
 import {
   $, $$, api, BACKGROUNDS, can, closeX, confirmDialog, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, hooks, html, ICON,
   invalidate, openDialog, plural, render, ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeLabel,
-  TYPES, debounce, badges,
+  TYPES, debounce, badges, loadCatalog,
 } from './core.js';
 import { UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
@@ -20,8 +20,15 @@ export async function manageView(main) {
   const sel = new Set();
   const edits = new Map(); // id -> { title, tags }
   const admin = can('admin');
+  const owner = state.me.role === 'owner';
+  const ownerOnly = !state.me.settings || state.me.settings.owner_only_management !== false;
+  // Who may change an asset's details here (the Worker decides; this only greys out what would be refused).
+  const editable = (a) => owner || (ownerOnly
+    ? (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft')
+    : admin || (a.mine && (a.status === 'draft' || a.status === 'review')));
+  const canArchive = owner || (!ownerOnly && admin);
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? 'Check new uploads, fix titles, tags and rights in one go, then approve them. Only published assets are visible to everyone.' : 'Your drafts and submissions. Submit them for review when they\'re ready; a Brand admin approves them.'}</p></div>
+    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Check new uploads, fix titles, tags and rights in one go, then approve them. Only published assets are visible to everyone. Feature assets to show them on everyone's home page.${owner ? ' Open one to manage it (versions, extra files, guidelines).' : ''}` : 'Your drafts and submissions. Submit them for review when they\'re ready; a Brand admin approves them.'}</p></div>
       <a class="btn primary" href="/upload" data-link>${ICON.upload} Upload</a></div>
     ${hooks.usageBanner ? hooks.usageBanner() : ''}
     <div data-batch></div>
@@ -53,10 +60,10 @@ export async function manageView(main) {
       ${list.map((a) => { const e = edits.get(a.id) || {}; return html`<tr data-row="${a.id}">
         <td><input type="checkbox" data-sel="${a.id}" aria-label="Select ${a.title}" ${sel.has(a.id) ? 'checked' : ''} /></td>
         <td>${a.type === 'font' ? html`<span class="pill">Font</span>` : a.has_thumb ? html`<a href="/a/${a.id}" data-link><img class="th ${a.is_vector ? 'contain' : ''}" src="${thumbUrl(a)}" alt="Open ${a.title}" loading="lazy" /></a>` : html`<a href="/a/${a.id}" data-link class="pill warn">Open</a>`}</td>
-        <td><label class="sr" for="t-${a.id}">Title</label><input id="t-${a.id}" class="input" data-title="${a.id}" value="${e.title ?? a.title}" ${a.mine || admin ? '' : 'disabled'} /><span class="small muted">${typeLabel(a.type)} · ${fmtLabel(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${a.folder_path ? ` · ${a.folder_path}` : ''}</span></td>
-        <td><label class="sr" for="g-${a.id}">Tags, separated by commas</label><input id="g-${a.id}" class="input" data-tags="${a.id}" value="${e.tags ?? (a.tags || []).join(', ')}" ${a.mine || admin ? '' : 'disabled'} /></td>
+        <td><label class="sr" for="t-${a.id}">Title</label><input id="t-${a.id}" class="input" data-title="${a.id}" value="${e.title ?? a.title}" ${editable(a) ? '' : 'disabled'} /><span class="small muted">${typeLabel(a.type)} · ${fmtLabel(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${a.folder_path ? ` · ${a.folder_path}` : ''}</span>${owner ? html` <a class="small" href="/manage/asset/${a.id}" data-link>Manage<span class="sr"> ${a.title}</span></a>` : ''}</td>
+        <td><label class="sr" for="g-${a.id}">Tags, separated by commas</label><input id="g-${a.id}" class="input" data-tags="${a.id}" value="${e.tags ?? (a.tags || []).join(', ')}" ${editable(a) ? '' : 'disabled'} /></td>
         <td class="small">${(a.collections || []).map(colName).filter(Boolean).join(', ') || html`<span class="muted">No collection</span>`}${a.contains_minors ? html`<br /><span class="pill warn">Students</span>` : ''}${a.expired ? html` <span class="pill danger">Expired</span>` : ''}</td>
-        <td>${badges({ ...a, expired: false }, { showStatus: true })}${admin && a.created_by ? html`<br /><span class="small muted">${a.created_by}</span>` : ''}</td>
+        <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br /><span class="small muted">${a.created_by}</span>` : ''}</td>
       </tr>`; })}
     </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}</p></div>`);
     drawBulk();
@@ -69,8 +76,10 @@ export async function manageView(main) {
       <span class="chips">${dirty ? html`<button type="button" class="btn lichen" data-save>Save changes</button>` : ''}
       ${n ? html`<button type="button" class="btn" data-bulkedit>Edit details…</button>
         ${!admin || (state.me.settings && state.me.settings.require_review && f.status !== 'review') ? html`<button type="button" class="btn lichen" data-bulkact="submit">Submit for review</button>` : ''}
-        ${admin ? html`<button type="button" class="btn lichen" data-bulkact="approve">Approve &amp; publish</button><button type="button" class="btn" data-bulkact="return">Return to draft</button><button type="button" class="btn" data-bulkact="archive">Archive</button>` : ''}
-        ${admin && f.status === 'archived' ? html`<button type="button" class="btn" data-bulkact="restore">Restore</button>` : ''}
+        ${admin ? html`<button type="button" class="btn lichen" data-bulkact="approve">Approve &amp; publish</button><button type="button" class="btn" data-bulkact="return">Return to draft</button>
+          <button type="button" class="btn" data-feature="1">Feature on home</button><button type="button" class="btn" data-feature="0">Stop featuring</button>` : ''}
+        ${canArchive ? html`<button type="button" class="btn" data-bulkact="archive">Archive</button>` : ''}
+        ${canArchive && f.status === 'archived' ? html`<button type="button" class="btn" data-bulkact="restore">Restore</button>` : ''}
         <button type="button" class="btn" data-clearsel>Clear</button>` : ''}</span>`);
   };
   const refresh = async () => {
@@ -124,6 +133,13 @@ export async function manageView(main) {
         await refresh();
       }
       if (b.hasAttribute('data-bulkedit')) bulkEditDialog([...sel], collections, async () => { await refresh(); });
+      if (b.dataset.feature) {
+        const on = b.dataset.feature === '1';
+        const r = await api('assets/featured', { method: 'POST', body: { ids: [...sel], featured: on } });
+        toast(on ? `Featured ${plural(r.done.length, 'asset')} on the home page.` : `Stopped featuring ${plural(r.done.length, 'asset')}.`);
+        sel.clear();
+        await refresh();
+      }
     } catch (err) { showError(err); }
   });
   draw();
@@ -414,5 +430,227 @@ export async function settingsView(main) {
       if (hooks.refreshHeader) await hooks.refreshHeader();
       settingsView(main);
     } catch (err) { showError(err); }
+  });
+}
+
+// ---------- Manage asset (owners) ----------
+// Everything that used to be on the asset page for editors: status and workflow, details and guidance, verticals,
+// the Featured flag, focal point, web preview, versions, extra files (the approved alternates people can pick in the
+// download panel) and this asset's own brand guidelines. The Worker allows it to owners only (src/assets.js canManage),
+// or, with the owner setting "Only owners manage assets" off, to the earlier editors.
+export async function manageAssetView(main, id) {
+  let d;
+  try { d = await api(`manage/assets/${id}`); } catch (e) {
+    if (e.status === 403 || e.status === 404) {
+      render(main, html`<div class="wrap"><div class="empty section" data-owners-only><p class="eyebrow">Manage asset</p><h1>Owners only</h1><p>Managing assets (versions, extra files, details of published assets, archiving) is for owners. Ask an owner if something needs changing.</p><a class="btn primary" href="/a/${encodeURIComponent(id)}" data-link>Open the asset</a></div></div>`);
+      return;
+    }
+    throw e;
+  }
+  const { assetPath, VERTICAL_KEYS: VK, VERTICALS: VS, UNIVERSAL_TYPES: UT } = await import('./verticals.js');
+  const { fileUrl, runWorkflow, workflowActions, verticalsText } = await import('./detail.js');
+  const a = d.asset; const v = d.version;
+  const reload = () => { invalidate(); manageAssetView(main, id); };
+  const needsPreview = v && !v.has_preview && !a.is_vector && a.type !== 'font';
+  const cfOk = v && ['image/tiff', 'image/heic', 'image/heif', 'image/jpeg', 'image/png', 'image/webp'].includes(v.original_type) && v.original_size <= 20 * 1024 * 1024;
+  const canFocal = !a.is_vector && a.type !== 'logo' && v && v.has_preview;
+  const acts = workflowActions(d, { manage: true });
+  const own = d.guidelines.filter((g) => g.scope === 'asset');
+  const typeG = d.guidelines.filter((g) => g.scope === 'type');
+  render(main, html`<div class="wrap" data-view-root>
+    <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/manage" data-link>Review &amp; manage</a></li><li>${a.title}</li></ol>
+    <div class="page-head"><div><p class="eyebrow">Manage asset · owners</p><h1>${a.title}${a.variant ? ` · ${a.variant}` : ''}</h1>
+      <p>${badges({ ...a }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''} <span class="small muted">${typeLabel(a.type)} · last changed ${fmtDate(a.updated_at)}${a.created_by ? ` · uploaded by ${a.created_by}` : ''}</span></p></div>
+      <a class="btn" href="${assetPath(a)}" data-link>Open the asset page</a></div>
+    <div class="manage-grid">
+      <section class="card" aria-labelledby="ma-st"><h2 id="ma-st" class="h3">Status</h2>
+        <p class="small muted">${{ draft: 'Draft: only the uploader and Brand admins see it.', review: 'In review: waiting for a Brand admin.', published: 'Published: everyone can see and download it.', archived: 'Archived: hidden from everyone but Brand admins. Nothing is deleted.' }[a.status]}</p>
+        <div class="chips" data-acts>${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}
+          <button type="button" class="btn sm" data-feature="${a.featured ? '0' : '1'}" aria-pressed="${a.featured}">${a.featured ? 'Stop featuring on home' : 'Feature on home'}</button></div>
+      </section>
+      <section class="card" aria-labelledby="ma-dt"><h2 id="ma-dt" class="h3">Details and guidance</h2>
+        <p class="small muted">Title, description, “Use this when…”, best backgrounds, colours, rights, tags and collections.</p>
+        <p><button type="button" class="btn sm" data-edit>Edit details &amp; guidance</button></p>
+        <div class="field"><span class="label" id="vt-l">Verticals</span>
+          ${UT.includes(a.type) ? html`<p class="small muted">Logos, fonts and colours are in every vertical.</p>`
+            : html`<div class="vchips" role="group" aria-labelledby="vt-l">${VK.map((k) => html`<button type="button" class="chip" aria-pressed="${a.verticals.includes(k)}" data-vt="${k}">${VS[k].label}</button>`)}
+              <span class="small muted" data-vt-note>${a.verticals.length ? '' : 'None picked: shown in every vertical'}</span></div>`}</div>
+      </section>
+    </div>
+    ${canFocal ? html`<section class="card section" aria-labelledby="ma-fp"><h2 id="ma-fp" class="h3">Focal point</h2>
+      <p class="small muted">Select the most important part of the photo. “Fill &amp; crop” downloads keep it in view.</p>
+      <div class="focal-box"><span class="stage-img-wrap" data-imgwrap><img src="${fileUrl(a, 'preview')}" alt="${a.title}: select the focal point" data-focal-img /><span class="focal" data-focal></span></span></div>
+    </section>` : ''}
+    ${needsPreview ? html`<div class="note section">${ICON.warn}<span><b>This asset has no web preview yet</b>, so it can't be previewed or resized (the original still downloads).
+      ${cfOk ? html` <button type="button" class="btn sm" data-cfmaster>Make one with Cloudflare</button>` : ''} <label class="btn sm">Upload a JPEG web version<input type="file" accept="image/jpeg,image/png,image/webp" class="sr" data-webmaster /></label></span></div>` : ''}
+    <section class="card section" aria-labelledby="ver-h"><h2 id="ver-h" class="h3">Versions</h2>
+      <div class="tablewrap" tabindex="0" role="region" aria-label="Versions"><table><thead><tr><th scope="col">Version</th><th scope="col">File</th><th scope="col">Added</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+      ${d.versions.map((x) => html`<tr><td><b>v${x.version}</b>${v && x.id === v.id ? html` <span class="pill ok">Current</span>` : ''}</td><td>${x.original_name}<br /><span class="small muted">${fmtLabel(x.original_type)} · ${fmtBytes(x.original_size)}${x.width ? ` · ${x.width}×${x.height}` : ''}${x.note ? ` · ${x.note}` : ''}</span></td>
+        <td class="nowrap">${fmtDate(x.created_at)}</td><td class="nowrap">${v && x.id !== v.id ? html`<button type="button" class="btn sm" data-restore="${x.id}">Make current</button>` : ''} <a class="btn sm" href="${fileUrl(a, 'original', x.id, true)}" download>Download</a></td></tr>`)}
+      </tbody></table></div>
+      <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" data-newversion /></label> <span class="small muted" role="status" data-verprog></span></div>
+    </section>
+    <section class="card section" aria-labelledby="xf-h"><h2 id="xf-h" class="h3">Extra files</h2>
+      <p class="small muted">Approved alternates of this asset (EPS, PDF, AI, a PNG lockup…). People pick them under Format in the download panel.</p>
+      ${d.files.length ? html`<ul class="list">${d.files.map((f) => html`<li class="file-row"><span><b>${f.label}</b><br /><span class="s">${f.name} · ${fmtBytes(f.size)}</span></span><button type="button" class="btn sm danger" data-archivefile="${f.id}">Remove</button></li>`)}</ul>` : ''}
+      <form class="row2 section" data-addfile>
+        <div class="field"><label for="xf-label">Label</label><input id="xf-label" class="input" name="label" placeholder="e.g. EPS (print)" maxlength="80" /></div>
+        <div class="field"><label for="xf-file">File</label><input id="xf-file" class="input" type="file" name="file" required /></div>
+        <div><button class="btn sm" type="submit">Add file</button> <span class="small muted" role="status" data-fileprog></span></div>
+      </form>
+    </section>
+    <section class="card section" aria-labelledby="gd-h"><h2 id="gd-h" class="h3">Brand guidelines</h2>
+      <p class="small muted">The “Brand guidelines” button on the asset page shows this asset's own guidelines; without any, those for every ${typeLabel(a.type).toLowerCase()}; without those, “Coming soon”.</p>
+      ${own.length ? html`<ul class="list">${own.map((g) => html`<li class="file-row"><span><b>${g.title}</b><br /><span class="s">This asset · updated ${fmtDate(g.updated_at)}</span></span><button type="button" class="btn sm" data-editg="${g.id}">Edit</button></li>`)}</ul>` : ''}
+      ${typeG.length ? html`<p class="small">For every ${typeLabel(a.type).toLowerCase()}: ${typeG.map((g, i) => html`${i ? ', ' : ''}<b>${g.title}</b>`)}${own.length ? ' (not shown while this asset has its own)' : ''}. <a href="/manage/guidelines" data-link>All guidelines</a></p>` : html`<p class="small">No guidelines for every ${typeLabel(a.type).toLowerCase()} yet. <a href="/manage/guidelines" data-link>All guidelines</a></p>`}
+      <p><button type="button" class="btn sm" data-addg>${ICON.plus} Add guidelines for this asset</button></p>
+    </section>
+  </div>`);
+  const root = $('[data-view-root]', main);
+  // Focal point
+  const img = $('[data-focal-img]', root); const focal = $('[data-focal]', root);
+  const placeFocal = () => { if (focal) { focal.style.left = `${a.focal_x * 100}%`; focal.style.top = `${a.focal_y * 100}%`; } };
+  placeFocal();
+  if (img) img.addEventListener('click', async (e) => {
+    const r = img.getBoundingClientRect();
+    a.focal_x = Math.round(((e.clientX - r.left) / r.width) * 1000) / 1000;
+    a.focal_y = Math.round(((e.clientY - r.top) / r.height) * 1000) / 1000;
+    placeFocal();
+    try { await api(`assets/${a.id}`, { method: 'PATCH', body: { focal_x: a.focal_x, focal_y: a.focal_y } }); toast('Focal point saved.'); } catch (err) { showError(err); }
+  });
+  root.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    try {
+      if (b.dataset.act) { await runWorkflow(d, b.dataset.act, b); return; }
+      if (b.dataset.feature) { await api('assets/featured', { method: 'POST', body: { ids: [a.id], featured: b.dataset.feature === '1' } }); toast(b.dataset.feature === '1' ? 'Featured on the home page.' : 'No longer featured.'); reload(); }
+      if (b.hasAttribute('data-edit')) editAssetDialog(d, reload);
+      if (b.dataset.vt) {
+        b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+        const list = $$('[data-vt]', root).filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.dataset.vt);
+        await api(`assets/${a.id}`, { method: 'PATCH', body: { verticals: list } });
+        a.verticals = list; a.universal = !list.length; invalidate();
+        $('[data-vt-note]', root).textContent = list.length ? '' : 'None picked: shown in every vertical';
+        toast(list.length ? `Saved: ${verticalsText(a)}.` : 'Saved: every vertical.');
+      }
+      if (b.dataset.restore) { await api(`assets/${a.id}/versions/${b.dataset.restore}/restore`, { method: 'POST' }); toast('That version is current again.'); reload(); }
+      if (b.dataset.archivefile) { await api(`assets/${a.id}/files/${b.dataset.archivefile}/archive`, { method: 'POST' }); toast('File removed (kept in the archive).'); reload(); }
+      if (b.hasAttribute('data-addg')) guidelineDialog(null, reload, { scope: 'asset', scope_key: a.id, label: a.title });
+      if (b.dataset.editg) { const { guidelines } = await api('guidelines'); guidelineDialog(guidelines.find((g) => g.id === b.dataset.editg), reload); }
+      if (b.hasAttribute('data-cfmaster')) {
+        b.disabled = true; b.textContent = 'Making…';
+        await api(`assets/${a.id}/versions/${v.id}/master`, { method: 'POST' });
+        const im = await import('./import.js');
+        const der = await im.derivativesFromUrl(fileUrl(a, 'master'));
+        await im.attachDerivatives(a.id, v.id, { ...der, setDims: !v.width });
+        toast('Web version made.'); reload();
+      }
+    } catch (err) { showError(err); b.disabled = false; }
+  });
+  root.addEventListener('change', async (e) => {
+    const t = e.target;
+    try {
+      if (t.hasAttribute('data-newversion') && t.files[0]) {
+        const im = await import('./import.js');
+        const prog = $('[data-verprog]', root);
+        const prep = await im.prepare(t.files[0]);
+        if (prep.problem) toast(prep.problem, { error: true });
+        const ids = await im.uploadPrepared(prep, (pct) => { prog.textContent = `Uploading… ${pct}%`; });
+        await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
+        toast('New version uploaded and made current.'); reload();
+      }
+      if (t.hasAttribute('data-webmaster') && t.files[0]) {
+        const im = await import('./import.js');
+        const der = await im.derivativesFromFile(t.files[0]);
+        await im.attachDerivatives(a.id, v.id, { ...der, setDims: !v.width });
+        toast('Web version added.'); reload();
+      }
+    } catch (err) { showError(err); }
+  });
+  $('[data-addfile]', root).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const file = form.file.files[0];
+    if (!file) return;
+    try {
+      const im = await import('./import.js');
+      const prog = $('[data-fileprog]', root);
+      const fid = await im.uploadBlob(file, { name: file.name, type: file.type || im.typeFromName(file.name), role: 'file', onProgress: (p) => { prog.textContent = `${p}%`; } });
+      await api(`assets/${a.id}/files`, { method: 'POST', body: { upload: fid, label: form.label.value.trim() } });
+      toast('File added.'); reload();
+    } catch (err) { showError(err); }
+  });
+}
+
+// ---------- brand guidelines (owners) ----------
+const SCOPE_LABEL = { type: 'Every asset of a type', collection: 'A curated collection', asset: 'One asset' };
+export async function guidelinesView(main) {
+  if (state.me.role !== 'owner') { render(main, html`<div class="wrap"><div class="empty section" data-owners-only><h1>Owners only</h1><p>Brand guidelines are edited by owners. Everyone sees them with “Brand guidelines” on each asset page.</p></div></div>`); return; }
+  const [{ guidelines }] = await Promise.all([api('guidelines'), loadCatalog()]);
+  const name = (g) => (g.scope === 'type' ? (TYPES[g.scope_key] ? TYPES[g.scope_key].label : g.scope_key)
+    : g.scope === 'collection' ? (state.collections.find((c) => c.id === g.scope_key) || {}).name || g.scope_key
+      : ((state.catalog || []).find((x) => x.id === g.scope_key) || {}).title || g.scope_key);
+  render(main, html`<div class="wrap" data-view-root>
+    <div class="page-head"><div><p class="eyebrow">Owners</p><h1>Brand guidelines</h1><p>What people see with “Brand guidelines” on an asset page: the asset's own guidelines first, else its collection's, else its type's. Without any, the modal says “Coming soon”.</p></div>
+      <button type="button" class="btn primary" data-addg>${ICON.plus} Add guidelines</button></div>
+    ${guidelines.length ? html`<div class="tablewrap" tabindex="0" role="region" aria-label="Brand guidelines"><table><caption class="sr">Brand guidelines</caption><thead><tr><th scope="col">Title</th><th scope="col">For</th><th scope="col">Updated</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+      ${guidelines.map((g) => html`<tr><td><b>${g.title}</b>${g.source ? html`<br /><span class="small muted">From: ${g.source}</span>` : ''}</td><td>${SCOPE_LABEL[g.scope]}: ${name(g)}</td><td class="nowrap">${fmtDate(g.updated_at)}</td><td><button type="button" class="btn sm" data-editg="${g.id}">Edit</button></td></tr>`)}
+    </tbody></table></div>` : html`<div class="empty"><h2>No guidelines yet</h2><p>Add guidelines for a type of asset (every logo, every photo…), a collection or one asset.</p></div>`}
+  </div>`);
+  const root = $('[data-view-root]', main);
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-addg')) guidelineDialog(null, () => guidelinesView(main));
+    if (b.dataset.editg) guidelineDialog(guidelines.find((g) => g.id === b.dataset.editg), () => guidelinesView(main));
+  });
+}
+
+/** Add or edit one guideline (owners). `fixed`: { scope, scope_key, label } when adding for a known asset. */
+export function guidelineDialog(g, done, fixed = null) {
+  const scope = g ? g.scope : fixed ? fixed.scope : 'type';
+  const links = g ? g.links.map((l) => `${l.label} | ${l.url}`).join('\n') : '';
+  const images = g ? g.images.map((im) => `${im.asset_id}${im.caption ? ` | ${im.caption}` : ''}`).join('\n') : '';
+  const { dlg, close } = openDialog(html`<form class="dlg" data-gform novalidate>
+    <div class="dlg-head"><div><p class="eyebrow">Brand guidelines</p><h2 id="gf-h">${g ? `Edit ${g.title}` : 'Add guidelines'}</h2></div>${closeX}</div>
+    ${g || fixed ? html`<p class="small muted">For: ${SCOPE_LABEL[scope]}${fixed ? ` (${fixed.label})` : g ? ` (${g.scope_key})` : ''}</p>` : html`<div class="row2">
+      <div class="field"><label for="gf-scope">For</label><select id="gf-scope" class="input" name="scope">${Object.entries(SCOPE_LABEL).map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></div>
+      <div class="field" data-key-type><label for="gf-type">Type</label><select id="gf-type" class="input" name="type">${Object.entries(TYPES).map(([k, t]) => html`<option value="${k}">${t.label}</option>`)}</select></div>
+      <div class="field" data-key-col hidden><label for="gf-col">Collection</label><select id="gf-col" class="input" name="collection">${state.collections.map((c) => html`<option value="${c.id}">${c.name}</option>`)}</select></div>
+      <div class="field" data-key-asset hidden><label for="gf-asset">Asset (id from its link /a/…)</label><input id="gf-asset" class="input" name="asset" placeholder="e.g. wmdarkgreen" /></div>
+    </div>`}
+    <div class="field"><label for="gf-title">Title</label><input id="gf-title" class="input" name="title" required maxlength="160" value="${g ? g.title : ''}" /></div>
+    <div class="field"><label for="gf-body">Guidelines</label><textarea id="gf-body" class="input tall" name="body" maxlength="8000">${g ? g.body : ''}</textarea>
+      <p class="hint">Plain text. Start a line with “## ” for a heading and “- ” for a bullet. Only add rules from the brand guidelines or the brand team.</p></div>
+    <div class="field"><label for="gf-links">Links <span class="muted">(one per line: label | https://…)</span></label><textarea id="gf-links" class="input" name="links">${links}</textarea></div>
+    <div class="field"><label for="gf-images">Example images <span class="muted">(one per line: asset id | caption)</span></label><textarea id="gf-images" class="input" name="images">${images}</textarea></div>
+    <div class="field"><label for="gf-source">Source</label><input id="gf-source" class="input" name="source" maxlength="300" value="${g ? g.source : ''}" placeholder="e.g. Yondr Brand Guidelines v1.0, p. 12" /></div>
+    <p class="small field-error" role="alert" data-err></p>
+    <div class="dlg-foot">${g ? html`<button type="button" class="btn danger" data-archiveg>Archive</button>` : ''}<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div>
+  </form>`, { wide: true, labelledBy: 'gf-h' });
+  const form = $('form', dlg);
+  const sel = $('#gf-scope', form);
+  if (sel) sel.addEventListener('change', () => { $('[data-key-type]', form).hidden = sel.value !== 'type'; $('[data-key-col]', form).hidden = sel.value !== 'collection'; $('[data-key-asset]', form).hidden = sel.value !== 'asset'; });
+  const parse = (txt, k1, k2) => String(txt || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [x, ...rest] = l.split('|'); return { [k1]: x.trim(), [k2]: rest.join('|').trim() }; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const body = { title: fd.get('title'), body: fd.get('body'), source: fd.get('source'),
+      links: parse(fd.get('links'), 'label', 'url').map((l) => (l.url ? l : { label: l.label, url: l.label })),
+      images: parse(fd.get('images'), 'asset_id', 'caption') };
+    try {
+      if (g) await api(`guidelines/${g.id}`, { method: 'PATCH', body });
+      else {
+        const sc = fixed ? fixed.scope : fd.get('scope');
+        const key = fixed ? fixed.scope_key : sc === 'type' ? fd.get('type') : sc === 'collection' ? fd.get('collection') : String(fd.get('asset') || '').trim();
+        await api('guidelines', { method: 'POST', body: { ...body, scope: sc, scope_key: key } });
+      }
+      close(); toast('Guidelines saved.'); done();
+    } catch (err) { $('[data-err]', form).textContent = err.message; }
+  });
+  const ab = $('[data-archiveg]', form);
+  if (ab) ab.addEventListener('click', async () => {
+    if (!(await confirmDialog('Archive these guidelines?', 'They stop showing on asset pages. Nothing is deleted.', { ok: 'Archive', danger: true }))) return;
+    try { await api(`guidelines/${g.id}`, { method: 'PATCH', body: { archive: true } }); close(); toast('Guidelines archived.'); done(); } catch (err) { showError(err); }
   });
 }

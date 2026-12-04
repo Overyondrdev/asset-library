@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { TEST_PEOPLE } from '../src/test-people.js';
+import { SEEDED_GUIDELINES } from '../src/guidelines-seed.js';
 import { collectionRows, FONTS, fontRows, LOGO, logoRows, RIGHTS, sha, woffName, zip, zipKeyOf, zipReadme } from './seed-data.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -145,6 +146,12 @@ export function buildFixture() {
       ...extra.tags.map((t) => ['asset_tags', { asset_id: id, tag: t }]),
     ]);
   }
+  // The brand guidelines the live library starts with (src/guidelines-seed.js), so the modal shows the same content.
+  add(SEEDED_GUIDELINES.map((g) => ['guidelines', { id: g.id, scope: g.scope, scope_key: g.scope_key, title: g.title, body: g.body, links: JSON.stringify(g.links || []), images: '[]', source: g.source || '', sort: g.sort || 0, created_by: 'staging-seed', created_at: NOW, updated_by: 'staging-seed', updated_at: NOW }]));
+  // An approved alternate file on one wordmark (a generated sample PDF), so the download panel shows such a choice.
+  const altPdf = samplePdf('Yondr wordmark: Dark Green (sample PDF)');
+  blobs.push({ key: 'sample/files/yondr-dark-green.pdf', type: 'application/pdf', bytes: altPdf });
+  add([['asset_files', { id: 'wmdarkgreenpdf', asset_id: 'wmdarkgreen', kind: 'format', label: 'PDF (print)', key: 'sample/files/yondr-dark-green.pdf', name: 'yondr-dark-green.pdf', type: 'application/pdf', size: altPdf.length, meta: '{}', sort: 1, created_by: 'staging-seed', created_at: NOW }]]);
   return { data, blobs };
 }
 
