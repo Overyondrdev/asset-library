@@ -317,10 +317,27 @@ async function apply(db) {
     .bind(g.id, g.scope, g.scope_key, g.title, g.body, JSON.stringify(g.links || []), '[]', g.source || '', g.sort || 0, 'system (seed)', SEED_AT, 'system (seed)', SEED_AT)));
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** apply(), retried: D1 now and then answers "internal error" for a moment (seen 4 Dec 2026). */
+export async function applyWithRetry(db, { tries = 3, wait = sleep } = {}) {
+  for (let i = 1; ; i++) {
+    try { return await apply(db); } catch (e) {
+      if (i >= tries) throw e;
+      await wait(150 * i * i);
+    }
+  }
+}
 /** Create missing tables/columns once per isolate. */
 export function ensureSchema(db) {
-  if (!ready) ready = apply(db).catch((e) => { ready = null; throw e; });
+  if (!ready) ready = applyWithRetry(db).catch((e) => { ready = null; throw e; });
   return ready;
+}
+/**
+ * For ordinary requests: the schema already exists in production, so a failed check must not take the site down.
+ * Logs and carries on; the next request tries again. (Staging tools and the Ops token still await ensureSchema.)
+ */
+export async function ensureSchemaSoft(db) {
+  try { await ensureSchema(db); } catch (e) { console.error('schema check failed; serving anyway', e); }
 }
 /** For tests: forget that the schema was applied (each test uses a fresh database). */
 export function resetSchemaCache() { ready = null; }

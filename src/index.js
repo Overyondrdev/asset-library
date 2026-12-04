@@ -11,7 +11,7 @@ import { currentUser, roleOf } from './auth.js';
 import { maybeRunDaily, runDaily } from './daily.js';
 import { serveFiles } from './files.js';
 import { COMMON, csrfProblem, json } from './http.js';
-import { ensureSchema } from './schema.js';
+import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { opsUsage } from './usage.js';
@@ -89,7 +89,7 @@ export default {
       }
 
       if (isApi || path.startsWith('/files/')) {
-        await ensureSchema(env.DB);
+        await ensureSchemaSoft(env.DB);
         user.role = await roleOf(env, user.email);
       }
       if (isApi) maybeRunDaily(env, ctx); // once a UTC day, in the background (src/daily.js)
