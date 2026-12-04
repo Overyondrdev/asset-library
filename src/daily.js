@@ -4,7 +4,7 @@
 //   - Rights expiring within 14 days: one email per person (the uploader, Brand admins and owners) listing the
 //     published assets whose rights end in the next 14 days, once per asset and expiry date (src/notify.js).
 import { brandAdmins, notify } from './notify.js';
-import { nowIso, today } from './util.js';
+import { nowIso, quietly, today } from './util.js';
 
 export const EXPIRY_WARN_DAYS = 14;
 let checkedDay = null; // per isolate: today's check already happened here
@@ -23,7 +23,9 @@ export function maybeRunDaily(env, ctx) {
   const day = today();
   if (checkedDay === day) return;
   checkedDay = day;
-  const p = claimToday(env, day).then((mine) => (mine ? runDaily(env, ctx) : null)).catch((e) => console.error('daily jobs', e && e.stack));
+  // If the claim itself fails (a D1 hiccup), this isolate checks again on a later request instead of skipping the day.
+  const p = claimToday(env, day).catch((e) => { if (checkedDay === day) checkedDay = null; throw e; })
+    .then((mine) => (mine ? runDaily(env, ctx) : null)).catch((e) => console.error('daily jobs', e && e.stack));
   if (ctx && ctx.waitUntil) ctx.waitUntil(p);
 }
 /** For tests and the staging reset: forget that this isolate checked today. */
@@ -69,7 +71,8 @@ export async function expiryReminders(env) {
     if (!sent.length) continue;
     emails++;
     // One log row per asset, so tomorrow's run skips them (notify() logged the email itself without a ref).
-    await env.DB.batch(fresh.map((a) => env.DB.prepare("INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES ('expiring', ?, ?, NULL, ?)").bind(person, `${a.id}:${a.rights_expires}`, nowIso())));
+    // A failure here is logged and the next person still gets theirs.
+    await quietly('expiry log', () => env.DB.batch(fresh.map((a) => env.DB.prepare("INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES ('expiring', ?, ?, NULL, ?)").bind(person, `${a.id}:${a.rights_expires}`, nowIso()))));
   }
   return { assets: assets.length, emails };
 }
