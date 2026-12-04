@@ -55,7 +55,8 @@ async function route() {
   } catch (e) {
     if (seq !== routeSeq) return;
     showError(e);
-    render(main, html`<div class="wrap"><div class="empty section"><h1>That didn't work</h1><p>${e.message || 'Something went wrong.'}</p><a class="btn primary" href="/" data-link>Back to the library</a></div></div>`);
+    render(main, html`<div class="wrap"><div class="empty section"><h1>That didn't work</h1><p>${e.message || 'Something went wrong.'}</p><button class="btn primary" type="button" data-retry>Try again</button> <a class="btn" href="/" data-link>Back to the library</a></div></div>`);
+    $('[data-retry]', main).addEventListener('click', () => route());
   }
   if (seq === routeSeq) { keepVertical(path); focusMain(); }
 }

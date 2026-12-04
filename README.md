@@ -210,6 +210,19 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
 - Workflow: Draft → In review → Published → Archived. Nothing is hard-deleted. `notify_log` records who was emailed
   about what (for the "at most once" rules below); `settings` also holds `job:daily` (the day the daily jobs last ran).
 
+**Brief hiccups** (`src/util.js` `retry`/`quietly`; the 4 Dec 2026 incident). A passing D1 or R2 error doesn't show an
+error page:
+- the schema check is retried and never fails an ordinary request (`ensureSchemaSoft`);
+- the role lookup and every `GET`/`HEAD` on `/api/*` and `/files/*` are tried up to 3 times. Renders are not, because
+  they can create a counted rendition. A 404 or 403 is an answer, not retried;
+- the download count is written after the file is read, so a retry doesn't count it twice;
+- what follows a saved change never fails it: a failure is logged and the change stands. That covers audit,
+  notifications and their log, the download and view counts, and the daily job. If the daily job can't claim the
+  day, a later request tries again;
+- changes are never retried;
+- the app retries reads twice on a network error or a 5xx, and its error pages offer **Try again**
+  (`test/schema-retry.test.js`, `test/resilience.test.js`).
+
 ## Review before publishing (owner setting)
 
 **Settings & usage → Require review before publishing** (`require_review`, owners only, audited). **Off by default**,

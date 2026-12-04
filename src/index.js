@@ -15,7 +15,7 @@ import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { opsUsage } from './usage.js';
-import { safeEqual } from './util.js';
+import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+)$/;
@@ -93,13 +93,17 @@ export default {
         user.role = await roleOf(env, user.email);
       }
       if (isApi) maybeRunDaily(env, ctx); // once a UTC day, in the background (src/daily.js)
+      // Reads only read, so a passing D1 or R2 hiccup is tried again (3 tries, src/util.js) instead of an error page.
+      // Not renders (they can create a counted rendition) and never changes: those run once and show the result.
+      const read = (method === 'GET' || method === 'HEAD') && !/^\/api\/assets\/[^/]+\/render$/.test(path);
+      const once = (fn) => (read ? retry(fn, { label: `${method} ${path}` }) : fn());
       if (isApi) {
         const problem = csrfProblem(request, env);
         if (problem) return json({ error: problem }, 403);
-        return await handleApi(request, env, ctx, path.slice('/api/'.length), user);
+        return await once(() => handleApi(request, env, ctx, path.slice('/api/'.length), user));
       }
       if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed' }, 405);
-      if (path.startsWith('/files/')) return await serveFiles(request, env, user, path, ctx);
+      if (path.startsWith('/files/')) return await once(() => serveFiles(request, env, user, path, ctx));
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html');

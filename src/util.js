@@ -31,9 +31,32 @@ export function str(v, max = 2000) {
 
 export const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 
+/** The audit entry follows the change it records: a failure is logged and never fails the change (see quietly). */
 export async function audit(db, actor, action, target, detail = {}) {
-  await db.prepare('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)')
-    .bind(nowIso(), actor, action, target == null ? null : String(target), JSON.stringify(detail)).run();
+  await quietly('audit', () => db.prepare('INSERT INTO audit (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)')
+    .bind(nowIso(), actor, action, target == null ? null : String(target), JSON.stringify(detail)).run());
+}
+
+// Staying up through brief hiccups (4 Dec 2026: a passing D1 "internal error" failed sign-ins).
+//   retry():   essential READS are tried again briefly (3 tries, 100/400 ms). Never wrap a write that would repeat
+//              its effect. HttpErrors (404, 403…) are answers, not hiccups: they are passed on at once.
+//   quietly(): what follows a saved change (audit, emails, download/view counts, daily jobs) never fails the request:
+//              the error is logged and the change stands. Otherwise people see an error, try again and act twice.
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function retry(fn, { tries = 3, base = 100, wait = sleep, label = 'read' } = {}) {
+  for (let i = 1; ; i++) {
+    try { return await fn(); } catch (e) {
+      if ((e && e.name === 'HttpError') || (e && Number.isInteger(e.status) && e.status < 500) || i >= tries) throw e;
+      console.warn(`${label} failed (try ${i} of ${tries}); retrying`, String((e && e.message) || e));
+      await wait(base * i * i);
+    }
+  }
+}
+export async function quietly(label, fn, fallback = undefined) {
+  try { return await fn(); } catch (e) {
+    console.error(`${label} failed; carrying on`, String((e && e.message) || e));
+    return fallback;
+  }
 }
 
 /** Constant-time string comparison (for tokens). */

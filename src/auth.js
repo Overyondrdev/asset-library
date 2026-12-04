@@ -1,5 +1,6 @@
 import { stagingTestUser } from './staging.js';
 import { yondrUser } from './yondr-session.js';
+import { retry } from './util.js';
 
 // Identity: the Yondr Google sign-in session (yondr_session cookie on .overyondrdev.com, issued by
 // auth.overyondrdev.com and verified by ./yondr-session.js). There is no Cloudflare Access fallback.
@@ -41,7 +42,8 @@ export function ownerList(env) {
 export async function roleOf(env, email) {
   if (!email) return 'viewer';
   if (ownerList(env).includes(email)) return 'owner';
-  const row = await env.DB.prepare('SELECT role FROM roles WHERE email = ?').bind(email).first();
+  // Every API request needs this read: a passing D1 hiccup is retried (src/util.js).
+  const row = await retry(() => env.DB.prepare('SELECT role FROM roles WHERE email = ?').bind(email).first(), { label: 'role' });
   return row && RANK[row.role] != null ? row.role : 'viewer';
 }
 

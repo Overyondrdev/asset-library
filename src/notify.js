@@ -15,7 +15,7 @@
 //   request_answer  request answered / closed           → the requester
 //   expiring        rights expire within 14 days (daily) → the uploader, Brand admins and owners (once per asset and date)
 import { captureEmails, isStaging } from './staging.js';
-import { nowIso, trimSlashes } from './util.js';
+import { nowIso, quietly, retry, trimSlashes } from './util.js';
 
 export const RESEND_API = 'https://api.resend.com/emails/batch';
 export const emailEnabled = (env) => env.EMAIL_ENABLED === 'on' && !!env.RESEND_API_KEY;
@@ -36,7 +36,9 @@ export const displayName = (user) => (user && user.name) || nameFromEmail(user &
 
 /** Brand admins and owners (D1 roles + the OWNER_EMAILS secret). */
 export async function brandAdmins(env) {
-  const rows = (await env.DB.prepare("SELECT email FROM roles WHERE role IN ('admin', 'owner')").all()).results.map((r) => r.email);
+  // Addresses notifications after a change is saved: retried, and the owners alone if D1 still fails.
+  const rows = await quietly('brand admins', async () => (await retry(() => env.DB.prepare("SELECT email FROM roles WHERE role IN ('admin', 'owner')").all(), { label: 'brand admins' }))
+    .results.map((r) => r.email), []);
   const owners = String(env.OWNER_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   return [...new Set([...rows, ...owners])];
 }
@@ -48,12 +50,16 @@ async function alreadySent(env, kind, recipient, ref, sinceIso) {
   return !!row;
 }
 
+/** Never throws: it follows a change that is already saved, so a failure is logged and the change stands. */
+export async function notify(env, ctx, to, n) {
+  return quietly('notify', () => notifyUnsafe(env, ctx, to, n), []);
+}
 /**
  * Tell people about something. `n` = { kind, actor (email or null), subject, title, text, path, cta, actionNeeded,
  * items?: [{ label, path, note? }], quote?, why, once?: { ref, minutes? } }. With `once`, each person gets it at most
  * once per ref (within `minutes`, if given). Returns the recipients (after dropping the actor and unknown addresses).
  */
-export async function notify(env, ctx, to, n) {
+async function notifyUnsafe(env, ctx, to, n) {
   let people = [...new Set(to.map((e) => String(e || '').trim().toLowerCase()))].filter((e) => e && e !== n.actor && allowed(env, e));
   if (n.once) {
     const since = n.once.minutes ? new Date(Date.now() - n.once.minutes * 60000).toISOString() : null;
@@ -127,11 +133,15 @@ const quoteTitle = (t) => `“${String(t || 'Untitled').slice(0, 120)}”`;
 const WHY_ADMIN = 'You get this because you are a Brand admin or owner of the Yondr Asset Library.';
 const WHY_UPLOADER = 'You get this because you uploaded this asset to the Yondr Asset Library.';
 
+/** Never throws: it follows a change that is already saved, so a failure is logged and the change stands. */
+export async function notifyTransitions(env, ctx, user, done) {
+  return quietly('notifyTransitions', () => notifyTransitionsUnsafe(env, ctx, user, done), undefined);
+}
 /**
  * After status changes: `done` = [{ asset, action, note }] (one call can be a bulk action). Submissions go to Brand
  * admins (at most one email per submitter every 15 minutes); approvals and returns to each uploader, grouped.
  */
-export async function notifyTransitions(env, ctx, user, done) {
+async function notifyTransitionsUnsafe(env, ctx, user, done) {
   const by = displayName(user);
   const submitted = done.filter((d) => d.action === 'submit');
   if (submitted.length) {
@@ -180,8 +190,12 @@ export async function notifyTransitions(env, ctx, user, done) {
 
 const REQ_LABEL = { open: 'Open', in_progress: 'In progress', done: 'Done', declined: 'Declined' };
 
-/** A new "Can't find it?" request → Brand admins and owners. */
+/** Never throws: it follows a change that is already saved, so a failure is logged and the change stands. */
 export async function notifyNewRequest(env, ctx, user, r) {
+  return quietly('notifyNewRequest', () => notifyNewRequestUnsafe(env, ctx, user, r), undefined);
+}
+/** A new "Can't find it?" request → Brand admins and owners. */
+async function notifyNewRequestUnsafe(env, ctx, user, r) {
   await notify(env, ctx, await brandAdmins(env), {
     kind: 'request_new', actor: user.email, actionNeeded: true, quote: r.details || null,
     subject: `Asset request: ${r.what}`, title: `${displayName(user)} is looking for an asset`,
@@ -190,8 +204,12 @@ export async function notifyNewRequest(env, ctx, user, r) {
   });
 }
 
-/** A request answered (new reply) or closed → the requester. */
+/** Never throws: it follows a change that is already saved, so a failure is logged and the change stands. */
 export async function notifyRequestAnswered(env, ctx, user, r) {
+  return quietly('notifyRequestAnswered', () => notifyRequestAnsweredUnsafe(env, ctx, user, r), undefined);
+}
+/** A request answered (new reply) or closed → the requester. */
+async function notifyRequestAnsweredUnsafe(env, ctx, user, r) {
   const status = REQ_LABEL[r.status] || r.status;
   await notify(env, ctx, [r.email], {
     kind: 'request_answer', actor: user.email, quote: r.response || null,

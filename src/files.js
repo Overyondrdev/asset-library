@@ -74,11 +74,13 @@ export async function serveFiles(request, env, user, path, ctx) {
     else if (which === 'preview') key = v.preview_key || v.thumb_key || (v.original_type === 'image/svg+xml' ? v.original_key : null);
     else key = v.thumb_key || v.preview_key || (v.original_type === 'image/svg+xml' ? v.original_key : null);
     if (!key) return notFound();
-    if (dl && which === 'original') {
+    // The file first, then the download count: a retried read (src/index.js) doesn't count a download twice.
+    const res = await stream(request, env, key, { type, name, dl, immutable: vid === useVid });
+    if (dl && which === 'original' && res.status < 300) {
       const p = logDownload(env, user, a, { kind: 'original', version_id: v.id, format: 'original', width: v.width, height: v.height, bytes: v.original_size });
-      if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => {})); else await p;
+      if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch((e) => console.error('download log', e && e.message))); else await p.catch(() => {});
     }
-    return stream(request, env, key, { type, name, dl, immutable: vid === useVid });
+    return res;
   }
   m = path.match(/^\/files\/f\/([a-z0-9]{4,24})$/);
   if (m) {
@@ -86,11 +88,12 @@ export async function serveFiles(request, env, user, path, ctx) {
     if (!f || (f.archived_at && !(user.role === 'admin' || user.role === 'owner'))) return notFound();
     const a = await loadAsset(env, f.asset_id);
     if (!a || !canSee(user, a)) return notFound();
-    if (dl) {
+    const res = await stream(request, env, f.key, { type: f.type, name: f.name, dl, immutable: true });
+    if (dl && res.status < 300) {
       const p = logDownload(env, user, a, { kind: f.kind === 'zip' ? 'zip' : 'file', format: (f.name.match(/\.([a-z0-9]+)$/i) || [, f.type])[1].toLowerCase(), bytes: f.size });
-      if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => {})); else await p;
+      if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch((e) => console.error('download log', e && e.message))); else await p.catch(() => {});
     }
-    return stream(request, env, f.key, { type: f.type, name: f.name, dl, immutable: true });
+    return res;
   }
   return json({ error: 'Not found' }, 404);
 }
