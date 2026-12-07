@@ -10,9 +10,10 @@
 import {
   $, $$, addToMyCollection, api, ApiError, BACKGROUNDS, closeX, confirmDialog, copyText, debounce, devAs, fmtBytes, fmtDate,
   fmtLabel, hooks, html, ICON, invalidate, MAX_SIDE, openDialog, openGuidelines, render, saveBlob, showError, STAGE_BGS,
-  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, watchComments,
+  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, siteFeedbackTab, openSiteFeedback,
 } from './core.js';
-import { annotatable, annotateAttrs, commentsSlot } from './annotate.js';
+import { annotatable } from './annotate.js';
+import { mountReview } from './review.js';
 import { assetPath, VERTICALS } from './verticals.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
@@ -27,9 +28,10 @@ export async function assetView(main, id) {
   }
   // The shareable address (/a/<id>/<slug>), whichever form of the link was opened; old links keep working.
   if (location.pathname !== d.share_path) history.replaceState(null, '', d.share_path + location.search + location.hash); // keeps ?comment=<id> (pinned comments)
-  // The feedback widget: feedback from this page is about this asset (cleared again by the router on other pages).
-  feedbackAsset(d.asset.id, feedbackLabel(d.asset));
-  if (d.asset.type === 'font') return typeView(main, d);
+  // Comments on this asset happen in its review viewer (js/review.js); the feedback widget is for the site itself, so its
+  // tab steps aside here and "Feedback about this site" opens it (README "Asset review").
+  feedbackAsset(null);
+  if (d.asset.type === 'font') { siteFeedbackTab(true); return typeView(main, d); }
   const a = d.asset;
   const t = TYPES[a.type];
   const isLogo = a.type === 'logo' || a.is_vector;
@@ -38,28 +40,34 @@ export async function assetView(main, id) {
   const sameFamily = d.related.filter((r) => r.same_family);
   const others = d.related.filter((r) => !r.same_family);
   const hasRights = a.credit || a.rights_holder || a.allowed_uses || a.rights_expires || a.people_note || a.contains_minors;
+  const reviewable = annotatable(a, d);
+  siteFeedbackTab(!reviewable);
+  const head = html`<div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
+        ${titleActions(d)}
+        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
+  const stageBar = html`<div class="stage-bar">
+          <div class="swatches" role="radiogroup" aria-label="Preview background">
+            ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${view.bg === k}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
+          </div>
+          <span class="swatch-label" data-bglabel></span>
+        </div>`;
 
   render(main, html`<div class="wrap" data-view-root>
     <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
     ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
     ${statusBanner(d)}
-    <div class="detail">
+    ${reviewable ? html`<div class="detail-head">${head}</div>
+      <div class="rv-host" data-rv-host></div>
+      ${d.pages && d.pages.length ? '' : stageBar}` : ''}
+    <div class="detail${reviewable ? ' is-reviewed' : ''}">
       <div>
-        <div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
-        ${titleActions(d)}
-        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
+        ${reviewable ? '' : html`${head}
         ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
           ${d.version && (d.version.has_preview || isLogo)
-            ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" ${raw(annotateAttrs(a, { label: isLogo ? 'Logo' : 'Image' }))} /></span>`
+            ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
             : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
         </figure>
-        <div class="stage-bar">
-          <div class="swatches" role="radiogroup" aria-label="Preview background">
-            ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${view.bg === k}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
-          </div>
-          <span class="swatch-label" data-bglabel></span>
-        </div>`}
-        ${annotatable(a, d) ? raw(commentsSlot(a, 'inline')) : ''}
+        ${stageBar}`}`}
         ${d.can.download === false ? '' : html`<a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>`}
 
         <div class="guide">
@@ -93,29 +101,29 @@ export async function assetView(main, id) {
 
         ${detailsCard(d)}
       </div>
-      ${annotatable(a, d) ? html`<div class="side">
-        <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
-        ${raw(commentsSlot(a, 'side'))}
-      </div>` : html`<aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>`}
+      <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
     </div>
     ${sameFamily.length ? html`<section class="section" aria-labelledby="fam-h"><div class="section-head"><h2 id="fam-h">${isLogo ? 'Other colours of this logo' : 'Other versions'}</h2></div>${relatedGrid(sameFamily)}</section>` : ''}
     ${others.length ? html`<section class="section" aria-labelledby="rel-h"><div class="section-head"><h2 id="rel-h">${a.type === 'photo' ? 'From the same shoot and collection' : 'Related'}</h2></div>${relatedGrid(others)}</section>` : ''}
   </div>`);
   const root = $('[data-view-root]', main);
   keyboardGrid(root);
+  // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
+  const rv = reviewable ? mountReview($('[data-rv-host]', root), d, { siteFeedback: openSiteFeedback }) : null;
 
   // Stage background
   const stage = $('[data-stage]', root);
   const setBg = (k) => {
-    if (!stage) return; // page images (e.g. a two-page flyer) have no preview background
+    if (!stage && !(rv && !(d.pages && d.pages.length))) return; // page images (e.g. a two-page flyer) have no preview background
     view.bg = k;
-    stage.className = `stage ${isLogo ? 'vector' : ''} ${k === 'checker' ? 'bg-checker' : `bg-${k}`}`;
+    if (rv) rv.setBackground(`${isLogo ? 'is-vector ' : ''}${k === 'checker' ? 'bg-checker' : `bg-${k}`}`);
+    else stage.className = `stage ${isLogo ? 'vector' : ''} ${k === 'checker' ? 'bg-checker' : `bg-${k}`}`;
     $$('[data-stagebg]', root).forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.stagebg === k)); b.tabIndex = b.dataset.stagebg === k ? 0 : -1; });
     const fit = (a.best_on || []).includes(k) || (k === 'black' && (a.best_on || []).includes('off-black'));
     $('[data-bglabel]', root).textContent = `${STAGE_LABEL[k] || BACKGROUNDS[k].label}${isLogo && (a.best_on || []).length ? (fit ? ' · recommended' : ' · not recommended for this colourway') : ''}`;
   };
   setBg(view.bg);
-  const sw = $('[data-stage] + .stage-bar [role=radiogroup]', root) || { addEventListener() {} };
+  const sw = $('.stage-bar [role=radiogroup]', root) || { addEventListener() {} };
   sw.addEventListener('click', (e) => { const b = e.target.closest('[data-stagebg]'); if (b) setBg(b.dataset.stagebg); });
   sw.addEventListener('keydown', (e) => {
     if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
@@ -128,19 +136,22 @@ export async function assetView(main, id) {
   bindJump(root);
   bindPageActions(root, d);
   downloadPanel($('[data-dl]', root), d);
-  // The Comments list is drawn by the feedback widget; if the widget can't load, say so calmly (handbook rule 13).
-  $$('[data-comments-slot]', root).forEach((slot) => watchComments(slot));
+  // "Comment on this design" (drafts open for feedback): straight to the asset.
+  root.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-rv-start]') || !rv) return;
+    const c = $('[data-canvas]', rv.root);
+    rv.root.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    if (c) c.focus({ preventScroll: true });
+    toast('Click the spot on the design your comment is about (or drag over an area).');
+  });
 }
 
 // ---------- shared bits of the asset page ----------
-const feedbackLabel = (a) => `${a.title}${a.variant ? ` · ${a.variant}` : ''}`;
-/** Attributes that make a button open the feedback widget about this asset (feedback.overyondrdev.com widget.js). */
-const feedbackButton = (a) => html`data-yfb-open data-yfb-asset="${a.id}" data-yfb-asset-label="${feedbackLabel(a)}"`;
 /** Every page of a multi-page file (e.g. both sides of a flyer), as images: viewable, not a download. */
 function pagesView(d) {
   const a = d.asset; const n = d.pages.length;
   return html`<div class="pages" data-pages role="group" aria-label="${n} pages">${d.pages.map((p, i) => html`<figure class="page-fig">
-    <img src="/files/f/${p.id}" alt="${a.title}, page ${i + 1} of ${n}" ${p.width ? html`width="${p.width}" height="${p.height}"` : ''} loading="${i ? 'lazy' : 'eager'}" decoding="async" ${raw(annotateAttrs(a, { page: i + 1, label: p.label || `Page ${i + 1}` }))} />
+    <img src="/files/f/${p.id}" alt="${a.title}, page ${i + 1} of ${n}" ${p.width ? html`width="${p.width}" height="${p.height}"` : ''} loading="${i ? 'lazy' : 'eager'}" decoding="async" />
     <figcaption class="small muted">${p.label || `Page ${i + 1}`} of ${n}</figcaption></figure>`)}</div>`;
 }
 function titleActions(d) {
@@ -215,9 +226,9 @@ function statusBanner(d) {
   const acts = workflowActions(d);
   if (a.feedback_open) {
     return html`<div class="banner green" role="status" data-workflow data-feedback-draft>${ICON.info}<div class="banner-body">
-      <p><b>Draft for review:</b> share your thoughts with the Feedback button.</p>
+      <p><b>Draft for review:</b> click anywhere on the design to comment on that spot.</p>
       <p class="small">Not approved for use yet: every member of staff can see it and comment, and it can't be downloaded until the brand team publishes it.</p>
-      <p class="chips"><button type="button" class="btn sm primary" ${feedbackButton(a)}>${ICON.chat} Give feedback on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
+      <p class="chips"><button type="button" class="btn sm primary" data-rv-start>${ICON.chat} Comment on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
   }
   return html`<div class="banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p>This asset is <b>${STATUS_LABEL[a.status]}</b>${a.status === 'archived' ? html` and hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}` : ': only its uploader and Brand admins can see it until it is approved.'}</p>
     ${acts.length ? html`<p class="chips">${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}</p>` : ''}</div></div>`;
@@ -328,7 +339,7 @@ function downloadPanel(el, d) {
     render(el, html`<div class="card dl-card" data-not-approved>
       <h2>Not approved for use yet</h2>
       <p>This design is a draft shared for comments, so it can't be downloaded. Once the brand team approves it, it is published here for everyone to use.</p>
-      <button type="button" class="btn primary block" ${feedbackButton(a)}>${ICON.chat} Give feedback</button>
+      <button type="button" class="btn primary block" data-rv-start>${ICON.chat} Comment on the design</button>
     </div>`);
     return;
   }

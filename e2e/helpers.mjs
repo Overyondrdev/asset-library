@@ -47,6 +47,15 @@ export const req = (page) => {
   };
 };
 
+/**
+ * The layout check's options for the page as it is now: asset pages hide the feedback tab (the asset review has its
+ * own tools; README "Asset review"), so there is no tab strip to keep free there.
+ */
+export async function layoutOpts(page) {
+  const hidden = await page.evaluate(() => document.documentElement.classList.contains('no-fb-tab'));
+  return hidden ? { tabStrip: { wide: 0, narrow: 0 } } : undefined;
+}
+
 /** The staging Outbox (emails the library would have sent), newest first. */
 export async function outbox(page) {
   const res = await page.context().request.get('/__staging/outbox.json');

@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { BASE, pageAs, P } from './helpers.mjs';
 import { expectCleanLayout } from './layout.mjs';
+import { layoutOpts } from './helpers.mjs';
 
 const WIDTHS = [375, 768, 1280];
 
@@ -41,6 +42,7 @@ for (const width of WIDTHS) {
       ['collections', '/collections?v=all'],
       ...['logo', 'font', 'photo', 'deck'].filter(one).map((t) => [`a ${t}`, `/a/${one(t).id}`]),
       ['a draft open for feedback', '/a/smpflyerdraft'],
+      ['the asset review demo', '/a/smprevdemo'],
       ['manage a draft open for feedback', '/manage/asset/smpflyerdraft'],
       ['not available', '/a/doesnotexist'],
       ['upload', '/upload'],
@@ -56,7 +58,7 @@ for (const width of WIDTHS) {
     for (const [label, path] of pages) {
       await page.goto(path);
       await settle(page);
-      try { await expectCleanLayout(page, `${label} (${path}) at ${width}px`); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
+      try { await expectCleanLayout(page, `${label} (${path}) at ${width}px`, await layoutOpts(page)); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
     }
     // The modals: Brand guidelines (with content, and "Coming soon") and Add to my collection.
     for (const [label, t, button] of [['guidelines', 'logo', 'Brand guidelines'], ['guidelines coming soon', 'deck', 'Brand guidelines'], ['add to my collection', 'photo', 'Add to my collection']]) {
@@ -66,7 +68,7 @@ for (const width of WIDTHS) {
       await page.getByRole('button', { name: button, exact: true }).first().click();
       await expect(page.locator('dialog[open]')).toBeVisible();
       await expect(page.locator('dialog[open]')).not.toContainText('Loading…');
-      try { await expectCleanLayout(page, `${label} modal on a ${t} at ${width}px`); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
+      try { await expectCleanLayout(page, `${label} modal on a ${t} at ${width}px`, await layoutOpts(page)); } catch (e) { problems.push(e.message.split('\n\n')[0]); }
       await page.keyboard.press('Escape');
     }
     expect(problems, problems.join('\n')).toEqual([]);

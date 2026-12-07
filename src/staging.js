@@ -16,6 +16,10 @@
 //     wordmarks and typefaces, plus a few small generated sample photos; never production files).
 //   - POST /__staging/run-daily (CI key): runs the daily jobs now (rights-expiry reminders), for the tests.
 //   - Nothing leaves staging: every email is kept in the Outbox (/__staging/outbox) instead of being sent.
+//   - "Try it as someone else" signs in on BOTH twins: the form posts to the feedback tool's twin first (its test
+//     sign-in accepts an owner coming from here, with a `return` address), which sends the browser back to
+//     /__staging/continue, whose form (submitted by /__staging/handoff.js) signs in here. Asset review comments live in
+//     the feedback tool, so both must act as the same person. "Stop acting" goes the same way.
 //   - A "STAGING · test data" ribbon on every page, and [STAGING] in the tab title.
 // Staging-only tables (staging_test_keys, staging_outbox) are created here, never in production's database.
 import { json } from './http.js';
@@ -186,6 +190,11 @@ export async function loadFixture(request, env) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const PAGE_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+// The feedback tool's staging twin: "Try it as someone else" signs in there too (asset review comments live there).
+export const FEEDBACK_TWIN = 'https://staging-feedback.overyondrdev.com';
+const TOOLS_CSP = PAGE_CSP.replace("form-action 'self'", `form-action 'self' ${FEEDBACK_TWIN}`).replace("default-src 'none';", "default-src 'none'; script-src 'self';");
+/** Submits the one form on /__staging/continue (a file, so the page needs no inline script). */
+export const HANDOFF_JS = "document.addEventListener('DOMContentLoaded',function(){var f=document.querySelector('form[data-auto]');if(f)f.submit();});";
 const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' };
 
 /** Styles for the ribbon and the staging pages (a file, so the strict CSP needs no inline styles). */
@@ -211,11 +220,11 @@ export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:5
 /** The ribbon on every staging page, so nobody mistakes it for the live Asset Library. */
 export const RIBBON = '<div class="stg-ribbon" role="note" aria-label="Staging">STAGING · test data, not the live Asset Library · <a href="/__staging/outbox">Outbox</a> · <a href="/__staging/">Staging tools</a></div>';
 
-function page(title, body, status = 200) {
+function page(title, body, status = 200, csp = PAGE_CSP) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${esc(title)} · Staging · Asset Library</title><link rel="stylesheet" href="/__staging/staging.css"></head>
 <body class="stg-page">${RIBBON}<main><p class="muted"><a href="/">← Asset Library (staging)</a> · <a href="/__staging/">Staging tools</a> · <a href="/__staging/outbox">Outbox</a></p>${body}</main></body></html>`,
-  { status, headers: { ...NO_STORE, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': PAGE_CSP, 'x-frame-options': 'DENY' } });
+  { status, headers: { ...NO_STORE, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'x-frame-options': 'DENY' } });
 }
 
 /** Add the ribbon (and its stylesheet) to an HTML response. Staging only. */
@@ -246,6 +255,9 @@ export async function stagingRoute(request, env, url, signedIn, { runDaily } = {
   if (!isStaging(env)) return notFoundText();
   const path = trimSlashes(url.pathname) || '/';
   const method = request.method;
+  if (path === '/__staging/handoff.js' && (method === 'GET' || method === 'HEAD')) {
+    return new Response(method === 'HEAD' ? null : HANDOFF_JS, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' } });
+  }
   if (path === '/__staging/staging.css' && (method === 'GET' || method === 'HEAD')) {
     return new Response(method === 'HEAD' ? null : STAGING_CSS, { headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' } });
   }
@@ -287,6 +299,17 @@ export async function stagingRoute(request, env, url, signedIn, { runDaily } = {
       : json({ error: 'Please sign in.' }, 401);
   }
 
+  // Back from the feedback tool's twin: finish "Try it as someone else" (or "Stop acting") here, with one form.
+  if (path === '/__staging/continue' && method === 'GET') {
+    const as = String(url.searchParams.get('as') || '').toLowerCase();
+    const out = url.searchParams.get('do') === 'logout';
+    if (!out && !TEST_EMAILS.includes(as)) return json({ error: 'Not a staging test person.' }, 400);
+    const person = Object.values(TEST_PEOPLE).find((p) => p.email === as);
+    return page('One moment', `<h1>${out ? 'Stopping…' : `Signing in as ${esc(person.name)}…`}</h1>
+<p>${out ? 'You stopped acting as a test person on the feedback tool; now here too.' : 'Done on the feedback tool; now here, so both act as the same person.'}</p>
+<form method="post" action="/__staging/${out ? 'test-logout' : 'test-login'}" data-auto>${out ? '' : `<input type="hidden" name="as" value="${esc(as)}">`}<button type="submit">Continue</button></form>
+<script src="/__staging/handoff.js"></script>`, 200, TOOLS_CSP);
+  }
   if (path === '/__staging/outbox.json' && method === 'GET') {
     const { results } = await env.DB.prepare('SELECT id, created_at, kind, to_email, reply_to, subject, text FROM staging_outbox ORDER BY id DESC LIMIT 200').all();
     return json({ items: results });
@@ -329,14 +352,16 @@ shown. The Outbox is emptied when staging is reset.</p>${results.length
 <p>This is the <strong>staging twin</strong> of the Asset Library: the next version of the code, with fictional people and a small sample library.
 Try changes here before they go live. Nothing you do here touches the live library, and no email is sent (it goes to the <a href="/__staging/outbox">Outbox</a>).</p>
 <p class="muted">You are signed in as <strong>${esc(signedIn)}</strong>${acting ? ' (a staging test person)' : ''}.</p>
-${acting ? `<form method="post" action="/__staging/test-logout"><button type="submit" class="alt">Stop acting as ${esc(signedIn)}</button></form>` : ''}
-${owner ? `<h2>Try it as someone else</h2><p>Sign in as one of the fictional test people to see the library as their role (for 2 hours, on staging only).</p>
-<div class="row">${Object.values(TEST_PEOPLE).map((p) => `<form method="post" action="/__staging/test-login"><input type="hidden" name="as" value="${esc(p.email)}"><button type="submit">${esc(p.name)} · ${esc(p.role)}</button></form>`).join('')}</div>
+${acting ? `<form method="post" action="${FEEDBACK_TWIN}/__staging/test-logout"><input type="hidden" name="return" value="${esc(url.origin)}/__staging/continue?do=logout"><button type="submit" class="alt">Stop acting as ${esc(signedIn)}</button></form>` : ''}
+${owner ? `<h2>Try it as someone else</h2><p>Sign in as one of the fictional test people to see the library as their role (for 2 hours, on staging only).
+It signs you in on the feedback tool's staging twin too, so comments on assets (the asset review) are theirs as well.</p>
+<div class="row">${Object.values(TEST_PEOPLE).map((p) => `<form method="post" action="${FEEDBACK_TWIN}/__staging/test-login"><input type="hidden" name="as" value="${esc(p.email)}"><input type="hidden" name="return" value="${esc(url.origin)}/__staging/continue?as=${encodeURIComponent(p.email)}"><button type="submit">${esc(p.name)} · ${esc(p.role)}</button></form>`).join('')}</div>
+<p><a href="/a/smprevdemo">Open the asset review demo</a> (a sample flyer with comments, reactions and two versions).</p>
 <h2>CI keys for the end-to-end tests</h2>
 <p>The automatic tests sign in as the test people with a CI key, kept as the GitHub secret <strong>STAGING_TEST_SESSION_KEY</strong>.</p>
 ${keys.map((k) => `<div class="card row"><span><strong>${esc(k.label)}</strong> · created ${esc(k.created_at.slice(0, 10))} · last used ${esc(k.last_used_at ? k.last_used_at.replace('T', ' ').slice(0, 16) : 'never')}</span><form method="post" action="/__staging/keys"><input type="hidden" name="revoke" value="${esc(k.hash)}"><button type="submit" class="alt">Revoke</button></form></div>`).join('')}
 <form method="post" action="/__staging/keys" class="row"><label for="label">Label</label><input id="label" name="label" value="GitHub Actions" maxlength="80"><button type="submit">Create a CI key</button></form>`
-    : '<p class="muted">Owners signed in with their own account also see the test sign-in and CI key tools here.</p>'}`);
+    : '<p class="muted">Owners signed in with their own account also see the test sign-in and CI key tools here.</p>'}`, 200, TOOLS_CSP);
   }
   return json({ error: 'Not found' }, 404);
 }

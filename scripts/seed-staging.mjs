@@ -45,6 +45,57 @@ export const PHOTOS = [
   ...[1, 2, 3].map((n) => [`smpopt${n}`, `Sample flyer: design option ${n}`, 1236, 1600, [[244, 249, 209], [218, 255, 107], [157, 174, 126]][n - 1], [28, 48, 11], { type: 'flyer', tags: ['sample', 'flyer', 'option'], verticals: ['commercial'], status: 'draft', feedback_open: 1, pages: 2, collection: 'colsmpoptions', sort: n }]),
 ];
 
+// The asset review demo (README "Asset review"): a fictional two-page flyer with two versions, drawn as SVG so the
+// comments in the feedback tool's demo (yondr-feedback src/test-people.js REVIEW_DEMO) point at real things: the
+// headline under the logo, the date block, a phone number, a QR code, the footer. v2 fixes the subtitle typo and adds
+// the school's logo. Every name, date and number on it is made up.
+export const REVIEW_DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo', w: 1236, h: 1600, versions: ['vsmprevdemo1', 'vsmprevdemo2'] };
+export function demoFlyerSvg(page, version) {
+  const v2 = version === 2;
+  const W = 1236; const H = 1600;
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>
+<linearGradient id="ph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9DAE7E"/><stop offset="1" stop-color="#2A4216"/></linearGradient>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F4F9D1"/><stop offset="1" stop-color="#DAFF6B"/></linearGradient></defs>
+<rect width="${W}" height="${H}" fill="#FAFBF7"/>`;
+  const people = (x, y, s) => [0, 1, 2, 3].map((i) => `<circle cx="${x + i * 120 * s}" cy="${y}" r="${38 * s}" fill="#1C300B" opacity=".55"/><rect x="${x + i * 120 * s - 55 * s}" y="${y + 50 * s}" width="${110 * s}" height="${150 * s}" rx="${50 * s}" fill="#1C300B" opacity=".45"/>`).join('');
+  if (page === 1) {
+    return `${head}<rect width="${W}" height="580" fill="#1C300B"/>
+<text x="92" y="300" font-family="Georgia, serif" font-size="64" fill="#DAFF6B">yondr</text>
+${v2 ? '<circle cx="1062" cy="112" r="70" fill="#F4F9D1"/><text x="1062" y="128" text-anchor="middle" font-family="Georgia, serif" font-size="46" fill="#1C300B">RS</text><text x="1062" y="214" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" fill="#F4F9D1">Riverside School</text>' : ''}
+<text x="92" y="402" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">Phones away,</text>
+<text x="92" y="492" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">minds here.</text>
+<text x="96" y="548" font-family="Arial, sans-serif" font-size="34" fill="#DAFF6B">An evening for ${v2 ? 'parents' : 'parnets'} and carers</text>
+<rect x="92" y="630" width="1052" height="380" rx="28" fill="url(#ph)"/>${people(330, 770, 1)}
+<rect x="92" y="1056" width="650" height="240" rx="22" fill="#F4F9D1" stroke="#9DAE7E" stroke-width="2"/>
+<text x="130" y="1128" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#1C300B">Thursday 14 January</text>
+<text x="130" y="1180" font-family="Arial, sans-serif" font-size="28" fill="#1C300B">6.00 – 7.30 pm</text>
+<text x="130" y="1232" font-family="Arial, sans-serif" font-size="28" fill="#4F6B35">School hall (fictional sample)</text>
+<rect x="792" y="1100" width="352" height="96" rx="48" fill="#DAFF6B"/><text x="968" y="1160" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#1C300B">Reserve a place</text>
+<text x="92" y="1420" font-family="Arial, sans-serif" font-size="30" fill="#1E1E1E">Hear how a phone-free school day works, see a pouch,</text>
+<text x="92" y="1462" font-family="Arial, sans-serif" font-size="30" fill="#1E1E1E">and ask the team anything.</text>
+<text x="92" y="1560" font-family="Arial, sans-serif" font-size="22" fill="#4F6B35">Sample flyer for the staging Asset Library · version ${version} · page 1 of 2</text></svg>`;
+  }
+  // A QR-like pattern (not a real code): three finder squares and pseudo-random modules.
+  const qr = []; const N = 21; const M = 8.5; let seed = 7;
+  const finder = (r, c) => [[0, 0], [0, 14], [14, 0]].some(([fr, fc]) => r >= fr && r < fr + 7 && c >= fc && c < fc + 7 && (r === fr || r === fr + 6 || c === fc || c === fc + 6 || (r >= fr + 2 && r <= fr + 4 && c >= fc + 2 && c <= fc + 4)));
+  const inFinder = (r, c) => [[0, 0], [0, 14], [14, 0]].some(([fr, fc]) => r >= fr && r < fr + 8 && c >= fc && c < fc + 8);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    if (inFinder(r, c) ? finder(r, c) : seed % 100 < 48) qr.push(`<rect x="${(968 + c * M).toFixed(1)}" y="${(1258 + r * M).toFixed(1)}" width="${M}" height="${M}" fill="#1C300B"/>`);
+  }
+  return `${head}<text x="92" y="170" font-family="Georgia, serif" font-size="72" fill="#1C300B">What to expect</text>
+<rect x="92" y="250" width="1052" height="520" rx="28" fill="url(#sky)"/>${people(360, 430, 1.2)}
+<text x="92" y="860" font-family="Arial, sans-serif" font-size="32" fill="#1E1E1E">• A short talk from the head teacher</text>
+<text x="92" y="920" font-family="Arial, sans-serif" font-size="32" fill="#1E1E1E">• Try a Yondr pouch yourself</text>
+<text x="92" y="980" font-family="Arial, sans-serif" font-size="32" fill="#1E1E1E">• Questions and answers</text>
+<text x="92" y="1040" font-family="Arial, sans-serif" font-size="32" fill="#1E1E1E">• Tea and biscuits</text>
+<text x="92" y="1180" font-family="Arial, sans-serif" font-size="28" fill="#4F6B35">Questions before the evening?</text>
+<text x="92" y="1340" font-family="Arial, sans-serif" font-size="38" font-weight="700" fill="#1C300B">Call 0100 000 0000</text>
+<rect x="958" y="1248" width="200" height="200" fill="#fff" stroke="#D3D6C8"/>${qr.join('')}
+<rect y="1480" width="${W}" height="120" fill="#B9BDB3"/>
+<text x="92" y="1552" font-family="Arial, sans-serif" font-size="22" fill="#1E1E1E">Sample flyer for the staging Asset Library · version ${version} · page 2 of 2</text></svg>`;
+}
+
 /** A one-page PDF with a title (for the sample decks and flyers), made without dependencies. */
 export function samplePdf(title) {
   const text = String(title).replace(/[()\\]/g, '');
@@ -161,6 +212,37 @@ export function buildFixture() {
       ...extra.tags.map((t) => ['asset_tags', { asset_id: id, tag: t }]),
     ]);
   }
+  // The asset review demo: one flyer, two versions, each with its own two page images (meta.version).
+  {
+    const D = REVIEW_DEMO;
+    const pdf = samplePdf(D.title);
+    D.versions.forEach((vid, i) => {
+      const n = i + 1;
+      for (const pg of [1, 2]) {
+        const svg = Buffer.from(demoFlyerSvg(pg, n));
+        const key = `sample/review/${D.id}-v${n}-p${pg}.svg`;
+        blobs.push({ key, type: 'image/svg+xml', bytes: svg });
+        add([['asset_files', { id: `${D.id}v${n}p${pg}`, asset_id: D.id, kind: 'page', label: `Page ${pg}`, key, name: `${D.id}-v${n}-page-${pg}.svg`, type: 'image/svg+xml', size: svg.length,
+          meta: JSON.stringify({ page: pg, width: D.w, height: D.h, version: vid }), sort: pg, created_by: 'staging-seed', created_at: NOW }]]);
+      }
+      const orig = `sample/review/${D.id}-v${n}.pdf`;
+      blobs.push({ key: orig, type: 'application/pdf', bytes: pdf });
+      add([['asset_versions', { id: vid, asset_id: D.id, version: n, original_key: orig, original_name: `${D.id}-v${n}.pdf`, original_type: 'application/pdf', original_size: pdf.length,
+        preview_key: `sample/review/${D.id}-v${n}-p1.svg`, thumb_key: `sample/review/${D.id}-v${n}-p1.svg`, width: D.w, height: D.h, sha256: sha(pdf), note: n === 1 ? 'First draft' : 'Typo fixed, school logo added', created_by: COLIN,
+        created_at: new Date(Date.now() - (2 - n) * 86400000).toISOString() }]]);
+    });
+    add([
+      ['assets', {
+        id: D.id, type: 'flyer', title: D.title, description: 'A generated two-page flyer with comments, reactions and two versions, to try the asset review on staging (not a real asset).',
+        status: 'draft', current_version_id: D.versions[1], verticals: JSON.stringify(['education']), use_when: 'Trying the asset review on staging', dont_use: 'Anything real: this is a generated sample',
+        best_on: '[]', colors: '[]', color_names: '', credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, feedback_open: 1, sort: 0,
+        orientation: 'portrait', width: D.w, height: D.h, format: 'application/pdf', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(pdf),
+        created_by: COLIN, created_at: NOW, updated_by: COLIN, updated_at: NOW,
+      }],
+      ['asset_collections', { asset_id: D.id, collection_id: 'colsamples', added_at: NOW }],
+      ...['sample', 'flyer', 'review'].map((t) => ['asset_tags', { asset_id: D.id, tag: t }]),
+    ]);
+  }
   // The brand guidelines the live library starts with (src/guidelines-seed.js), so the modal shows the same content.
   add(SEEDED_GUIDELINES.map((g) => ['guidelines', { id: g.id, scope: g.scope, scope_key: g.scope_key, title: g.title, body: g.body, links: JSON.stringify(g.links || []), images: '[]', source: g.source || '', sort: g.sort || 0, created_by: 'staging-seed', created_at: NOW, updated_by: 'staging-seed', updated_at: NOW }]));
   // An approved alternate file on one wordmark (a generated sample PDF), so the download panel shows such a choice.
@@ -186,6 +268,16 @@ export const resetStaging = (key = process.env.STAGING_TEST_SESSION_KEY) => post
 /** POST /__staging/run-daily: run the daily jobs (rights-expiry reminders) now. */
 export const runDaily = (key = process.env.STAGING_TEST_SESSION_KEY) => post('/__staging/run-daily', key);
 
+/** The feedback tool's staging twin (comments for the asset review demo live there). */
+export const FEEDBACK_BASE = BASE.replace('staging-assets', 'staging-feedback');
+/** POST <feedback twin>/__staging/seed-review: the demo's fictional comments, reactions and review state. */
+export async function seedReviewDemo(key = process.env.FEEDBACK_STAGING_TEST_SESSION_KEY || process.env.STAGING_TEST_SESSION_KEY) {
+  guard(key);
+  const res = await fetch(`${FEEDBACK_BASE}/__staging/seed-review`, { method: 'POST', headers: { 'x-staging-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ assets_base: BASE }) });
+  if (!res.ok) throw new Error(`seed-review: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
 /** POST /__staging/fixture: load the sample library. */
 export async function loadFixture(key = process.env.STAGING_TEST_SESSION_KEY) {
   const { data, blobs } = buildFixture();
@@ -199,6 +291,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     console.log('reset:', JSON.stringify(await resetStaging()));
     console.log('sample library:', JSON.stringify(await loadFixture()));
+    // The asset review demo's comments live in the feedback tool's twin; skipped (with a note) if it refuses the key.
+    console.log('review demo:', JSON.stringify(await seedReviewDemo().catch((e) => ({ skipped: e.message }))));
   } catch (e) {
     console.error(e.message);
     process.exit(1);

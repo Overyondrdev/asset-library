@@ -4,8 +4,9 @@
 // has its name, the Draft badge, "Show page 2", Open (the asset page) and Give feedback (about that option, so
 // comments stay per option). Selecting a page enlarges it in an accessible lightbox (native <dialog>: focus trapped
 // and returned, Escape closes; arrow keys or the buttons move between pages). README "Compare view".
-import { $, $$, closeX, feedbackWidget, html, ICON, isDocument, openDialog, plural, render, STATUS_LABEL, thumbUrl } from './core.js';
+import { $, $$, closeX, html, ICON, isDocument, openDialog, plural, render, STATUS_LABEL, thumbUrl } from './core.js';
 import { countLabel } from './annotate.js';
+import { review } from './review-api.js';
 import { assetPath as assetPathOf } from './verticals.js';
 
 /** Does this list of assets get the compare view? Two to twelve flyers or documents, each with a preview. */
@@ -17,7 +18,6 @@ function pagesOf(a) {
   return [{ src: `/files/a/${a.id}/preview?v=${a.v || ''}`, width: a.width, height: a.height, label: 'Page 1' }];
 }
 const optionLabel = (a) => `${a.title}${a.variant ? ` (${a.variant})` : ''}`;
-const feedbackAttrs = (a) => html`data-yfb-open data-yfb-asset="${a.id}" data-yfb-asset-label="${a.title}${a.variant ? ` · ${a.variant}` : ''}"`;
 // Thumbnails are 640 px on their longest side (the upload page's encode()): their width, for srcset (1x: the thumbnail
 // is enough; 2x and the lightbox: the 2,048 px page image).
 const thumbWidth = (p) => Math.round((640 * p.width) / Math.max(p.width, p.height || p.width));
@@ -27,7 +27,7 @@ const dims = (p) => (p.width && p.height ? html`width="${p.width}" height="${p.h
 export function compareHtml(list) {
   return html`<section class="compare" data-compare aria-labelledby="cmp-h">
     <div class="compare-head"><h2 id="cmp-h">Compare the ${plural(list.length, 'option')}</h2>
-      <p class="muted">Select a page to see it full size. Open an option for its details, or give feedback on it.</p></div>
+      <p class="muted">Select a page to see it full size. Open an option to comment on it right on the design.</p></div>
     <ol class="compare-grid" aria-label="Options">${list.map((a, i) => {
       const pages = pagesOf(a); const n = pages.length; const name = optionLabel(a);
       return html`<li class="cmp-card" data-card data-option="${a.id}">
@@ -39,7 +39,7 @@ export function compareHtml(list) {
           <div class="cmp-actions">
             ${n > 1 ? html`<button type="button" class="btn sm" data-both aria-pressed="false">Show page 2</button>` : ''}
             <a class="btn sm primary" href="${assetPathOf(a)}" data-link aria-label="Open ${name}">Open</a>
-            ${a.feedback_open ? html`<button type="button" class="btn sm" ${feedbackAttrs(a)} aria-label="Give feedback on ${name}">${ICON.chat} Give feedback</button>` : ''}
+            ${a.feedback_open ? html`<a class="btn sm" href="${assetPathOf(a)}" data-link aria-label="Comment on ${name}">${ICON.chat} Comment on it</a>` : ''}
           </div>
         </div>
       </li>`;
@@ -54,9 +54,7 @@ export function compareHtml(list) {
  */
 export async function showCommentCounts(root, list) {
   try {
-    const fb = await feedbackWidget();
-    if (!fb || typeof fb.commentCounts !== 'function') return;
-    const r = await fb.commentCounts(list.map((a) => a.id));
+    const r = await review.counts(list.map((a) => a.id));
     if (!r || r.scope !== 'all') return;
     for (const a of list) {
       const slot = $(`[data-option="${a.id}"] [data-cmp-comments]`, root);
