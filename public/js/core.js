@@ -432,6 +432,46 @@ export function feedbackAsset(id, label) {
   }
 }
 
+// ---------- comments pinned to the asset (js/annotate.js; drawn by the feedback widget) ----------
+/** Wait for the widget (it loads with `defer`); resolves to window.YondrFeedback, or null after `ms`. */
+export function feedbackWidget(ms = 8000) {
+  if (window.YondrFeedback) return Promise.resolve(window.YondrFeedback);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(window.YondrFeedback || null), ms);
+    window.addEventListener('yondrfeedback:ready', () => { clearTimeout(t); resolve(window.YondrFeedback); }, { once: true });
+  });
+}
+/**
+ * The Comments slot on an asset page: the widget fills it (and marks it data-yfb-ready). If the feedback tool can't be
+ * reached, the page still works and says so, with Try again (which loads the widget again if it never arrived).
+ */
+export function watchComments(slot, wait = 8000) {
+  const box = slot.querySelector('[data-yfb-comments]');
+  if (!box) return;
+  let tries = 0;
+  const check = () => {
+    if (!box.isConnected || box.hasAttribute('data-yfb-ready')) return;
+    render(box, html`<p class="small" role="alert" data-comments-msg>Comments couldn’t be loaded. Try again.</p>
+      <button type="button" class="btn sm" data-comments-retry>Try again</button>`);
+    $('[data-comments-retry]', box).addEventListener('click', () => {
+      render(box, html`<p class="small muted" data-comments-msg>Loading comments…</p>`);
+      tries++;
+      // The widget is there but hasn't picked the list up (e.g. an older copy still cached): look again shortly.
+      if (!window.YondrFeedback) {
+        const old = document.querySelector('script[src*="/widget.js"]');
+        if (old) {
+          const s = document.createElement('script');
+          for (const at of old.attributes) s.setAttribute(at.name, at.value);
+          s.src = `${old.src.split('?')[0]}?retry=${tries}`;
+          document.body.appendChild(s);
+        }
+      }
+      setTimeout(check, wait);
+    });
+  };
+  setTimeout(check, wait);
+}
+
 export async function copyText(text, what = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(`${what} to the clipboard.`); }
   catch { toast('Couldn\'t copy. Select the text and copy it yourself.', { error: true }); }

@@ -8,10 +8,10 @@ import { expectCleanLayout } from './layout.mjs';
 test.describe.configure({ mode: 'serial' });
 const DRAFT = { id: 'smpflyerdraft', title: 'Sample flyer: Draft for feedback' };
 
-/** The feedback tab is the live widget; answer its API here so nothing from staging reaches the live feedback tool. */
+/** The feedback tab is the feedback tool's staging twin; answer its API here so these tests stay independent of it. */
 async function quietFeedback(page) {
   const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-yondr-feedback', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'content-type': 'application/json' };
-  await page.route('https://feedback.overyondrdev.com/api/**', (route) => route.request().method() === 'OPTIONS'
+  await page.route('https://*feedback.overyondrdev.com/api/**', (route) => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers: cors })
     : route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ email: P.viewer, name: 'Val Viewer', admin: false, items: [], enabled: false }) }));
 }
@@ -33,7 +33,7 @@ for (const width of [1280, 375]) {
     await expect(page.locator('[data-download]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Download options' })).toHaveCount(0);
     await expect(page.locator('[data-yfb-open][data-yfb-asset="smpflyerdraft"]').first()).toBeVisible();
-    await page.evaluate(() => Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))));
+    await page.evaluate(() => Promise.all([...document.images].map((i) => (i.loading = 'eager', i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))));
     await expectCleanLayout(page, `draft asset page at ${width}px`);
     const r = req(page);
     expect((await r.get(`/files/a/${DRAFT.id}/original?dl=1`)).status()).toBe(404);

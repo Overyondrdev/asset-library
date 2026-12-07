@@ -4,7 +4,8 @@
 // has its name, the Draft badge, "Show page 2", Open (the asset page) and Give feedback (about that option, so
 // comments stay per option). Selecting a page enlarges it in an accessible lightbox (native <dialog>: focus trapped
 // and returned, Escape closes; arrow keys or the buttons move between pages). README "Compare view".
-import { $, $$, closeX, html, ICON, isDocument, openDialog, plural, STATUS_LABEL, thumbUrl } from './core.js';
+import { $, $$, closeX, feedbackWidget, html, ICON, isDocument, openDialog, plural, render, STATUS_LABEL, thumbUrl } from './core.js';
+import { countLabel } from './annotate.js';
 import { assetPath as assetPathOf } from './verticals.js';
 
 /** Does this list of assets get the compare view? Two to twelve flyers or documents, each with a preview. */
@@ -34,7 +35,7 @@ export function compareHtml(list) {
           <img src="${p.src}" ${k || !p.width ? '' : html`srcset="${thumbUrl(a)} ${thumbWidth(p)}w, ${p.src} ${p.width}w" sizes="(max-width: 700px) 92vw, 34vw"`} alt="${name}, page ${k + 1} of ${n}" ${dims(p)} loading="${k ? 'lazy' : 'eager'}" decoding="async" /></button>`)}</div>
         <div class="cmp-meta">
           <h3 class="cmp-title"><a href="${assetPathOf(a)}" data-link>${name}</a></h3>
-          <p class="cmp-sub">${a.status !== 'published' ? html`<span class="pill warn">${STATUS_LABEL[a.status] || a.status}</span>` : ''}<span class="small muted">${plural(n, 'page')}</span></p>
+          <p class="cmp-sub">${a.status !== 'published' ? html`<span class="pill warn">${STATUS_LABEL[a.status] || a.status}</span>` : ''}<span class="small muted">${plural(n, 'page')}</span><a class="cmp-comments" href="${assetPathOf(a)}" data-link data-cmp-comments hidden></a></p>
           <div class="cmp-actions">
             ${n > 1 ? html`<button type="button" class="btn sm" data-both aria-pressed="false">Show page 2</button>` : ''}
             <a class="btn sm primary" href="${assetPathOf(a)}" data-link aria-label="Open ${name}">Open</a>
@@ -46,8 +47,27 @@ export function compareHtml(list) {
   </section>`;
 }
 
+/**
+ * Comment counts per option ("3 comments · 1 open"), for Brand admins and owners only: the feedback tool answers counts
+ * only to people who see everyone's comments (scope 'all'); everyone else sees nothing here. Quietly skipped when the
+ * feedback tool can't be reached.
+ */
+export async function showCommentCounts(root, list) {
+  try {
+    const fb = await feedbackWidget();
+    if (!fb || typeof fb.commentCounts !== 'function') return;
+    const r = await fb.commentCounts(list.map((a) => a.id));
+    if (!r || r.scope !== 'all') return;
+    for (const a of list) {
+      const slot = $(`[data-option="${a.id}"] [data-cmp-comments]`, root);
+      if (slot) { render(slot, html`${ICON.chat} ${countLabel(r.counts[a.id])}`); slot.hidden = false; }
+    }
+  } catch { /* the counts are a convenience */ }
+}
+
 /** Wire the compare view inside `root`: page-2 toggles and the lightbox. */
 export function bindCompare(root, list) {
+  showCommentCounts(root, list);
   root.addEventListener('click', (e) => {
     const both = e.target.closest('[data-both]');
     if (both) {

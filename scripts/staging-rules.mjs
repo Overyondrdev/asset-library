@@ -1,6 +1,6 @@
 // The staging guard rails as pure functions (no Node imports), shared by scripts/check-staging.mjs and the tests.
 // `cfg` is the RAW wrangler.jsonc, parsed (production at the top level, the twin under env.staging).
-export const STAGING_ONLY = ['STAGING', 'STAGING_TEST_JWK', 'STAGING_TEST_PRIVATE_JWK'];
+export const STAGING_ONLY = ['STAGING', 'STAGING_TEST_JWK', 'STAGING_TEST_PRIVATE_JWK', 'STAGING_FEEDBACK_TEST_JWK'];
 // Staging shares the account's Cloudflare Images allowance with the live library: keep its own cap this low or lower.
 export const STAGING_MAX_TRANSFORMS = 100;
 

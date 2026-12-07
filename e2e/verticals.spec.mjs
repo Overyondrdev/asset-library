@@ -1,7 +1,7 @@
 // Verticals, quick types, links to one asset and the feedback widget's asset context, through the real UI:
 // a first visit picks a vertical → the quick types under the search (with counts) → a deck → the asset page →
 // Copy link → the link opened signed out goes to the sign-in and back to the same asset → feedback from that page is
-// about that asset. The feedback widget is the live one (feedback.overyondrdev.com/widget.js), but its API is answered
+// about that asset. The feedback widget is the staging twin's (staging-feedback.overyondrdev.com/widget.js), but its API is answered
 // here, so nothing reaches the live feedback tool from staging; the test checks the payload the widget sends.
 import { expect, test } from '@playwright/test';
 import { api, BASE, KEY, P, pageAs } from './helpers.mjs';
@@ -88,7 +88,7 @@ test('the feedback widget knows which asset the page is about', async ({ browser
   const page = await pageAs(browser, P.viewer);
   const sent = [];
   const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-yondr-feedback', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'content-type': 'application/json' };
-  await page.route('https://feedback.overyondrdev.com/api/**', async (route) => {
+  await page.route('https://*feedback.overyondrdev.com/api/**', async (route) => {
     const r = route.request();
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const path = new URL(r.url()).pathname;

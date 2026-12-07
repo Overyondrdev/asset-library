@@ -144,6 +144,10 @@ export async function handleApi(request, env, ctx, route, user) {
     if (R('GET', /^insights$/)) return json(await L.insights(env, user, url.searchParams.get('days')));
     // Roles from Yondr Ops: owners only, their own session (./ops-roles.js)
     if (seg[0] === 'ops' && seg[1] === 'roles' && seg.length === 2) return json(await opsRoles(request, env, user));
+    // The feedback tool asks, as the person (their own session over its service binding; no token), which role they have
+    // here, to decide whether they see everyone's comments pinned to the library's assets (Brand admins and owners).
+    // Only the role of the session that asks; nothing else.
+    if (seg[0] === 'ops' && seg[1] === 'my-role' && seg.length === 2 && method === 'GET') return json({ portal: 'assets', role: user.role });
     if (R('GET', /^people$/)) return json(await L.listPeople(env, user));
     if (R('POST', /^people$/)) return json(await L.setRole(env, user, await body()));
     if (R('POST', /^people\/remove$/)) return json(await L.removeRole(env, user, await body()));

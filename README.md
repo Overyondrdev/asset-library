@@ -330,6 +330,36 @@ its page address; the router clears it on every other page. The feedback admin s
 images and fonts, and inline styles (the widget styles its Shadow DOM); this app's own markup still has no inline
 scripts or styles. Ops' auto-fix triage maps the project `assets` to this repository.
 
+### Comments on the asset (pinned comments)
+
+Owner's request, 7 Dec 2026: *"I want to see the feedback on the flyer itself. I want to see what part of the asset a
+comment was left on, who left it and what it is. It's important that we know the exact spot where something was left.
+… Admins and owners see everyones feedback. Regular users see their own feedback and any followup questions that
+someone left to clarify. … the majority of interaction needs to be done on the asset itself."*
+
+The pins, the composer and the threads are the feedback widget's (yondr-feedback README "Comments pinned to an
+asset"); this library only marks what can be commented on (`public/js/annotate.js`, used by `public/js/detail.js`):
+- **Every page image** of a flyer or document (`data-yfb-annotate="<asset id>"`, `data-yfb-page`, the current
+  version as `data-yfb-version`, `data-yfb-surface-label` = the page's label) and the **single preview** of a photo,
+  logo or other previewable asset (`Image` / `Logo`). Not fonts, nor items without a preview.
+- A **Comments** list (`data-yfb-comments`): beside the preview on wide screens (it stays in view while you scroll the
+  pages; the download panel above it scrolls normally), right under the preview below 1,100 px. With **Comment on
+  this** (click the spot or drag over an area; arrow keys + Enter work too), **Hide pins**, **General comment**, and
+  each comment as a button that scrolls to its pin, highlights it and opens its thread.
+- **Who sees what**: Brand admins and owners see **everyone's** comments (Open / Done / All filter; they can reply, ask
+  a follow-up question and mark a comment done or reopen it). Viewers and Contributors see **their own** comments and
+  the replies and questions on them, and answer there. The feedback tool decides, by asking this library
+  **`GET /api/ops/my-role`** as the person (its service binding forwards only their own `yondr_session`; the answer is
+  `{ portal: 'assets', role }` for that session and nothing else; no token).
+- Comments left before this (e.g. the seven on `usedufly1`) have no spot: they are listed as **General (no exact spot)**.
+  A pin left on an older version is drawn dashed ("Left on an earlier version").
+- `/a/<id>/<slug>?comment=<id>` opens the asset with that pin highlighted and its thread open (the feedback dashboard,
+  the author's emails and *My feedback* link there); the page keeps `?comment=` when it tidies its address.
+- **Compare view**: Brand admins and owners see "3 comments · 1 open" on each option (`showCommentCounts` in
+  `public/js/compare.js`, through `YondrFeedback.commentCounts`); nobody else sees counts.
+- If the feedback tool can't be reached, the page works as before and the list says *"Comments couldn't be loaded.
+  Try again."* (`watchComments` in `public/js/core.js`; Try again loads the widget again if it never arrived).
+
 ## Roles
 
 | Role | Who | Can |
@@ -377,7 +407,11 @@ made it.
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
   `https://ops.overyondrdev.com`: "Roles from Yondr Ops"). No CORS.
-- CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise,
+- `GET /api/ops/my-role` (signed in, like every API route): `{ portal: 'assets', role }` for the session that asks,
+  nothing else. The feedback tool calls it as the person over its service binding to decide who sees everyone's pinned
+  comments ("Comments on the asset"). No token.
+- CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise
+  (staging: `https://staging-feedback.overyondrdev.com` instead),
   `style-src 'self' 'unsafe-inline'` (for the feedback widget only); no inline scripts, and no inline styles in this
   app's markup (`npm run check`).
   Stored files are served with a sandboxing CSP and `nosniff`; anything not an image/PDF/video/audio/font is an
@@ -428,6 +462,11 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
   (`STAGING_TEST_JWK` / secret `STAGING_TEST_PRIVATE_JWK`) and checked with the unchanged `src/yondr-session.js`.
   `POST /__staging/test-login` hands one out to the tests (CI key) or to a real owner (**Staging tools** →
   *Try it as someone else*, 2 hours). The live library has no `STAGING`, so it never accepts one.
+- **The feedback tool's twin**: staging pages load `https://staging-feedback.overyondrdev.com/widget.js` (the HTML is
+  rewritten in `withRibbon`, and the CSP allows that host instead of the live one), so nothing from staging reaches the
+  live feedback tool. The twin asks `GET /api/ops/my-role` with its own test session, signed with ITS staging key: that
+  public key is `STAGING_FEEDBACK_TEST_JWK` (staging vars only; `npm run check:staging` refuses it in production) and is
+  accepted for this library's fictional people only.
 - **No email**: everything the library would send is kept in the **Outbox** (`/__staging/outbox`).
 - **Cloudflare Images**: the same account allowance as the live library, so staging's cap is **100** new sizes a month
   (`npm run check` refuses more). The end-to-end tests make one a run.
@@ -443,7 +482,11 @@ the review setting) and `permissions.spec.mjs` (each role through the API and UI
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
 and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
 version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin
-and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) `compare.spec.mjs` (the compare view of a flyer collection at 1280/768/375 incl. the layout check, its lightbox by keyboard, flyer tiles uncropped) and `layout.spec.mjs` (the layout check below). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) `compare.spec.mjs` (the compare view of a flyer collection at 1280/768/375 incl. the layout check, its lightbox by keyboard, flyer tiles uncropped) `layout.spec.mjs` (the layout check below) and `pinned.spec.mjs` (comments pinned to a sample flyer across both twins:
+Val pins a comment on page 1 → it is at the same spot after a reload → Colin can't see it → Bea sees both and asks a
+question → Val answers → Oscar finds the spot in the feedback dashboard and its link opens the flyer with the pin
+highlighted → counts in the compare view for Bea only → layout at 375, 768, 1280; it needs a CI key on the feedback
+twin too, `FEEDBACK_STAGING_TEST_SESSION_KEY`, defaulting to the same key, and is skipped without one). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
 **Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px, incl. My collections, Manage asset, Brand
 guidelines, People & roles and Manage asset as a Brand admin, and the guidelines and "Add to my collection" modals): no
 horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
