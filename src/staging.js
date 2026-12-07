@@ -38,7 +38,11 @@ export async function stagingTestUser(request, env) {
   const token = readCookie(request, TEST_COOKIE);
   if (!token) return null;
   // The same verification as a real session, against the staging test key instead of the Yondr sign-in's key.
-  const user = await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS });
+  // Pinned comments: the feedback tool's staging twin asks GET /api/ops/my-role as the person, forwarding ITS test
+  // session (signed with its own staging key, STAGING_FEEDBACK_TEST_JWK, a public key), so that is accepted too, for
+  // this library's fictional people only.
+  const user = await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS })
+    || (env.STAGING_FEEDBACK_TEST_JWK ? await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_FEEDBACK_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS }) : null);
   if (!user || !TEST_EMAILS.includes(user.email)) return null;
   const person = Object.values(TEST_PEOPLE).find((p) => p.email === user.email);
   return { email: user.email, name: person ? person.name : null, test: true };
@@ -220,6 +224,8 @@ export async function withRibbon(res) {
   const html = await res.text();
   if (html.includes('class="stg-ribbon"')) return new Response(html, res);
   const out = html.replace(/<title>/i, '<title>[STAGING] ')
+    // The feedback widget from the feedback tool's staging twin: nothing from staging reaches the live tool.
+    .replace('https://feedback.overyondrdev.com/widget.js', 'https://staging-feedback.overyondrdev.com/widget.js')
     .replace(/<\/head>/i, '<link rel="stylesheet" href="/__staging/staging.css" />\n</head>')
     .replace(/<body([^>]*)>/i, (m) => m + RIBBON);
   const headers = new Headers(res.headers);

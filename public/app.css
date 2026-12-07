@@ -647,3 +647,20 @@ dialog.lightbox .dlg-head p { margin: 0; }
   .lb-fig { padding: 8px; }
   .lb-fig img { max-height: calc(100dvh - 220px); }
 }
+
+/* Comments pinned to the asset (js/annotate.js): the feedback widget draws the list in this slot, under the preview. */
+.comments-slot { margin-top: 16px; }
+.comments-slot [data-comments-msg] { margin: 0 0 8px; }
+.cmp-comments { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--mist); color: var(--forest); text-decoration: none; }
+.cmp-comments .i { width: 14px; height: 14px; }
+.cmp-comments[hidden] { display: none; }
+/* Wide screens: the list beside the preview (it stays in view while you scroll the pages); the download panel above
+   it scrolls normally. Narrower: one column, the list right under the preview. */
+.side { align-self: stretch; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.side .dl { position: static; }
+.comments-side { margin-top: 0; position: sticky; top: 88px; max-height: calc(100vh - 104px); overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; }
+.comments-inline { display: none; }
+@media (max-width: 1100px) {
+  .comments-side { display: none; }
+  .comments-inline { display: block; }
+}

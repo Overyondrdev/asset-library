@@ -25,8 +25,14 @@ const PEOPLE = 'https://auth.overyondrdev.com';
 // its Shadow DOM with <style> elements, hence 'unsafe-inline' for styles only; this app's own markup has no inline
 // styles or scripts (scripts/check.mjs), and scripts stay limited to this site, the picker and the widget.
 const FEEDBACK = 'https://feedback.overyondrdev.com';
-const CSP = `default-src 'none'; script-src 'self' ${PEOPLE} ${FEEDBACK}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${FEEDBACK}; ` +
-  `font-src 'self' ${FEEDBACK}; connect-src 'self' ${PEOPLE} ${FEEDBACK}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+// The staging twin loads the feedback tool's staging twin instead (src/staging.js withRibbon), so nothing from staging
+// reaches the live feedback tool.
+export const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
+export function csp(staging = false) {
+  const fb = staging ? STAGING_FEEDBACK : FEEDBACK;
+  return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb}; ` +
+    `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+}
 const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
@@ -43,11 +49,11 @@ function fileBody(path, f) {
   if (!bytesCache.has(path)) bytesCache.set(path, Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)));
   return bytesCache.get(path);
 }
-function serveStatic(request, path) {
+function serveStatic(request, path, env = {}) {
   const f = FILES[path];
   if (!f) return notFound();
   const headers = { ...COMMON, 'content-type': f.type, 'cache-control': cacheControl(path, new URL(request.url).searchParams.has('v')), etag: f.etag };
-  if (path.endsWith('.html')) { headers['content-security-policy'] = CSP; headers['x-frame-options'] = 'DENY'; }
+  if (path.endsWith('.html')) { headers['content-security-policy'] = csp(isStaging(env)); headers['x-frame-options'] = 'DENY'; }
   if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
 }
@@ -106,7 +112,7 @@ export default {
       if (path.startsWith('/files/')) return await once(() => serveFiles(request, env, user, path, ctx));
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
-        const page = serveStatic(request, '/index.html');
+        const page = serveStatic(request, '/index.html', env);
         return isStaging(env) ? await withRibbon(page) : page; // staging: the "STAGING · test data" ribbon
       }
       return notFound();

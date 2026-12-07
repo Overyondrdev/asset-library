@@ -77,6 +77,9 @@
         "YONDR_AUTH_PUBLIC_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"BpCjLJMykOsJbtPTm63rdbw2BzRUTNTz3jj9LWqK6AM\",\"y\":\"RyW0y7Dki1BQ6GnYdD-4FPovGYfoaMmDgr21lNU7xXQ\",\"kid\":\"yondr-2026-11-26-a3a7e6\"}",
         // Public key of the staging-only test sign-in (its private key is the STAGING_TEST_PRIVATE_JWK secret).
         "STAGING_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"TfYO7M0zTuPgD-3eTzaym_180wd-XqMmv3yIZZJVWlY\",\"y\":\"jvAnyfnMFGWqMwqnU0t9V8Cz8mKn2b2R0LaaYnpQpUE\",\"kid\":\"yondr-staging-test-2026-12-03-1c83be\"}",
+        // Public key of the feedback tool's staging test sign-in: its staging twin asks GET /api/ops/my-role as the test
+        // person (pinned comments; src/staging.js stagingTestUser). Staging only (scripts/staging-rules.mjs).
+        "STAGING_FEEDBACK_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"y2rmttZK7ixdk7Kcn72dJJxOF1MUQ2r01_ysBzvJ7sg\",\"y\":\"WA6JhXpgbAJeaYs6_bqvUZgGLeEx9HzPzb69mIxIVHo\",\"kid\":\"yondr-staging-test-2026-12-03-3497a7\"}",
         "ALLOWED_EMAIL_DOMAINS": "overyondr.com",
         // Staging shares the account's Cloudflare Images allowance with the live library: at most 100 new sizes a month
         // (the end-to-end tests make one a run; scripts/staging-rules.mjs refuses more than 100).

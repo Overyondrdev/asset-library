@@ -10,8 +10,9 @@
 import {
   $, $$, addToMyCollection, api, ApiError, BACKGROUNDS, closeX, confirmDialog, copyText, debounce, devAs, fmtBytes, fmtDate,
   fmtLabel, hooks, html, ICON, invalidate, MAX_SIDE, openDialog, openGuidelines, render, saveBlob, showError, STAGE_BGS,
-  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset,
+  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, watchComments,
 } from './core.js';
+import { annotatable, annotateAttrs, commentsSlot } from './annotate.js';
 import { assetPath, VERTICALS } from './verticals.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
@@ -25,7 +26,7 @@ export async function assetView(main, id) {
     throw e;
   }
   // The shareable address (/a/<id>/<slug>), whichever form of the link was opened; old links keep working.
-  if (location.pathname !== d.share_path) history.replaceState(null, '', d.share_path + location.hash);
+  if (location.pathname !== d.share_path) history.replaceState(null, '', d.share_path + location.search + location.hash); // keeps ?comment=<id> (pinned comments)
   // The feedback widget: feedback from this page is about this asset (cleared again by the router on other pages).
   feedbackAsset(d.asset.id, feedbackLabel(d.asset));
   if (d.asset.type === 'font') return typeView(main, d);
@@ -49,7 +50,7 @@ export async function assetView(main, id) {
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
         ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
           ${d.version && (d.version.has_preview || isLogo)
-            ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
+            ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" ${raw(annotateAttrs(a, { label: isLogo ? 'Logo' : 'Image' }))} /></span>`
             : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
         </figure>
         <div class="stage-bar">
@@ -58,6 +59,7 @@ export async function assetView(main, id) {
           </div>
           <span class="swatch-label" data-bglabel></span>
         </div>`}
+        ${annotatable(a, d) ? raw(commentsSlot(a, 'inline')) : ''}
         ${d.can.download === false ? '' : html`<a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>`}
 
         <div class="guide">
@@ -91,7 +93,10 @@ export async function assetView(main, id) {
 
         ${detailsCard(d)}
       </div>
-      <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
+      ${annotatable(a, d) ? html`<div class="side">
+        <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
+        ${raw(commentsSlot(a, 'side'))}
+      </div>` : html`<aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>`}
     </div>
     ${sameFamily.length ? html`<section class="section" aria-labelledby="fam-h"><div class="section-head"><h2 id="fam-h">${isLogo ? 'Other colours of this logo' : 'Other versions'}</h2></div>${relatedGrid(sameFamily)}</section>` : ''}
     ${others.length ? html`<section class="section" aria-labelledby="rel-h"><div class="section-head"><h2 id="rel-h">${a.type === 'photo' ? 'From the same shoot and collection' : 'Related'}</h2></div>${relatedGrid(others)}</section>` : ''}
@@ -123,6 +128,8 @@ export async function assetView(main, id) {
   bindJump(root);
   bindPageActions(root, d);
   downloadPanel($('[data-dl]', root), d);
+  // The Comments list is drawn by the feedback widget; if the widget can't load, say so calmly (handbook rule 13).
+  $$('[data-comments-slot]', root).forEach((slot) => watchComments(slot));
 }
 
 // ---------- shared bits of the asset page ----------
@@ -133,7 +140,7 @@ const feedbackButton = (a) => html`data-yfb-open data-yfb-asset="${a.id}" data-y
 function pagesView(d) {
   const a = d.asset; const n = d.pages.length;
   return html`<div class="pages" data-pages role="group" aria-label="${n} pages">${d.pages.map((p, i) => html`<figure class="page-fig">
-    <img src="/files/f/${p.id}" alt="${a.title}, page ${i + 1} of ${n}" ${p.width ? html`width="${p.width}" height="${p.height}"` : ''} loading="${i ? 'lazy' : 'eager'}" decoding="async" />
+    <img src="/files/f/${p.id}" alt="${a.title}, page ${i + 1} of ${n}" ${p.width ? html`width="${p.width}" height="${p.height}"` : ''} loading="${i ? 'lazy' : 'eager'}" decoding="async" ${raw(annotateAttrs(a, { page: i + 1, label: p.label || `Page ${i + 1}` }))} />
     <figcaption class="small muted">${p.label || `Page ${i + 1}`} of ${n}</figcaption></figure>`)}</div>`;
 }
 function titleActions(d) {

@@ -15,10 +15,10 @@ async function settle(page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** The feedback tab is the live widget; answer its API here so nothing from staging reaches the live feedback tool. */
+/** The feedback tab is the feedback tool's staging twin; answer its API here so these tests stay independent of it. */
 async function quietFeedback(page) {
   const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-yondr-feedback', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'content-type': 'application/json' };
-  await page.route('https://feedback.overyondrdev.com/api/**', (route) => route.request().method() === 'OPTIONS'
+  await page.route('https://*feedback.overyondrdev.com/api/**', (route) => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers: cors })
     : route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ email: P.viewer, name: 'Val Viewer', admin: false, items: [], enabled: false }) }));
 }
