@@ -93,17 +93,21 @@ export function nearby(items, spot, { page = 1, versionId, currentId, ar = 1, ra
 }
 
 /**
- * Merge markers closer than `px` on screen into stacks (greedy, in reading order). points: [{ id, sx, sy }].
+ * Merge markers closer than `px` on screen into stacks (single linkage, in reading order). points: [{ id, sx, sy }].
  * Returns [{ ids, sx, sy }] where sx/sy is the first marker's position. Pure.
  */
 export function clusterMarkers(points, px = 30) {
   const sorted = [...points].sort((a, b) => a.sy - b.sy || a.sx - b.sx);
   const out = [];
   for (const p of sorted) {
-    const c = out.find((g) => Math.hypot(g.sx - p.sx, g.sy - p.sy) < px);
-    if (c) c.ids.push(p.id); else out.push({ ids: [p.id], sx: p.sx, sy: p.sy });
+    // Near ANY marker already in a group (so a chain of close markers is one stack, never overlapping bubbles).
+    const hits = out.filter((g) => g.pts.some((q) => Math.hypot(q.sx - p.sx, q.sy - p.sy) < px));
+    if (!hits.length) { out.push({ ids: [p.id], sx: p.sx, sy: p.sy, pts: [p] }); continue; }
+    const [first, ...rest] = hits;
+    first.ids.push(p.id); first.pts.push(p);
+    for (const g of rest) { first.ids.push(...g.ids); first.pts.push(...g.pts); out.splice(out.indexOf(g), 1); }
   }
-  return out;
+  return out.map(({ ids, sx, sy }) => ({ ids, sx, sy }));
 }
 
 /** Fit a w × h image in a box with padding: { s, tx, ty }. Pure. */

@@ -60,6 +60,8 @@ test('near here: open threads close to the spot on the same page and version, ne
 test('markers closer than 30 px merge into stacks', () => {
   const c = M.clusterMarkers([{ id: 1, sx: 100, sy: 100 }, { id: 2, sx: 110, sy: 112 }, { id: 3, sx: 300, sy: 100 }, { id: 4, sx: 120, sy: 90 }]);
   assert.deepEqual(c.map((g) => g.ids.sort()), [[1, 2, 4], [3]]);
+  // A chain: each close to the next, so one stack (bubbles would otherwise overlap).
+  assert.deepEqual(M.clusterMarkers([{ id: 1, sx: 0, sy: 0 }, { id: 2, sx: 25, sy: 0 }, { id: 3, sx: 50, sy: 0 }], 30).map((g) => g.ids), [[1, 2, 3]]);
 });
 
 test('view maths: fit, zoom around a point, keep the asset in view', () => {

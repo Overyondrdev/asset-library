@@ -181,7 +181,7 @@ export function mountReview(host, d, { siteFeedback = null, title = '' } = {}) {
       const w = p.iw * S.view.s; const h = p.ih * S.view.s;
       const list = itemsOn(p);
       const pts = list.map((it) => ({ id: it.id, sx: it.anchor.x * w, sy: it.anchor.y * h }));
-      const groups = M.clusterMarkers(pts, 30);
+      const groups = M.clusterMarkers(pts, 40); // a marker is 32 px wide: closer than 40 px they would overlap
       const byId = new Map(list.map((it) => [it.id, it]));
       render(p.marks, html`${groups.map((g) => {
         const its = g.ids.map((id) => byId.get(id));

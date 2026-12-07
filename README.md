@@ -358,7 +358,7 @@ what by asking this library `GET /api/ops/my-role` as the person.
   while their thread is open, hovered or focused. **Hand** (`H`, or hold Space) pans; Ctrl/⌘ + wheel or pinch zooms;
   `+` `−` `0` (fit). Escape cancels.
 - **Avatars mark every thread**: the author's initials on a stable colour (the directory has no photos), in a bubble
-  whose corner is the exact spot, with the thread number; markers within 30 px merge into a **stack** with a count.
+  whose corner is the exact spot, with the thread number; markers within 40 px merge into a **stack** with a count.
   Hover or focus shows a preview (name, first line, status, reactions). Resolved threads are hidden by default; **Show
   markup** (`M`) hides everything for a clean view.
 - **Comments near here**: clicking close to open threads shows them first with **Agree** / **Disagree** (who reacted, by

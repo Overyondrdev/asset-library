@@ -82,6 +82,7 @@ test('a Brand admin sees avatars on the asset, a stack where comments are close,
   await expect(page.locator('[data-rv-strip] .rv-digest')).toContainText(/\d+ open: /);
   // Page 1 of v2: the three headline comments form a stack (or two), the date block and the school logo (carried from v1).
   await expect(page.locator('[data-stack]')).toHaveCount(1);
+  await expect(page.locator('[data-stack]')).toContainText('3');
   await expect(page.locator('[data-stack]')).toHaveAttribute('aria-label', /comments here, by /);
   await expect(marker(page, ids.date)).toHaveAttribute('aria-label', /Comment \d+ by Colin C\., page 1, open/);
   await expect(marker(page, ids.school)).toBeVisible();
