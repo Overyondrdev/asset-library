@@ -2,14 +2,15 @@
 // check them. README "Asset review". Coordinates are 0..1 of a page image; screen positions are pixels.
 
 export const CLOSED = ['done', 'wont_do', 'later', 'rejected', 'already_fixed'];
-export const STATUS = { new: 'Open', reviewing: 'Open', agreed: 'Agreed', planned: 'Planned', in_progress: 'In progress', done: 'Done', wont_do: 'Won’t change', later: 'Later',
+export const STATUS = { new: 'Open', reviewing: 'Open', agreed: 'Agreed', planned: 'Planned', in_progress: 'In progress', done: 'Resolved', wont_do: 'Won’t change', later: 'Later',
   implementing: 'Being built', rejected: 'Closed', already_fixed: 'Already fixed' };
 // What a comment is about. Stored as the feedback tool's types (design, content, question, praise, idea).
 export const KINDS = [
-  ['design', 'Change'], ['content', 'Wording'], ['question', 'Question'], ['idea', 'Idea'], ['praise', 'Praise'],
+  ['design', 'Design'], ['content', 'Wording'], ['question', 'Question'], ['idea', 'Idea'], ['praise', 'Praise'],
 ];
 export const KIND_LABEL = { ...Object.fromEntries(KINDS), bug: 'Problem', other: 'Other' };
-export const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['assigned', 'For me'], ['questions', 'Questions'], ['resolved', 'Resolved'], ['all', 'All']];
+// The panel's segmented control (one row). `questions` stays a filter for links and tests, not a segment.
+export const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['assigned', 'For me'], ['resolved', 'Resolved'], ['all', 'All']];
 export const REVIEW_STATES = [['in_review', 'In review'], ['changes_requested', 'Changes requested'], ['approved', 'Approved']];
 /** What Publish means (shown in the confirmation and as help; README "Asset review"). */
 export const PUBLISH_MEANS = 'Publishing makes the approved version the official asset: everyone can see it and download it by the normal rules, and feedback on it closes (comments stay as read-only history).';
@@ -44,9 +45,16 @@ export function filterItems(items, filter = 'open', person = '') {
   });
 }
 
-/** By position (page, then top to bottom, left to right; general comments last) or newest first. Pure. */
+/**
+ * By position (page, then top to bottom, left to right; general comments last), by number (page, then the comment's
+ * number: oldest first, the panel's default) or newest first. Pure.
+ */
 export function sortItems(items, mode = 'position') {
   const list = [...items];
+  if (mode === 'number') {
+    const page = (it) => (it.anchor ? it.anchor.page || 1 : 9999);
+    return list.sort((a, b) => page(a) - page(b) || String(a.created_at).localeCompare(String(b.created_at)) || a.id - b.id);
+  }
   if (mode === 'newest') return list.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id);
   const key = (it) => (it.anchor ? [it.anchor.page || 1, Math.round(it.anchor.y * 20), it.anchor.x] : [9999, 0, 0]);
   return list.sort((a, b) => { const ka = key(a); const kb = key(b); return ka[0] - kb[0] || ka[1] - kb[1] || ka[2] - kb[2] || a.id - b.id; });
@@ -204,10 +212,10 @@ export function peopleIn(items) {
 
 /** Keyboard shortcuts (the "?" sheet lists these). */
 export const SHORTCUTS = [
-  ['C', 'Comment: click for a spot, drag for an area'], ['L', 'Arrow: drag from where it starts to what it points at'], ['P', 'Draw: a freehand highlight'],
-  ['H', 'Hand: drag to move around (or hold Space)'], ['+ / −', 'Zoom in / out'], ['0', 'Fit the page'], ['[ / ]', 'Previous / next page'],
+  ['C', 'Comment: click a spot on the asset'], ['A', 'Area: drag to mark an area'], ['H', 'Pan: drag to move around (or hold Space)'],
+  ['L', 'Arrow (in More)'], ['P', 'Highlight (in More)'], ['+ / −', 'Zoom in / out'], ['0', 'Fit the page'], ['[ / ]', 'Previous / next page'],
   ['M', 'Show or hide markup'], ['J / K', 'Next / previous comment'], ['Arrows, Enter', 'Move the cross on the asset, comment there'],
-  ['F', 'Full screen'], ['Esc', 'Cancel or close'], ['?', 'This list'],
+  ['Ctrl/⌘ + Enter', 'Post or send'], ['F', 'Full screen'], ['Esc', 'Cancel, back or close'], ['?', 'This list'],
 ];
 /** The tool a key chooses, or null. Pure. */
-export const TOOL_KEYS = { c: 'comment', l: 'arrow', p: 'pen', h: 'hand' };
+export const TOOL_KEYS = { c: 'comment', a: 'area', l: 'arrow', p: 'pen', h: 'hand' };

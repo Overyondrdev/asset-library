@@ -1,15 +1,17 @@
 // Asset review (README "Asset review"), across the two staging twins: this library (staging-assets) draws the review
 // viewer, the feedback tool's twin (staging-feedback) keeps the comments. Fictional people and comments only: the demo
 // flyer `smprevdemo` (two pages, v1 and v2) and its comments (yondr-feedback REVIEW_DEMO, POST /__staging/seed-review).
-//   avatars and a stack → hover preview → click near existing comments: "Comments near here" with Agree → click to
-//   comment elsewhere (it is at that spot after a reload) → everyone sees everyone's comments (the default visibility);
-//   "own" still filters → reply and a question, answered by the author → resolve → filters → versions: v1, carry
-//   forward, compare → Assign to…, In progress, Done, Won't change → the keyboard path → phones → Publish (owners, only
-//   when Approved, the open-comment check; then read-only) and Reopen review → the second demo in Changes requested →
-//   the feedback tool unreachable → the layout check at 375, 768, 1280.
+//
+// REAL USE (owner's review, 8 Dec 2026: the earlier suite passed while real use failed). Every control is clicked with
+// the mouse, or pressed with the keyboard, and must have its effect: Cancel, click outside, Escape, Post, Back, the cards
+// and markers, Reply, Resolve, Reopen, the status menu, Won't change, Assign, More, Copy link, the toolbar. Replies to
+// someone else's comment are sent as every persona, including Lee, an owner of the library who is NOT an owner of the
+// feedback tool (the way the real owners sign in), at a laptop window size, and the Reply button must be on screen and
+// not covered. No CSS animation may run forever. Layout at 375, 768 and 1280; a keyboard-only path; phones.
+//
 // Needs a CI key on BOTH twins: STAGING_TEST_SESSION_KEY (this library) and FEEDBACK_STAGING_TEST_SESSION_KEY (the
-// feedback tool; defaults to the same key). Skipped when the feedback twin doesn't accept it.
-// REVIEW_SHOTS=<dir> saves screenshots of each state (deviceScaleFactor 2).
+// feedback tool; defaults to the same key). Skipped when the feedback twin doesn't accept it. The demo is re-seeded
+// before and after (Approved, and the second demo in Changes requested). REVIEW_SHOTS=<dir> saves screenshots.
 import { mkdirSync } from 'node:fs';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import { BASE, KEY, P, proxy } from './helpers.mjs';
@@ -18,430 +20,579 @@ import { expectCleanLayout } from './layout.mjs';
 const FEEDBACK = BASE.replace('staging-assets', 'staging-feedback');
 const FKEY = process.env.FEEDBACK_STAGING_TEST_SESSION_KEY || KEY;
 const SHOTS = process.env.REVIEW_SHOTS || '';
-const DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo', v1: 'vsmprevdemo1', v2: 'vsmprevdemo2' };
+const DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo' };
 const NO_TAB = { tabStrip: { wide: 0, narrow: 0 } }; // asset pages hide the feedback tab
+const LAPTOP = { width: 1440, height: 760 };
 test.describe.configure({ mode: 'serial' });
 
 let ids = {};
-test.beforeAll(async () => {
+async function seed() {
   const ctx = await pwRequest.newContext({ ...proxy });
-  const r = await ctx.post(`${FEEDBACK}/__staging/reset`, { headers: { 'x-staging-key': FKEY }, data: { seed: false } });
-  if (r.ok()) {
-    const s = await ctx.post(`${FEEDBACK}/__staging/seed-review`, { headers: { 'x-staging-key': FKEY }, data: { assets_base: BASE } });
-    expect(s.status(), 'seed the review demo').toBe(200);
-    ids = (await s.json()).ids;
-  }
+  const s = await ctx.post(`${FEEDBACK}/__staging/seed-review`, { headers: { 'x-staging-key': FKEY }, data: { assets_base: BASE } });
+  const ok = s.ok();
+  if (ok) ids = (await s.json()).ids;
   await ctx.dispose();
-});
+  return ok;
+}
+test.beforeAll(async () => { await seed(); });
+// Leave the demos as the owner expects to find them: smprevdemo Approved, smprevdemob Changes requested.
+test.afterAll(async () => { await seed(); });
 
 /** A browser signed in as this person on both twins (two host-only test cookies). */
-async function pageAs(browser, email, { width = 1280, height } = {}) {
+async function pageAs(browser, email, { width = 1280, height, hint = false, ...opts } = {}) {
   test.skip(!ids.headline, 'the feedback staging twin did not accept FEEDBACK_STAGING_TEST_SESSION_KEY');
-  const context = await browser.newContext({ baseURL: BASE, viewport: { width, height: height || (width < 700 ? 812 : 900) }, deviceScaleFactor: SHOTS ? 2 : 1, ...proxy });
-  await context.addInitScript(() => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', 'all'); } catch { /* ignore */ } });
+  const context = await browser.newContext({ baseURL: BASE, viewport: { width, height: height || (width < 700 ? 812 : 900) }, deviceScaleFactor: SHOTS ? 2 : 1, ...proxy, ...opts });
+  await context.addInitScript((h) => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', 'all'); if (!h) localStorage.setItem('rv-hint-seen', '1'); } catch { /* ignore */ } }, hint);
   for (const [base, key] of [[BASE, KEY], [FEEDBACK, FKEY]]) {
     const res = await context.request.post(`${base}/__staging/test-login`, { headers: { 'x-staging-key': key }, data: { as: email } });
     expect(res.status(), `test sign-in as ${email} on ${base}`).toBe(200);
   }
-  return context.newPage();
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.errors = errors;
+  return page;
 }
 async function shot(page, name, el = null) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(300);
   await (el || page).screenshot({ path: `${SHOTS}/${name}.png` });
 }
 const viewer = (page) => page.locator('[data-review]');
-const canvas = (page, i = 0) => page.locator('[data-canvas]').nth(i);
-const pop = (page) => page.locator('[data-rv-pop]');
 const panel = (page) => page.locator('[data-rv-panel]');
+const compose = (page) => page.locator('[data-rv-compose]');
 const marker = (page, id) => page.locator(`[data-mk="${id}"]`);
+const card = (page, id) => panel(page).locator(`[data-card="${id}"]`);
+const heading = (page) => panel(page).locator('#rv-tv-h');
 async function open(page, query = '') {
   await page.goto(`/a/${DEMO.id}${query}`);
   await expect(page.getByRole('heading', { level: 1, name: DEMO.title })).toBeVisible();
-  await expect(page.locator('[data-review] .rv-img')).toBeVisible();
+  await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
   await expect(panel(page).locator('[data-rv-loading]')).toHaveCount(0);
   await page.evaluate(() => Promise.all([...document.querySelectorAll('.rv-img')].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))));
-  await viewer(page).locator('.rv-body').scrollIntoViewIfNeeded();
+  await toViewer(page);
 }
-/** Click (or drag) on the page image at relative coordinates. */
+/** Scroll the page so the viewer is at the top of the window (as a person would before working on the asset). */
+async function toViewer(page) {
+  await page.evaluate(() => { const top = document.querySelector('.rv-body').getBoundingClientRect().top; if (Math.abs(top - 8) > 4) window.scrollTo(0, top + window.scrollY - 8); });
+}
+/** A real mouse click (or drag) on the page image at relative coordinates. */
 async function onAsset(page, x, y, { to = null, pane = 0 } = {}) {
+  await toViewer(page);
   const img = await page.locator('.rv-img').nth(pane).boundingBox();
   await page.mouse.move(img.x + img.width * x, img.y + img.height * y);
   await page.mouse.down();
   if (to) await page.mouse.move(img.x + img.width * to.x, img.y + img.height * to.y, { steps: 8 });
   await page.mouse.up();
 }
+/** The element is on screen and nothing covers its centre: a person can really click it. */
+async function reallyClickable(locator, what) {
+  await expect(locator, what).toBeVisible();
+  const ok = await locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2; const y = r.top + r.height / 2;
+    if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) return `off screen (y ${Math.round(y)}, window ${innerHeight})`;
+    const top = document.elementFromPoint(x, y);
+    return top === el || el.contains(top) ? true : `covered by ${top ? `${top.tagName.toLowerCase()}.${top.className}` : 'nothing'}`;
+  });
+  expect(ok, `${what} is clickable`).toBe(true);
+}
+/** No animation runs forever (the owner: "the pulsating of the comment icon is distracting"). */
+async function noLoops(page, where) {
+  const loops = await page.evaluate(() => document.getAnimations()
+    .filter((a) => a.effect && a.effect.getTiming().iterations === Infinity)
+    .map((a) => `${a.animationName || 'animation'} on ${a.effect.target && a.effect.target.className}`));
+  expect(loops, `infinite animations ${where}`).toEqual([]);
+}
+/** Open a thread from its card in the panel (any filter). */
+async function openFromCard(page, id) {
+  if (await heading(page).count()) await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  if (!(await card(page, id).count())) await panel(page).getByRole('radio', { name: 'All' }).click();
+  await card(page, id).click();
+  await expect(heading(page)).toBeVisible();
+  await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
+}
+const commentId = (page) => Number(new URL(page.url()).searchParams.get('comment'));
 
-test('a Brand admin sees avatars on the asset, a stack where comments are close, the review state and digest', async ({ browser }) => {
-  const page = await pageAs(browser, P.admin);
+test('first visit: a one-line hint, a comment cursor over the asset, a calm canvas, a clear list', async ({ browser }) => {
+  const page = await pageAs(browser, P.libOwner, { hint: true });
   await open(page);
-  // The site's feedback tab steps aside on asset pages; "Feedback about this site" is in the toolbar's More menu.
-  await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('no-fb-tab'))).toBe(true);
-  await expect(page.locator('[data-rv-strip]')).toContainText('Approved');
-  await expect(page.locator('[data-rv-strip]')).toContainText('Approved by Bea B.');
-  // Brand admins approve; only owners publish.
-  await expect(page.locator('[data-publish]')).toHaveCount(0);
-  await expect(page.locator('[data-rv-strip] .rv-digest')).toContainText(/\d+ open: /);
-  // Page 1 of v2: the three headline comments form a stack (or two), the date block and the school logo (carried from v1).
-  await expect(page.locator('[data-stack]')).toHaveCount(1);
-  await expect(page.locator('[data-stack]')).toContainText('2');
-  await expect(page.locator('[data-stack]')).toHaveAttribute('aria-label', /comments here, by /);
-  await expect(marker(page, ids.date)).toHaveAttribute('aria-label', /Comment \d+ by Colin C\., page 1, open/);
-  await expect(marker(page, ids.school)).toBeVisible();
-  await expect(marker(page, ids.school)).toHaveClass(/is-carried/);
-  await expect(marker(page, ids.date).locator('.rv-av')).toHaveText('CC');
-  // The resolved comment is hidden by default; Show markup off hides everything for a clean view.
-  await expect(marker(page, ids.typo)).toHaveCount(0);
-  await shot(page, '02-markers-avatars-and-stack', viewer(page));
-  await page.keyboard.press('m');
-  await expect(page.locator('[data-mk], [data-stack]')).toHaveCount(0);
-  await shot(page, '01-clean-view', viewer(page));
-  await page.keyboard.press('m');
-  await expect(page.locator('[data-mk], [data-stack]').first()).toBeVisible();
-  // Hover: a quiet preview (name, first line, status).
-  await marker(page, ids.date).hover();
-  await expect(page.locator('[data-rv-peek]')).toBeVisible();
-  await expect(page.locator('[data-rv-peek]')).toContainText('The date and time block reads small on phones');
-  await shot(page, '03-hover-preview', viewer(page));
-  // The toolbar.
-  const tb = page.getByRole('toolbar', { name: 'Review tools' });
-  for (const name of ['Comment (C)', 'Arrow (L)', 'Draw (P)', 'Hand (H)', 'Zoom in (+)', 'Zoom out (−)', 'Next page (])', 'Hide markup (M)', 'Compare versions side by side', 'More']) {
-    await expect(tb.getByRole('button', { name })).toBeVisible();
-  }
-  await tb.getByRole('button', { name: 'More' }).click();
-  await expect(page.getByRole('menuitem', { name: /Feedback about this site/ })).toBeVisible();
-  await shot(page, '06-toolbar', page.locator('[data-rv-toolbar]'));
-  await page.keyboard.press('Escape');
-  await page.context().close();
-});
-
-test('clicking near existing comments offers them first, with Agree; agreeing counts and names you', async ({ browser }) => {
-  const page = await pageAs(browser, P.admin);
-  await open(page);
-  await onAsset(page, 0.32, 0.215);
-  await expect(pop(page)).toBeVisible();
-  await expect(pop(page).getByRole('heading', { name: 'Comments near here' })).toBeVisible();
-  const oscar = pop(page).locator('.rv-near-it').filter({ hasText: 'The headline sits too close' });
-  await expect(oscar).toBeVisible();
-  const agree = oscar.getByRole('button', { name: /^Agree/ });
-  await expect(agree).toHaveAttribute('aria-pressed', 'true'); // Bea already agreed (seed)
-  await agree.click();
-  await expect(oscar.getByRole('button', { name: /^Agree/ })).toHaveAttribute('aria-pressed', 'false');
-  await oscar.getByRole('button', { name: /^Agree/ }).click();
-  await expect(oscar.getByRole('button', { name: /^Agree/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(oscar).toContainText(/Agree: [^·]*You/);
-  await expect(pop(page).locator('.rv-near-it').filter({ hasText: 'Try the lighter weight' })).toHaveCount(0); // closed (Won't change)
-  await shot(page, '04-comments-near-here-with-agree', viewer(page));
-  // Escape cancels the new comment; nothing was posted.
-  await page.keyboard.press('Escape');
-  await expect(pop(page)).toBeHidden();
-  await page.context().close();
-});
-
-let valId;
-test('a Viewer sees everyone\'s comments, clicks the asset to comment, and it is at that spot after a reload', async ({ browser }) => {
-  const page = await pageAs(browser, P.viewer);
-  await open(page);
-  // Visibility "everyone" (owner's decision, 7 Dec 2026): Val sees everyone's comments, not only hers.
-  await expect(marker(page, ids.date)).toBeVisible();
-  await expect(page.locator('[data-stack]')).toHaveCount(1);
-  await expect(panel(page)).toContainText('Everyone signed in sees all comments on this asset.');
-  await expect(page.locator('[data-rv-strip]')).toContainText('Approved');
-  await expect(page.locator('[data-set-state]')).toHaveCount(0); // only Brand admins and owners set the review state
-  await expect(page.locator('[data-publish]')).toHaveCount(0);
-  await onAsset(page, 0.62, 0.55);
-  await expect(pop(page).getByRole('heading', { name: 'New comment' })).toBeVisible();
-  await pop(page).getByRole('radio', { name: 'Wording' }).click();
-  await pop(page).getByLabel('Your comment').fill('Val: can the button say “Book a place” instead?');
-  await shot(page, '04b-composer', viewer(page));
-  await pop(page).getByRole('button', { name: 'Comment', exact: true }).click();
-  await expect(pop(page)).toContainText('Val: can the button say');
-  valId = Number(await pop(page).locator('[data-thread]').getAttribute('data-thread'));
+  await expect(page.locator('[data-rv-hint]')).toContainText('Click anywhere on the asset to comment');
+  // The cursor over the asset says "comment".
+  const img = await page.locator('.rv-img').first().boundingBox();
+  await page.mouse.move(img.x + img.width * 0.5, img.y + img.height * 0.55);
+  await page.mouse.move(img.x + img.width * 0.52, img.y + img.height * 0.56);
+  await expect(page.locator('[data-canvas]').first()).toHaveClass(/on-asset/);
+  expect(await page.locator('[data-canvas]').first().evaluate((c) => getComputedStyle(c).cursor)).toContain('url(');
+  // The tip goes when you dismiss it, and stays gone.
+  await page.locator('[data-rv-hint]').getByRole('button', { name: 'Dismiss the tip' }).click();
+  await expect(page.locator('[data-rv-hint]')).toBeHidden();
   await page.reload();
-  await open(page);
-  const m = marker(page, valId);
-  await expect(m).toBeVisible();
-  const b = await m.boundingBox(); const s = await page.locator('.rv-img').boundingBox();
-  // The marker's sharp corner (bottom-left) is the spot.
-  expect(Math.abs((b.x - s.x) / s.width - 0.62)).toBeLessThan(0.01);
-  expect(Math.abs((b.y + b.height - s.y) / s.height - 0.55)).toBeLessThan(0.01);
-  expect((await page.context().request.get(`${FEEDBACK}/api/feedback/${ids.date}`)).status()).toBe(200);
-  // Approving is for Brand admins and owners, enforced by the API.
-  const r = await page.context().request.post(`${FEEDBACK}/api/reviews`, { headers: { origin: BASE, 'x-yondr-feedback': '1' }, data: { project: 'assets', asset: DEMO.id, state: 'approved' } });
-  expect(r.status()).toBe(403);
-  await page.context().close();
-});
-
-test('the "own" visibility (the later hierarchy) still filters: a regular user then sees their own, mentioned and assigned threads', async ({ browser }) => {
-  const owner = await pageAs(browser, P.owner);
-  const setVis = (v) => owner.context().request.fetch(`${FEEDBACK}/api/settings`, { method: 'PATCH', headers: { origin: FEEDBACK, 'x-yondr-feedback': '1' }, data: { review_visibility_assets: v } });
-  expect((await setVis('own')).status()).toBe(200);
-  const page = await pageAs(browser, P.contributor);
-  await open(page);
-  await panel(page).getByRole('radio', { name: 'All' }).click();
-  const shown = (await panel(page).locator('[data-ent]').evaluateAll((els) => els.map((e) => Number(e.dataset.ent)))).sort((a, b) => a - b);
-  expect(shown).toEqual([ids.date, ids.phone, ids.school].sort((a, b) => a - b));
-  expect(shown).not.toContain(valId);
-  expect((await setVis('everyone')).status()).toBe(200);
-  await page.reload();
-  await open(page);
-  await panel(page).getByRole('radio', { name: 'All' }).click();
-  await expect(panel(page).locator(`[data-ent="${valId}"]`)).toBeVisible();
-  await page.context().close();
-  await owner.context().close();
-});
-
-test('a Brand admin asks the author a question in the thread; the author sees "Question for you" and answers', async ({ browser }) => {
-  let page = await pageAs(browser, P.admin);
-  await open(page, `?comment=${valId}`);
-  await expect(pop(page)).toContainText('Val: can the button say');
-  await pop(page).getByLabel('Reply', { exact: true }).fill('Would “Save your place” work too?');
-  await pop(page).getByLabel(/Ask Val V\. a question/).check();
-  await pop(page).getByRole('button', { name: 'Reply', exact: true }).click();
-  await expect(pop(page).locator('.rv-replies li.is-q')).toContainText('Save your place');
-  await pop(page).locator('.rv-react').getByRole('button', { name: /^Agree/ }).click();
-  await expect(pop(page).locator('.rv-react')).toContainText('Agree: You');
-  await shot(page, '05-thread-question-and-reactions', viewer(page));
-  await page.context().close();
-
-  page = await pageAs(browser, P.viewer);
-  await open(page);
-  await expect(marker(page, valId)).toHaveClass(/is-q/);
-  await expect(panel(page).locator(`[data-ent="${valId}"]`)).toContainText('Question for you');
-  await panel(page).locator(`[data-ent="${valId}"]`).click();
-  await expect(pop(page)).toContainText('There’s a question for you');
-  await pop(page).getByLabel('Your answer').fill('Yes, “Save your place” is better.');
-  await pop(page).getByRole('button', { name: 'Send answer' }).click();
-  await expect(pop(page).locator('.rv-replies li').last()).toContainText('Save your place” is better');
-  // The author resolves their own comment: it leaves Open and shows under Resolved.
-  await pop(page).getByRole('button', { name: 'Resolve' }).click();
-  await expect(pop(page).locator('.rv-pop-head .rv-st')).toHaveText('Done');
-  await page.keyboard.press('Escape');
-  await expect(marker(page, valId)).toHaveCount(0);
-  await panel(page).getByRole('radio', { name: 'Resolved' }).click();
-  await expect(panel(page).locator(`[data-ent="${valId}"]`)).toBeVisible();
-  await page.context().close();
-});
-
-test('filters: Open, Mine, Questions, Resolved, All, and a person; markers follow', async ({ browser }) => {
-  const page = await pageAs(browser, P.admin);
-  await open(page);
-  const count = () => panel(page).locator('[data-ent]').count();
-  const all = await (async () => { await panel(page).getByRole('radio', { name: 'All' }).click(); return count(); })();
-  expect(all).toBe(12);
-  await panel(page).getByRole('radio', { name: 'Resolved' }).click();
-  expect(await count()).toBe(4); // the typo, the praise, Won't change, Val's
+  await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
+  await expect(page.locator('[data-rv-hint]')).toBeHidden();
+  // The panel: one row of filters, cards by number, the open count.
+  await expect(panel(page).getByRole('radiogroup', { name: 'Show' }).getByRole('radio')).toHaveText(['Open', 'Mine', 'For me', 'Resolved', 'All']);
+  await expect(panel(page).locator('.rv-ph')).toContainText(/\d+ open/);
+  await noLoops(page, 'at rest');
+  // An empty filter invites, and "Show all" works.
   await panel(page).getByRole('radio', { name: 'Mine' }).click();
-  await expect(panel(page).locator('[data-ent]')).toHaveCount(1); // Bea's clear-space comment
-  await panel(page).getByRole('radio', { name: 'Questions' }).click();
-  await expect(panel(page).locator(`[data-ent="${ids.headline}"]`)).toBeVisible();
-  await panel(page).getByRole('radio', { name: 'Open' }).click();
-  await panel(page).getByLabel('Person').selectOption({ label: 'Colin C. (2)' });
-  const colin = await panel(page).locator('[data-ent]').evaluateAll((els) => els.map((e) => Number(e.dataset.ent)));
-  expect(colin.sort()).toEqual([ids.date, ids.school].sort());
-  await expect(page.locator('[data-mk]')).toHaveCount(2);
-  await panel(page).getByLabel('Person').selectOption('');
-  await shot(page, '07-side-panel-with-filters', panel(page));
+  await expect(panel(page).locator('.rv-empty')).toContainText('Nothing here');
+  await panel(page).locator('.rv-empty').getByRole('button', { name: 'Show all' }).click();
+  await expect(panel(page).getByRole('radio', { name: 'All' })).toHaveAttribute('aria-checked', 'true');
+  await shot(page, '01-first-visit', viewer(page));
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('versions: v1 shows what was left on v1; carry an older comment forward; compare v1 and v2 side by side', async ({ browser }) => {
+test('the composer: Cancel, Escape and a click outside all cancel it; typed text asks first; Post selects the new comment', async ({ browser }) => {
+  const page = await pageAs(browser, P.viewer, LAPTOP);
+  await open(page);
+  // Cancel (the button).
+  await onAsset(page, 0.62, 0.48);
+  await expect(compose(page)).toBeVisible();
+  await expect(compose(page).getByLabel('Your comment')).toBeFocused();
+  await expect(page.locator('[data-draft]')).toHaveCount(1);
+  await noLoops(page, 'while composing');
+  await compose(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(compose(page)).toBeHidden();
+  await expect(page.locator('[data-draft]')).toHaveCount(0);
+  // Escape.
+  await onAsset(page, 0.62, 0.48);
+  await expect(compose(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(compose(page)).toBeHidden();
+  // A click outside (on the page, not the asset).
+  await onAsset(page, 0.62, 0.48);
+  await expect(compose(page)).toBeVisible();
+  await page.getByRole('heading', { level: 1, name: DEMO.title }).click();
+  await expect(compose(page)).toBeHidden();
+  // With text typed, every way out asks first; "Cancel" in that question keeps the text.
+  await onAsset(page, 0.62, 0.48);
+  await compose(page).getByLabel('Your comment').fill('Half-written thought');
+  await compose(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  const ask = page.getByRole('dialog', { name: 'Discard this comment?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(compose(page).getByLabel('Your comment')).toHaveValue('Half-written thought');
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Discard' }).click();
+  await expect(compose(page)).toBeHidden();
+  // Post: the new comment is in the list and stays selected, its marker is selected, the URL links to it.
+  await onAsset(page, 0.62, 0.48);
+  await compose(page).getByLabel('Your comment').fill('The pouch photo could be a little larger.');
+  await shot(page, '02-composer', viewer(page));
+  await compose(page).getByRole('button', { name: 'Post' }).click();
+  await expect(compose(page)).toBeHidden();
+  await expect(heading(page)).toHaveText(/Comment #\d+/);
+  await expect(panel(page)).toContainText('The pouch photo could be a little larger.');
+  const id = commentId(page);
+  expect(id).toBeGreaterThan(0);
+  await expect(marker(page, id)).toHaveClass(/is-sel/);
+  // Back: the list, the new card, no ?comment.
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  await expect(card(page, id)).toBeVisible();
+  expect(commentId(page)).toBe(0);
+  ids.mine = id;
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+// "I can't reply to someone else's comment": as every persona, at a laptop window size, with real clicks.
+const REPLIERS = [
+  ['libOwner', 'Lee (library owner, not a feedback owner)', 'date'],
+  ['admin', 'Bea (Brand admin)', 'date'],
+  ['contributor', 'Colin (contributor)', 'headline'],
+  ['viewer', 'Val (viewer)', 'clear'],
+  ['owner', 'Oscar (owner of both)', 'date'],
+];
+for (const [who, label, target] of REPLIERS) {
+  test(`${label} replies to someone else's comment: the reply box is on screen and Reply works`, async ({ browser }) => {
+    const page = await pageAs(browser, P[who], LAPTOP);
+    await open(page);
+    const id = ids[target];
+    if (who === 'libOwner') {
+      // From the marker on the asset (the way the owner tried).
+      await marker(page, id).click();
+      await expect(heading(page)).toHaveText(new RegExp(`Comment #\\d+`));
+      await expect(marker(page, id)).toHaveClass(/is-sel/);
+      expect(commentId(page)).toBe(id);
+    } else await openFromCard(page, id);
+    const box = panel(page).getByLabel(/^(Reply|Your answer)$/);
+    const send = panel(page).locator('[data-send]');
+    await reallyClickable(box, 'the reply box');
+    await reallyClickable(send, 'the Reply button');
+    const before = await panel(page).locator('.rv-replies li').count();
+    const text = `Reply from ${label.split(' ')[0]} (real-use test).`;
+    await box.click();
+    await page.keyboard.type(text);
+    await send.click();
+    await expect(panel(page).locator('.rv-replies li')).toHaveCount(before + 1);
+    await expect(panel(page).locator('.rv-replies')).toContainText(text);
+    await expect(box).toHaveValue('');
+    // Saved in the feedback tool, as this person.
+    const t = await (await page.context().request.get(`${FEEDBACK}/api/feedback/${id}`)).json();
+    expect(t.comments.map((c) => c.body)).toContain(text);
+    if (who === 'libOwner') await shot(page, '03-reply-as-library-owner', viewer(page));
+    expect(page.errors).toEqual([]);
+    await page.context().close();
+  });
+}
+
+test('markers: hover shows a light preview without redrawing; click selects in the panel; Back and Escape return; a stack lists its comments', async ({ browser }) => {
   const page = await pageAs(browser, P.admin);
   await open(page);
-  // On v2 (current), the open comment left on v1 is listed under "From earlier versions" with Carry forward.
-  await expect(panel(page).locator('.rv-gh').filter({ hasText: 'From earlier versions' })).toBeVisible();
-  await panel(page).locator(`[data-ent="${ids.footer}"]`).click();
-  // Opening it shows v1 (where it was left), page 2.
-  await expect(page.locator('#rv-ver')).toHaveValue(DEMO.v1);
-  await expect(page.locator('.rv-pg')).toHaveText('Page 2 / 2');
-  await expect(marker(page, ids.footer)).toBeVisible();
-  await page.locator('#rv-ver').selectOption(DEMO.v2);
-  await expect(page.locator('.rv-pg')).toHaveText('Page 2 / 2');
-  await expect(marker(page, ids.footer)).toHaveCount(0);
-  await panel(page).locator(`[data-ent="${ids.footer}"]`).click();
-  await pop(page).getByRole('button', { name: 'Carry forward to v2' }).click();
-  await expect(page.getByText('Carried forward to v2.').first()).toBeVisible();
+  const mk = marker(page, ids.date);
+  const b = await mk.boundingBox();
+  await page.evaluate(() => { window.__swaps = 0; document.querySelectorAll('[data-markers]').forEach((m) => new MutationObserver((l) => { window.__swaps += l.length; }).observe(m, { childList: true })); });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.locator('[data-rv-peek]')).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => window.__swaps), 'markers are not redrawn while hovering').toBe(0);
+  await noLoops(page, 'while hovering a marker');
+  await shot(page, '04-hover-preview', viewer(page));
+  // Click: the thread opens in the panel (no popover over the asset).
+  await mk.click();
+  await expect(heading(page)).toBeVisible();
+  await expect(page.locator('[data-rv-peek]')).toBeHidden();
+  await expect(page.locator('.rv-pop')).toHaveCount(0);
+  await expect(heading(page)).toBeFocused();
+  // Back returns to the list and focus to the marker.
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  await expect(heading(page)).toHaveCount(0);
+  await expect(mk).toBeFocused();
+  // Escape does the same.
+  await mk.click();
+  await expect(heading(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('#rv-ver').selectOption(DEMO.v2);
-  await expect(marker(page, ids.footer)).toBeVisible();
-  await expect(panel(page).locator('.rv-gh').filter({ hasText: 'From earlier versions' })).toHaveCount(0);
-  // Compare: two panes, v1 on the left, v2 on the right, each with its own markers.
-  await page.locator('[data-rv-toolbar] [data-page="-1"]').click();
-  await page.getByRole('button', { name: 'Compare versions side by side' }).click();
-  await expect(page.locator('.rv-pane')).toHaveCount(2);
-  await expect(page.locator('.rv-pane-label').first()).toContainText('v1');
-  await expect(page.locator('.rv-pane-label').last()).toContainText('v2');
-  await expect(page.locator('.rv-pane').first().locator(`[data-mk="${ids.school}"]`)).toBeVisible();
-  await expect(page.locator('.rv-pane').last().locator(`[data-mk="${ids.date}"]`)).toBeVisible();
-  await expect(page.locator('.rv-pane').first().locator(`[data-mk="${ids.date}"]`)).toHaveCount(0);
-  await shot(page, '08-version-compare', viewer(page));
+  await expect(heading(page)).toHaveCount(0);
+  // A stack: its comments at the top of the list, then Show all.
+  const stack = page.locator('[data-stack]').first();
+  await expect(stack).toBeVisible();
+  const n = (await stack.getAttribute('data-stack')).split(',').length;
+  await stack.click();
+  await expect(panel(page).locator('[data-card]')).toHaveCount(n);
+  await panel(page).getByRole('button', { name: 'Show all' }).click();
+  expect(await panel(page).locator('[data-card]').count()).toBeGreaterThan(n);
+  // Cards open threads too; J / K step through them.
+  await card(page, ids.headline).click();
+  await expect(heading(page)).toBeVisible();
+  await page.locator('[data-canvas]').first().focus();
+  await page.keyboard.press('j');
+  await expect.poll(() => commentId(page)).not.toBe(ids.headline);
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('Assign to…: the brand team assigns, the assignee is emailed and sees it "For me"; In progress, Done; Won\'t change needs a reason', async ({ browser }) => {
-  let page = await pageAs(browser, P.admin);
-  await open(page, `?comment=${ids.date}`);
-  await expect(pop(page)).toContainText('The date and time block');
-  await pop(page).getByLabel('Assign to').fill(P.contributor);
-  await pop(page).getByRole('button', { name: 'Assign', exact: true }).click();
-  await expect(pop(page).locator('.rv-assigned')).toContainText('Assigned to Colin C.');
-  await shot(page, 'v2-assignment', viewer(page));
-  const ctx = await pwRequest.newContext({ ...proxy });
-  await expect.poll(async () => ((await (await ctx.get(`${FEEDBACK}/__staging/outbox.json`, { headers: { 'x-staging-key': FKEY } })).json()).emails || [])
-    .filter((m) => m.to_email === P.contributor && /assigned you a comment on Sample flyer: Review demo/.test(m.subject)).length).toBe(1);
-  await ctx.dispose();
-  // Won't change: a reason is required, and the author sees it.
-  await panel(page).getByRole('radio', { name: 'All' }).click();
-  await panel(page).locator(`[data-ent="${ids.overall}"]`).click();
-  await pop(page).getByRole('button', { name: 'Won’t change…' }).click();
-  await pop(page).getByLabel('Why won’t it change?').fill('We are keeping this calmer layout for every option.');
-  await pop(page).locator('[data-wont-form]').getByRole('button', { name: 'Won’t change' }).click();
-  await expect(pop(page).locator('.rv-pop-head .rv-st')).toHaveText('Won’t change');
-  await expect(pop(page).locator('.rv-replies li').last()).toContainText('Won’t change: We are keeping this calmer layout');
+test('status: Resolve is the one primary action; the status menu has In progress and Won’t change (inline reason); Reopen; Assign', async ({ browser }) => {
+  // Bea (Brand admin) handles Colin's comment on the date block.
+  let page = await pageAs(browser, P.admin, LAPTOP);
+  await open(page);
+  await openFromCard(page, ids.date);
+  const tv = panel(page);
+  await expect(tv.locator('[data-resolve]')).toHaveText(/Resolve/);
+  await expect(tv.locator('.btn.primary:not([data-send]):visible')).toHaveCount(1); // one primary action in the header
+  // Status menu → In progress.
+  await tv.getByRole('button', { name: /Status: Open/ }).click();
+  const menu = tv.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Mark in progress', 'Won’t change…']);
+  await shot(page, '05-status-menu', viewer(page));
+  await menu.getByRole('menuitem', { name: 'Mark in progress' }).click();
+  await expect(tv.getByRole('button', { name: /Status: In progress/ })).toBeVisible();
+  await expect(card(page, ids.date)).toHaveCount(0); // (the list is hidden while the thread is open)
+  // Won't change: the reason inline; Cancel closes it without a change.
+  await tv.getByRole('button', { name: /Status: In progress/ }).click();
+  await tv.getByRole('menuitem', { name: 'Won’t change…' }).click();
+  const wont = tv.locator('[data-wont-form]');
+  await expect(wont).toBeVisible();
+  await expect(wont.getByRole('textbox')).toBeFocused();
+  await wont.getByRole('button', { name: 'Cancel' }).click();
+  await expect(wont).toBeHidden();
+  await expect(tv.getByRole('button', { name: /Status: In progress/ })).toBeVisible();
+  // Assign: the chip opens the directory picker; pick by email; the chip shows the person.
+  await tv.getByRole('button', { name: 'Assign this comment' }).click();
+  const assign = tv.locator('[data-assign-form]');
+  await expect(assign.locator('input')).toBeFocused();
+  await assign.getByRole('button', { name: 'Cancel' }).click();
+  await expect(assign).toBeHidden();
+  await tv.getByRole('button', { name: 'Assign this comment' }).click();
+  await assign.locator('input').fill(P.contributor);
+  await assign.locator('input').press('Enter');
+  await expect(tv.getByRole('button', { name: /Assigned to Colin C\./ })).toBeVisible();
+  await shot(page, '06-assigned-in-progress', viewer(page));
+  // Resolve, then Reopen.
+  await tv.getByRole('button', { name: 'Resolve' }).click();
+  await expect(tv.locator('.rv-tv-actions')).toContainText('Resolved');
+  await tv.getByRole('button', { name: 'Reopen' }).click();
+  await expect(tv.getByRole('button', { name: /Status: Open/ })).toBeVisible();
+  // Won't change with a reason: the author sees it as a reply.
+  await tv.getByRole('button', { name: /Status: Open/ }).click();
+  await tv.getByRole('menuitem', { name: 'Won’t change…' }).click();
+  await wont.getByRole('textbox').fill('The date block follows the school flyer template.');
+  await wont.getByRole('button', { name: 'Won’t change' }).click();
+  await expect(tv.locator('.rv-tv-actions')).toContainText('Won’t change');
+  await expect(tv.locator('.rv-replies')).toContainText('Won’t change: The date block follows the school flyer template.');
+  await tv.getByRole('button', { name: 'Reopen' }).click();
+  await expect(tv.getByRole('button', { name: /Status: Open/ })).toBeVisible();
+  expect(page.errors).toEqual([]);
   await page.context().close();
 
-  page = await pageAs(browser, P.contributor);
+  // Colin, now the assignee: In progress and Resolve, nothing else.
+  page = await pageAs(browser, P.contributor, LAPTOP);
   await open(page);
   await panel(page).getByRole('radio', { name: 'For me' }).click();
-  const mine = (await panel(page).locator('[data-ent]').evaluateAll((els) => els.map((e) => Number(e.dataset.ent)))).sort((a, b) => a - b);
-  expect(mine).toEqual([ids.date, ids.phone].sort((a, b) => a - b));
-  await expect(panel(page).locator(`[data-ent="${ids.date}"]`)).toContainText('Assigned to you');
-  await panel(page).locator(`[data-ent="${ids.date}"]`).click();
-  await expect(pop(page).locator('.rv-assigned')).toContainText('Assigned to you');
-  await expect(pop(page).getByRole('button', { name: 'Won’t change…' })).toHaveCount(0); // the brand team's call
-  await pop(page).getByRole('button', { name: 'In progress' }).click();
-  await expect(pop(page).locator('.rv-pop-head .rv-st').first()).toHaveText('In progress');
-  await shot(page, 'v2-states-in-progress', viewer(page));
-  await pop(page).getByRole('button', { name: 'Done' }).click();
-  await expect(pop(page).locator('.rv-pop-head .rv-st').first()).toHaveText('Done');
+  await card(page, ids.date).click();
+  await expect(panel(page).getByRole('button', { name: /Status: Open/ })).toBeVisible();
+  await panel(page).getByRole('button', { name: /Status: Open/ }).click();
+  await expect(panel(page).getByRole('menuitem')).toHaveText(['Mark in progress']);
+  await panel(page).getByRole('menuitem', { name: 'Mark in progress' }).click();
+  await expect(panel(page).locator('.rv-tv-actions')).toContainText('In progress');
+  await panel(page).getByRole('button', { name: 'Resolve' }).click();
+  await expect(panel(page).locator('.rv-tv-actions')).toContainText('Resolved');
+  await expect(panel(page).getByRole('button', { name: 'Assign this comment' })).toHaveCount(0);
+  await page.context().close();
+
+  // Val, an author: Resolve her own; on someone else's, no status controls, but she can reply.
+  page = await pageAs(browser, P.viewer, LAPTOP);
+  await open(page);
+  await openFromCard(page, ids.headline);
+  await expect(panel(page).getByRole('button', { name: 'Resolve' })).toBeVisible();
+  await expect(panel(page).locator('[data-status-menu]')).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  await openFromCard(page, ids.clear);
+  await expect(panel(page).getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+  await expect(panel(page).getByLabel('Reply', { exact: true })).toBeEditable();
   await page.context().close();
 });
 
-test('an owner draws an arrow to comment; the shape shows only while its thread is open', async ({ browser }) => {
-  const page = await pageAs(browser, P.owner);
+test('More: Copy link and the deep link (?comment=) open the comment; the version follows it; Carry forward', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin, { permissions: ['clipboard-read', 'clipboard-write'] });
   await open(page);
-  await page.keyboard.press('l');
-  await expect(page.getByRole('button', { name: 'Arrow (L)' })).toHaveAttribute('aria-pressed', 'true');
-  await onAsset(page, 0.85, 0.85, { to: { x: 0.7, y: 0.7 } });
-  await expect(pop(page).getByRole('heading', { name: /New comment|Comments near here/ })).toBeVisible();
-  await pop(page).getByLabel('Your comment').fill('Oscar: the intro paragraph could be shorter.');
-  await pop(page).getByRole('button', { name: 'Comment', exact: true }).click();
-  await expect(pop(page)).toContainText('Arrow on Page 1');
-  await expect(page.locator('.rv-arrow')).toHaveCount(1);
-  await expect(pop(page).getByText('Owner decision')).toHaveCount(0); // asset comments are handled by people
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.rv-arrow')).toHaveCount(0);
+  await openFromCard(page, ids.headline);
+  await panel(page).getByRole('button', { name: 'More actions' }).click();
+  await panel(page).getByRole('menuitem', { name: 'Copy link to this comment' }).click();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toMatch(new RegExp(`/a/${DEMO.id}(/[a-z0-9-]+)?\\?comment=${ids.headline}$`));
+  // The link, opened fresh: the thread is selected, its marker too.
+  await page.goto(link);
+  await expect(heading(page)).toBeVisible();
+  await expect(marker(page, ids.headline)).toHaveClass(/is-sel/);
+  // A comment left on v1: the viewer switches to v1 and the page it is on.
+  await openFromCard(page, ids.footer);
+  await expect(page.locator('[data-version]')).toHaveValue(/1$/);
+  await expect(page.locator('.rv-pg')).toContainText('2 / 2');
+  await expect(marker(page, ids.footer)).toHaveClass(/is-sel/);
+  // Carry it forward to the current version.
+  await panel(page).getByRole('button', { name: 'More actions' }).click();
+  await panel(page).getByRole('menuitem', { name: /Carry forward to v2/ }).click();
+  await expect(page.locator('[data-rv-live]')).toHaveText(/Carried forward to v2/);
+  // Show on the asset focuses the marker.
+  await panel(page).getByRole('button', { name: 'Show on the asset' }).click();
+  await expect(marker(page, ids.footer)).toBeFocused();
+  // The toolbar's More menu: shortcuts open and close.
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: /Keyboard shortcuts/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('keyboard: Tab to the asset, arrows move the cross, Enter comments there; markers are reachable and named', async ({ browser }) => {
-  const page = await pageAs(browser, P.contributor);
+test('toolbar: every button does what it says (tools, zoom, pages, markup, compare)', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin);
   await open(page);
-  await canvas(page).focus();
+  const tb = page.locator('[data-rv-toolbar]');
+  for (const [name, tool] of [['Area (A)', 'area'], ['Pan (H)', 'hand'], ['Comment (C)', 'comment']]) {
+    await tb.getByRole('button', { name }).click();
+    await expect(tb.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('[data-canvas]').first()).toHaveClass(new RegExp(`tool-${tool}`));
+  }
+  const pct = tb.locator('.rv-pct');
+  await tb.getByRole('button', { name: 'Zoom in (+)' }).click();
+  await expect(pct).toHaveText('125%');
+  await tb.getByRole('button', { name: 'Zoom out (−)' }).click();
+  await expect(pct).toHaveText('100%');
+  await tb.getByRole('button', { name: 'Next page (])' }).click();
+  await expect(tb.locator('.rv-pg')).toContainText('2 / 2');
+  await tb.getByRole('button', { name: 'Previous page ([)' }).click();
+  await expect(tb.locator('.rv-pg')).toContainText('1 / 2');
+  await tb.getByRole('button', { name: /Hide comments on the asset/ }).click();
+  await expect(page.locator('[data-mk]')).toHaveCount(0);
+  await tb.getByRole('button', { name: /Show comments on the asset/ }).click();
+  await expect(page.locator('[data-mk]').first()).toBeVisible();
+  await tb.getByRole('button', { name: 'Compare versions side by side' }).click();
+  await expect(page.locator('[data-canvas]')).toHaveCount(2);
+  await tb.getByRole('button', { name: 'Compare versions side by side' }).click();
+  await expect(page.locator('[data-canvas]')).toHaveCount(1);
+  // Area: a drag marks an area and opens the composer.
+  await tb.getByRole('button', { name: 'Area (A)' }).click();
+  await onAsset(page, 0.55, 0.45, { to: { x: 0.75, y: 0.55 } });
+  await expect(compose(page)).toBeVisible();
+  await expect(page.locator('.rv-area.is-draft')).toHaveCount(1);
+  await compose(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(compose(page)).toBeHidden();
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
+test('keyboard only: comment with the cross, open a marker, reply, go back', async ({ browser }) => {
+  const page = await pageAs(browser, P.viewer, LAPTOP);
+  await open(page);
+  // Tab to the asset.
+  const canvas = page.locator('[data-canvas]').first();
+  for (let i = 0; i < 80 && !(await canvas.evaluate((c) => c === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(canvas).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('[data-cross]:visible')).toHaveCount(1);
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('[data-cross]').first()).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(pop(page)).toBeVisible();
-  await expect(pop(page).getByLabel('Your comment')).toBeFocused();
-  await page.keyboard.type('Colin (keyboard): the photo could be a little brighter.');
+  await expect(compose(page).getByLabel('Your comment')).toBeFocused();
+  await page.keyboard.type('Keyboard comment: the footer text is small.');
   await page.keyboard.press('Control+Enter');
-  await expect(pop(page)).toContainText('Colin (keyboard)');
+  await expect(heading(page)).toBeFocused();
+  const id = commentId(page);
+  expect(id).toBeGreaterThan(0);
+  // Into the reply box, reply, back to the list.
+  for (let i = 0; i < 20 && !(await panel(page).getByLabel('Reply', { exact: true }).evaluate((t) => t === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(panel(page).getByLabel('Reply', { exact: true })).toBeFocused();
+  await page.keyboard.type('And the QR code too.');
+  await page.keyboard.press('Control+Enter');
+  await expect(panel(page).locator('.rv-replies')).toContainText('And the QR code too.');
   await page.keyboard.press('Escape');
-  await expect(pop(page)).toBeHidden();
-  // Every marker is a named button; ? lists the shortcuts.
-  await expect(page.locator('[data-mk]').first()).toHaveAttribute('aria-label', /^Comment \d+ by /);
-  await page.keyboard.press('Shift+?');
-  await expect(pop(page).getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await expect(card(page, id)).toBeFocused();
+  // A marker from the keyboard: Tab from the canvas reaches the markers; Enter opens the thread.
+  await canvas.focus();
+  await page.keyboard.press('Tab');
+  const focusedMk = page.locator('[data-mk]:focus');
+  await expect(focusedMk).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(heading(page)).toBeFocused();
   await page.keyboard.press('Escape');
-  // J opens the next thread.
-  await page.keyboard.press('j');
-  await expect(pop(page).locator('[data-thread]')).toBeVisible();
+  await expect(heading(page)).toHaveCount(0);
+  await noLoops(page, 'after the keyboard path');
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('phones: the panel and the composer are bottom sheets; markers stay tappable; the layout is clean', async ({ browser }) => {
-  const page = await pageAs(browser, P.admin, { width: 375 });
+test('phones: a tapped marker opens the thread in the bottom sheet; Reply works; × and Escape close; the composer is a sheet with Post and Cancel', async ({ browser }) => {
+  const page = await pageAs(browser, P.contributor, { width: 375, height: 812, hasTouch: true, isMobile: true });
   await open(page);
   await expect(panel(page)).toBeHidden();
-  await canvas(page).scrollIntoViewIfNeeded();
-  await shot(page, '10-phone-viewer');
-  await page.locator('[data-panel-toggle]').click();
+  await page.getByRole('button', { name: /^Comments: \d+ open$/ }).tap();
   await expect(panel(page)).toBeVisible();
-  await expectCleanLayout(page, 'review panel sheet at 375', NO_TAB);
-  await shot(page, '11-phone-panel-sheet');
-  await panel(page).locator(`[data-ent="${ids.qr}"]`).click();
+  await expect(panel(page).getByRole('radiogroup', { name: 'Show' })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Close comments' }).tap();
   await expect(panel(page)).toBeHidden();
-  await expect(pop(page)).toBeVisible();
-  const sheet = await pop(page).boundingBox();
-  expect(Math.round(sheet.x)).toBe(0);
-  expect(Math.round(sheet.width)).toBe(375);
-  // The spot stays visible above the sheet.
-  const mk = await marker(page, ids.qr).boundingBox();
-  expect(mk.y + mk.height).toBeLessThan(sheet.y);
-  await shot(page, '12-phone-thread-sheet');
+  const first = page.locator('[data-mk]').first(); // whichever single marker shows at this size (close ones stack)
+  const tapped = Number(await first.getAttribute('data-mk'));
+  await first.tap();
+  expect(commentId(page)).toBe(tapped);
+  await expect(panel(page)).toBeVisible();
+  await expect(heading(page)).toBeVisible();
+  await reallyClickable(panel(page).locator('[data-send]'), 'the Reply button in the sheet');
+  await panel(page).getByLabel('Reply', { exact: true }).fill('Replying from my phone.');
+  await panel(page).locator('[data-send]').tap();
+  await expect(panel(page).locator('.rv-replies')).toContainText('Replying from my phone.');
+  await shot(page, '07-phone-thread-sheet');
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).tap();
+  await expect(panel(page).locator('[data-card]').first()).toBeVisible();
   await page.keyboard.press('Escape');
-  const t = await marker(page, ids.qr).boundingBox();
-  expect(t.width).toBeGreaterThanOrEqual(30);
+  await expect(panel(page)).toBeHidden();
+  // The composer as a sheet: Cancel works, Post works.
+  await toViewer(page);
+  const img = await page.locator('.rv-img').first().boundingBox();
+  await page.touchscreen.tap(img.x + img.width * 0.5, img.y + img.height * 0.4);
+  await expect(compose(page)).toBeVisible();
+  await compose(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
+  await expect(compose(page)).toBeHidden();
+  await toViewer(page);
+  const img2 = await page.locator('.rv-img').first().boundingBox(); // the sheet moved the asset so the spot stayed visible
+  await page.touchscreen.tap(img2.x + img2.width * 0.5, img2.y + img2.height * 0.4);
+  await compose(page).getByLabel('Your comment').fill('From a phone: the photo is great.');
+  await shot(page, '08-phone-composer');
+  await compose(page).getByRole('button', { name: 'Post' }).tap();
+  await expect(heading(page)).toBeVisible();
+  await expect(panel(page)).toContainText('From a phone: the photo is great.');
+  await noLoops(page, 'on a phone');
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('Publish: owners only, only when Approved; open comments need "Publish anyway"; then published and read-only; Reopen review', async ({ browser }) => {
-  let page = await pageAs(browser, P.owner);
+for (const width of [375, 768, 1280]) {
+  test(`layout check at ${width}px: the list, a thread and the composer`, async ({ browser }) => {
+    const page = await pageAs(browser, P.admin, { width });
+    await open(page);
+    await expectCleanLayout(page, `asset review at ${width}`, NO_TAB);
+    if (width < 1000) await page.getByRole('button', { name: /^Comments: \d+ open$/ }).click();
+    await openFromCard(page, ids.headline);
+    await expectCleanLayout(page, `asset review with a thread at ${width}`, NO_TAB);
+    await shot(page, `09-layout-thread-${width}`);
+    await page.keyboard.press('Escape');
+    if (width < 1000) { await page.keyboard.press('Escape'); await expect(panel(page)).toBeHidden(); }
+    await page.locator('[data-canvas]').first().focus();
+    await page.keyboard.press('0'); // fit: back to the whole page (the thread may have moved it)
+    await onAsset(page, 0.9, 0.93); // a free spot (earlier tests left comments in the middle)
+    await expect(compose(page)).toBeVisible();
+    await expectCleanLayout(page, `asset review composing at ${width}`, NO_TAB);
+    await noLoops(page, `composing at ${width}`);
+    await page.context().close();
+  });
+}
+
+test('no review style animates forever', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin);
+  await open(page, `?comment=${ids.phone}`);
+  await expect(heading(page)).toBeVisible();
+  await noLoops(page, 'after a deep link');
+  const infinite = await page.evaluate(() => {
+    const out = [];
+    for (const sh of document.styleSheets) {
+      let rules; try { rules = sh.cssRules; } catch { continue; }
+      for (const r of rules) if (/\.rv-/.test(r.cssText) && /infinite/.test(r.cssText)) out.push(r.cssText.slice(0, 120));
+    }
+    return out;
+  });
+  expect(infinite).toEqual([]);
+  await page.context().close();
+});
+
+test('Publish as Lee (library owner, not a feedback owner): Approved → confirm with open comments → read-only; Reopen review', async ({ browser }) => {
+  let page = await pageAs(browser, P.libOwner, LAPTOP);
   await open(page);
-  await page.locator('[data-rv-strip] [data-publish]').click();
+  await expect(page.locator('[data-rv-strip] .rv-state')).toHaveText('Approved');
+  await page.locator('[data-rv-strip]').getByRole('button', { name: 'Publish…' }).click();
   const dlg = page.getByRole('dialog', { name: /Publish Sample flyer: Review demo/ });
-  await expect(dlg).toContainText('Publishing makes the approved version the official asset');
-  await expect(dlg).toContainText(/comments? (is|are) still open or in progress/);
+  await expect(dlg).toContainText(/still open or in progress/);
+  // Cancel closes it without publishing.
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dlg).toHaveCount(0);
+  await page.locator('[data-rv-strip]').getByRole('button', { name: 'Publish…' }).click();
   const go = dlg.getByRole('button', { name: 'Publish', exact: true });
   await expect(go).toBeDisabled();
-  await shot(page, 'v2-publish-confirmation');
   await dlg.getByLabel(/Publish anyway/).check();
   await go.click();
-  await expect(page.locator('[data-rv-strip]')).toContainText(/Published by Oscar O\. on .* \(version 2\)/);
-  await expect(page.locator('[data-rv-strip]')).toContainText(/published with \d+ comments? still open/);
+  await expect(page.locator('[data-rv-strip]')).toContainText(/Published by Lee L\. on/);
   await expect(page.locator('[data-rv-notice]')).toContainText('feedback on this asset is closed');
   await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
-  const lib = await (await page.context().request.get(`/api/assets/${DEMO.id}`)).json();
-  expect(lib.asset.status).toBe('published');
-  expect(lib.asset.feedback_open).toBeFalsy();
-  await shot(page, 'v2-published-view', viewer(page));
-  await page.context().close();
-
-  // Everyone: the official asset (downloadable), its comments as read-only history.
-  page = await pageAs(browser, P.viewer);
-  await open(page);
-  await expect(page.locator('[data-rv-strip]')).toContainText('Published by Oscar O.');
-  await expect(page.locator('[data-feedback-draft]')).toHaveCount(0);
-  await expect(page.locator('[data-not-approved]')).toHaveCount(0); // downloadable by the normal rules
-  await expect(page.locator('#dl-panel [data-fdl], #dl-panel button.primary').first()).toBeVisible();
-  await panel(page).getByRole('radio', { name: 'All' }).click();
-  await panel(page).locator(`[data-ent="${ids.headline}"]`).click();
-  await expect(pop(page)).toContainText('Read-only: this asset was published');
-  await expect(pop(page).getByLabel('Your answer')).toHaveCount(0);
-  await shot(page, 'v2-published-thread-read-only', viewer(page));
-  const late = await page.context().request.post(`${FEEDBACK}/api/feedback/${ids.headline}/comments`, { headers: { origin: BASE, 'x-yondr-feedback': '1' }, data: { body: 'late' } });
-  expect(late.status()).toBe(409);
-  await page.context().close();
-
-  // Reopen review (owners): a new round; the asset stays published.
-  page = await pageAs(browser, P.owner);
-  await open(page);
-  await page.locator('[data-reopen]').click();
+  await openFromCard(page, ids.headline);
+  await expect(panel(page)).toContainText('Read-only: this asset was published');
+  await expect(panel(page).getByLabel('Reply', { exact: true })).toHaveCount(0);
+  await shot(page, '10-published-read-only', viewer(page));
+  await page.locator('[data-rv-strip]').getByRole('button', { name: 'Reopen review…' }).click();
   await page.getByRole('dialog', { name: 'Start a new review round?' }).getByRole('button', { name: 'Reopen review' }).click();
   await expect(page.locator('[data-rv-strip] .rv-state')).toHaveText('In review');
   await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeEnabled();
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
-test('the second demo is in Changes requested: the next step is a new version from a designer', async ({ browser }) => {
+test('the second demo is in Changes requested', async ({ browser }) => {
   const page = await pageAs(browser, P.admin);
   await page.goto('/a/smprevdemob');
   await expect(page.locator('[data-rv-strip]')).toContainText('Changes requested');
-  await expect(page.locator('[data-rv-strip]')).toContainText('a designer uploads a new version');
   await expect(page.locator('[data-mk], [data-stack]').first()).toBeVisible();
-  await shot(page, 'v2-changes-requested', page.locator('[data-review]'));
   await page.context().close();
 });
 
@@ -458,18 +609,3 @@ test('the feedback tool unreachable: the asset still shows, with a calm notice a
   await expect(page.locator('[data-mk]').first()).toBeVisible();
   await page.context().close();
 });
-
-for (const width of [375, 768, 1280]) {
-  test(`layout check on the review at ${width}px (viewer, thread open)`, async ({ browser }) => {
-    const page = await pageAs(browser, P.admin, { width });
-    await open(page);
-    await expectCleanLayout(page, `asset review at ${width}`, NO_TAB);
-    if (width >= 1000) {
-      await panel(page).getByRole('radio', { name: 'All' }).click();
-      await panel(page).locator(`[data-ent="${ids.headline}"]`).click();
-      await expect(pop(page).locator('[data-thread]')).toBeVisible();
-      await expectCleanLayout(page, `asset review with a thread at ${width}`, NO_TAB);
-    }
-    await page.context().close();
-  });
-}

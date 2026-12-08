@@ -79,7 +79,7 @@ test('staging: reset empties the database and bucket (not the CI keys) and recre
   assert.equal(env.FILES.map.size, 0);
   assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM staging_test_keys').get().n, 1);
   assert.deepEqual(env.DB.sqlite.prepare('SELECT email, role FROM roles ORDER BY email').all().map((x) => [x.email, x.role]),
-    [[TEST_PEOPLE.admin.email, 'admin'], [TEST_PEOPLE.contributor.email, 'contributor'], [TEST_PEOPLE.owner.email, 'owner']]);
+    [[TEST_PEOPLE.admin.email, 'admin'], [TEST_PEOPLE.contributor.email, 'contributor'], [TEST_PEOPLE.libOwner.email, 'owner'], [TEST_PEOPLE.owner.email, 'owner']]);
 
   const { buildFixture } = await import('../scripts/seed-staging.mjs');
   const { data, blobs } = buildFixture();

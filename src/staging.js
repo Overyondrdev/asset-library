@@ -198,7 +198,7 @@ export const HANDOFF_JS = "document.addEventListener('DOMContentLoaded',function
 const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' };
 
 /** Styles for the ribbon and the staging pages (a file, so the strict CSP needs no inline styles). */
-export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center}
+export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center}html.no-fb-tab .stg-ribbon{bottom:auto;top:84px;left:auto;right:12px;transform:none;max-width:calc(100% - 24px)}html.rv-sheet-open .stg-ribbon{display:none}
 .stg-ribbon a{color:#fff}
 .stg-page{margin:0;background:#FAFBF7;color:#1E1E1E;font:16px/1.5 'Inter Tight',Arial,sans-serif}
 .stg-page main{max-width:880px;margin:0 auto;padding:24px 16px 96px}

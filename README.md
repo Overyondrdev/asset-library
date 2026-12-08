@@ -353,30 +353,47 @@ under its title (`public/js/review.js`, pure rules in `public/js/review-model.js
 The comments live in the feedback tool (master archive; yondr-feedback README "Asset review"), which decides who sees
 what by asking this library `GET /api/ops/my-role` as the person.
 
-- **Click the asset to comment** (the Comment tool is on by default): a click is a spot, a drag an area. **Arrow** (`L`,
-  drag from where it starts to what it points at) and **Draw** (`P`, a freehand highlight) add a shape. Shapes show only
-  while their thread is open, hovered or focused. **Hand** (`H`, or hold Space) pans; Ctrl/⌘ + wheel or pinch zooms;
-  `+` `−` `0` (fit). Escape cancels.
-- **Avatars mark every thread**: the author's initials on a stable colour (the directory has no photos), in a bubble
-  whose corner is the exact spot, with the thread number; markers within 40 px merge into a **stack** with a count.
-  Hover or focus shows a preview (name, first line, status, reactions). Resolved threads are hidden by default; **Show
-  markup** (`M`) hides everything for a clean view.
-- **Comments near here**: clicking close to open threads shows them first with **Agree** / **Disagree** (who reacted, by
-  name) and **Reply**, then the box for a new comment, so the same point isn't made twice. Agreement is the feedback
-  tool's vote, so the dashboard's "Most agreed" counts it.
-- **Threads**: reply; **ask the author a question** (they see *Question for you* and get an email); **@mention** a
-  colleague with the shared directory picker (they can then see and reply to that thread and get one email);
-  **Resolve** / **Reopen** (the author for their own, Brand admins and owners for all); the feedback tool's owners get
-  **Implement · Later · Deny · Reject** right there; feedback admins *Open in dashboard*.
-- **Toolbar** (floating on the viewer; fewer controls as it gets narrower, the rest under **More**): Comment, Arrow,
-  Draw, Hand · zoom · page `[` `]` · Show markup · version and **Compare** (two versions side by side, zoom in step, each
-  with its own markers) · comments count (opens the panel) · More (Full screen `F`, Keyboard shortcuts `?`, *Feedback
-  about this site*).
-- **Panel** beside the viewer (a bottom sheet below 1,000 px): filters **Open · Mine · Questions · Resolved · All**, a
-  person, sort by position or newest; groups per page, **From earlier versions** (open threads left on an older version,
-  with **Carry forward**: the thread then also shows on the new version; its spot is never rewritten), **General (no
-  exact spot)** (older comments such as the ones on `usedufly1`; the author, Brand admins and owners can **Place on the
-  asset**, which only adds a spot).
+Reworked after the owner's review (8 Dec 2026: *"The cancel and close buttons don't work … I can't reply to someone
+else's comment … the in progress, won't change, and done buttons aren't laid out with good design in mind … the
+pulsating of the comment icon is distracting … the open button on the comment isn't working … the comment feed on the
+side doesn't make sense … People should intuitively know how to collaborate and leave feedback"*). The design is **one
+conversation place**: the comments panel beside the asset (a bottom sheet on phones), modelled on Figma comments,
+Frame.io and Google Docs.
+
+- **Click the asset to comment** (Comment, `C`, is on by default; over the asset the cursor is a comment bubble): a
+  small composer opens at the spot with **Post** and **Cancel**. A drag (or the **Area** tool, `A`) marks an area.
+  **Arrow** (`L`) and **Highlight** (`P`) are in More. Escape, Cancel or a click outside cancel it; if text was typed it
+  asks *Discard this comment?* first. After posting, the comment is selected in the panel. On first use a one-line tip
+  says *Click anywhere on the asset to comment* (dismissed with × or by commenting).
+- **Markers are calm**: the author's initials on a stable colour (the directory has no photos) in a bubble whose corner
+  is the exact spot, with the comment's number; a hover lift and, after a short pause, a light preview; a solid ring when
+  selected. Nothing animates in a loop. Markers within 40 px merge into a **stack**; clicking it lists those comments at
+  the top of the panel. Resolved comments are hidden by the Open filter; the eye button (`M`) hides all markers.
+- **Comments near here**: clicking close to open comments lists them at the top of the composer with **Agree** (who
+  agreed, by name) and **View**, so the same point isn't made twice. Agreement is the feedback tool's vote, so the
+  dashboard's "Most agreed" counts it.
+- **The panel**: a segmented control **Open · Mine · For me · Resolved · All**, a **Sort** select (by number, newest, or
+  only one person), cards grouped by page (then *From earlier versions*, *General (no exact spot)*) and ordered by number.
+  A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
+  is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),
+  the status, Assign, **Resolve**, the comment with where it is (*Show on the asset*), Agree / Disagree, the replies, and
+  the **reply box pinned to the bottom**, for everyone who can see the comment (Ctrl/⌘ + Enter sends; *Ask Val* turns a
+  reply into a question for the author; @ mentions a colleague with the shared directory picker). A reply started on a
+  thread is kept if you go back. The URL follows the selection (`?comment=<id>`).
+- **Status, one primary action**: **Resolve ✓** (the author for their own, the assignee, Brand admins and owners);
+  **Reopen** once resolved. The status chip is a menu (*Open ▾*) with **Mark in progress** and **Won't change…** (its
+  reason inline; the author sees it as a reply), only for those who may use them. **Assign** is a chip (avatar and name,
+  or *Assign*) that opens the directory picker inline. **⋯** has *Carry forward to v2*, *Place on the asset* (general
+  comments), *Copy link to this comment* and, for feedback admins, *Open in the feedback dashboard*. One vocabulary
+  everywhere: Open, In progress, Resolved, Won't change.
+- **Toolbar** (floating on the viewer; fewer controls as it gets narrower, the rest under **More**): Comment, Area, Pan ·
+  zoom · page `[` `]` · show/hide markers · version and **Compare** (two versions side by side, zoom in step, each with
+  its own markers) · on narrow screens the comment count (opens the sheet) · More (Arrow, Highlight, Full screen `F`,
+  Keyboard shortcuts `?`, *Feedback about this site*).
+- **Versions in the panel**: **From earlier versions** lists open comments left on an older version, with **Carry
+  forward** (the comment then also shows on the new version; its spot is never rewritten); **General (no exact spot)**
+  holds older comments such as the ones on `usedufly1` (the author, Brand admins and owners can **Place on the asset**,
+  which only adds a spot). Selecting a comment switches to its version and page.
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
@@ -401,10 +418,16 @@ what by asking this library `GET /api/ops/my-role` as the person.
   each with its pages): page files can name their version (`asset_files.meta.version`); older versions without page
   images use their preview, for people who may see older versions (editors, Brand admins, owners).
 - **Keyboard**: the viewer is one stop; arrow keys move a visible cross (Shift for small steps), Enter comments there;
-  every marker is a named button ("Comment 3 by Val V., page 1, open: …"); `J`/`K` next/previous thread; the composer,
-  threads and sheets keep focus inside and Escape returns it. **Phones**: tap to comment; the composer and threads are
-  bottom sheets that keep the spot visible above them. `prefers-reduced-motion` is respected; CSP-clean.
-- `/a/<id>/<slug>?comment=<id>` opens that thread on the asset (the dashboard and emails link there).
+  Tab reaches every marker, a named button ("Comment 3 by Val V., page 1, open: …"), and Enter opens it in the panel with
+  the focus on its heading; `J`/`K` next/previous comment; Escape goes back one step (menu, composer, thread, sheet) and
+  returns the focus to where you were. **Phones**: tap to comment; the composer is a bottom sheet that keeps the spot
+  visible above it; a tapped marker opens its thread in the comments sheet. `prefers-reduced-motion` is respected;
+  CSP-clean.
+- `/a/<id>/<slug>?comment=<id>` opens that comment in the panel (the dashboard, emails and *Copy link* link there).
+- **Real-use tests** (`e2e/review.spec.mjs`): every control is clicked or pressed in a real browser and must have its
+  effect; replies to someone else's comment as every test person, including **Lee** (an owner of this library who is
+  not an owner of the feedback tool, as the real owners are), at a 1440 × 760 window, with the Reply button on screen
+  and not covered; no CSS animation runs forever; the layout check at 375, 768 and 1280; a keyboard-only path; phones.
 - **Resilience** (handbook 08, rule 13): reads are retried (3 tries); if the feedback tool can't be reached the asset
   still shows and zooms, with a calm notice and *Try again*, and the comment tools wait. Posts are never retried.
 - **Compare view**: Brand admins and owners see "3 comments · 1 open" on each option (`showCommentCounts` in
@@ -510,7 +533,7 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
   (option B, **Changes requested**); their fictional comments, reactions, question, mention and review states are seeded in the feedback tool's twin by
   `POST /__staging/seed-review`, which `npm run seed:staging` calls too). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
   loads it again.
-- **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner).
+- **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner), Lee Library-owner (an owner here but not in the feedback tool, as the real owners are).
 - **Test sign-in**: a `yondr_test_session` cookie for those people only, signed with a staging-only key
   (`STAGING_TEST_JWK` / secret `STAGING_TEST_PRIVATE_JWK`) and checked with the unchanged `src/yondr-session.js`.
   `POST /__staging/test-login` hands one out to the tests (CI key) or to a real owner (**Staging tools** →

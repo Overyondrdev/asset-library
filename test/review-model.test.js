@@ -22,6 +22,8 @@ test('sort by position (page, top to bottom, left to right; general last) or new
   const items = [it(1, { anchor: a(2, 0.1, 0.1) }), it(2, { anchor: a(1, 0.9, 0.5) }), it(3), it(4, { anchor: a(1, 0.1, 0.5) }), it(5, { anchor: a(1, 0.5, 0.1) })];
   assert.deepEqual(M.sortItems(items).map((x) => x.id), [5, 4, 2, 1, 3]);
   assert.deepEqual(M.sortItems(items, 'newest').map((x) => x.id), [5, 4, 3, 2, 1]);
+  // By number (the panel's default): page first, then the order people left them; general comments last.
+  assert.deepEqual(M.sortItems(items, 'number').map((x) => x.id), [2, 4, 5, 1, 3]);
   assert.deepEqual([...M.numberItems(items).entries()], [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]]);
 });
 
@@ -115,4 +117,12 @@ test('the review offers each version with its own pages; pages without a version
   const photo = { id: 'p', type: 'photo', current_version_id: 'v2' };
   assert.deepEqual(reviewVersions(photo, versions, [], false).map((v) => v.id), ['v2']);
   assert.deepEqual(reviewVersions(photo, versions, [], true).map((v) => [v.id, v.pages[0].src]), [['v2', '/files/a/p/preview?v=v2'], ['v1', '/files/a/p/preview?v=v1']]);
+});
+
+test('one vocabulary and a calm panel: five segments, Resolved for done, the shortcuts list the tools', () => {
+  assert.deepEqual(M.FILTERS.map(([, l]) => l), ['Open', 'Mine', 'For me', 'Resolved', 'All']);
+  assert.equal(M.STATUS.done, 'Resolved');
+  assert.equal(M.STATUS.wont_do, 'Won’t change');
+  assert.deepEqual(M.TOOL_KEYS, { c: 'comment', a: 'area', l: 'arrow', p: 'pen', h: 'hand' });
+  for (const k of ['C', 'A', 'H', 'Esc']) assert.ok(M.SHORTCUTS.some(([key]) => key === k), k);
 });
