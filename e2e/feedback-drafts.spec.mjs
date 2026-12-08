@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { BASE, P, pageAs, req } from './helpers.mjs';
 import { expectCleanLayout } from './layout.mjs';
+import { layoutOpts } from './helpers.mjs';
 
 test.describe.configure({ mode: 'serial' });
 const DRAFT = { id: 'smpflyerdraft', title: 'Sample flyer: Draft for feedback' };
@@ -27,14 +28,16 @@ for (const width of [1280, 375]) {
     await expectCleanLayout(page, `Flyers at ${width}px`);
     await tile.click();
     await expect(page.getByRole('heading', { level: 1, name: DRAFT.title })).toBeVisible();
-    await expect(page.locator('[data-feedback-draft]')).toContainText('Draft for review: share your thoughts with the Feedback button.');
-    await expect(page.locator('[data-pages] img')).toHaveCount(2);
-    await expect(page.getByRole('heading', { name: 'Not approved for use yet' })).toBeVisible();
+    await expect(page.locator('[data-feedback-draft]')).toContainText('Draft for review: click anywhere on the design to comment on that spot.');
+    // Both pages, one at a time in the review viewer (README "Asset review").
+    await expect(page.locator('[data-review] .rv-img')).toHaveCount(1);
+    await expect(page.locator('[data-review] .rv-pg')).toHaveText('Page 1 / 2');
+    await expect(page.getByRole('heading', { name: /Not available to download until it.s published/ })).toBeVisible();
     await expect(page.locator('[data-download]')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Download options' })).toHaveCount(0);
-    await expect(page.locator('[data-yfb-open][data-yfb-asset="smpflyerdraft"]').first()).toBeVisible();
+    await expect(page.locator('[data-rv-start]').first()).toBeVisible();
     await page.evaluate(() => Promise.all([...document.images].map((i) => (i.loading = 'eager', i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))));
-    await expectCleanLayout(page, `draft asset page at ${width}px`);
+    await expectCleanLayout(page, `draft asset page at ${width}px`, await layoutOpts(page));
     const r = req(page);
     expect((await r.get(`/files/a/${DRAFT.id}/original?dl=1`)).status()).toBe(404);
     expect((await r.get(`/files/a/${DRAFT.id}/preview`)).status()).toBe(200);
@@ -42,12 +45,12 @@ for (const width of [1280, 375]) {
   });
 }
 
-test('admins still download it, and close it for feedback from Manage', async ({ browser }) => {
+test('nobody downloads it before it is published, admins included (owner, 8 Dec 2026); admins close it for feedback from Manage', async ({ browser }) => {
   const page = await pageAs(browser, P.admin);
   const r = req(page);
   const d = await (await r.get(`/api/assets/${DRAFT.id}`)).json();
-  expect(d.can.download).toBe(true);
-  expect((await r.get(`/files/a/${DRAFT.id}/original?dl=1`)).status()).toBe(200);
+  expect(d.can.download).toBe(false);
+  expect((await r.get(`/files/a/${DRAFT.id}/original?dl=1`)).status()).toBe(404);
   await page.goto(`/manage/asset/${DRAFT.id}`);
   await page.getByRole('button', { name: 'Close for feedback' }).click();
   await expect(page.getByRole('button', { name: 'Open for feedback' })).toBeVisible();

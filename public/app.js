@@ -4,7 +4,7 @@ import {
   $, $$, api, applyStyles, can, closeX, debounce, devAs, esc, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, grid, html,
   ICON, initials, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
   ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeByPath, typeLabel, TYPES, BACKGROUNDS, hooks, bgClass,
-  copyText, feedbackAsset, inView, setVertical, shareUrl, loadMine, addToMyCollection, thumbHtml, confirmDialog, isDocument,
+  copyText, feedbackAsset, siteFeedbackTab, openSiteFeedback, inView, setVertical, shareUrl, loadMine, addToMyCollection, thumbHtml, confirmDialog, isDocument,
 } from './js/core.js';
 import { bindCompare, compareFits, compareHtml } from './js/compare.js';
 import { featuredAssets, isRecent, RECENT_DAYS, sortAssets as sortBy, SORTS } from './js/rules.js';
@@ -44,7 +44,8 @@ async function route() {
   const path = location.pathname.replace(/\/+$/, '') || '/';
   const v = new URLSearchParams(location.search).get('v');
   if (v && v !== state.vertical && (v === ALL || VERTICALS[v])) setVertical(v);
-  if (!assetIdFromPath(path)) feedbackAsset(null); // feedback is about an asset only on its page (js/detail.js sets it)
+  // Asset pages have their own review tools (js/review.js): the feedback tab is about the site and stays out of the way there.
+  if (!assetIdFromPath(path)) { feedbackAsset(null); siteFeedbackTab(true); }
   closeDrawer();
   updateNav(path);
   renderSwitch();
@@ -175,9 +176,11 @@ function renderHeader() {
     <a href="${LOGO_GUIDE}" target="_blank" rel="noopener">Logo guidelines ${ICON.ext}</a>
     <a href="/requests" data-link>Request an asset</a>
     <a href="mailto:marketing@overyondr.com">Questions? marketing@overyondr.com</a>
+    <button type="button" class="link" data-site-feedback>Feedback about this site</button>
     ${IS_LOCAL ? html`<label class="small">Act as (local only) <select data-devas>
       ${['', 'cy.staff@overyondr.com', 'cora.contrib@overyondr.com', 'ben.admin@overyondr.com', 'ada.owner@overyondr.com'].map((e) => html`<option value="${e}" ${devAs() === e ? 'selected' : ''}>${e || 'DEV_EMAIL'}</option>`)}
     </select></label>` : ''}`);
+  $('[data-site-feedback]').addEventListener('click', openSiteFeedback);
   const sel = $('[data-devas]');
   if (sel) sel.addEventListener('change', () => {
     try { localStorage.setItem('devAs', sel.value); } catch { /* ignore */ }

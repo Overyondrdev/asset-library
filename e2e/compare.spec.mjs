@@ -1,6 +1,6 @@
 // The compare view (README "Compare view"): a curated collection of flyers shows its options large, uncropped and
 // side by side (3 columns on desktop, 1 on phones), each with its name, the Draft badge, "Show page 2", Open and
-// Give feedback (about that option); a page opens in an accessible lightbox. Plus the layout check at 375/768/1280.
+// Comment on it (its asset page, where the review happens); a page opens in an accessible lightbox. Plus the layout check at 375/768/1280.
 import { expect, test } from '@playwright/test';
 import { BASE, P, pageAs } from './helpers.mjs';
 import { expectCleanLayout } from './layout.mjs';
@@ -36,7 +36,7 @@ for (const width of [1280, 768, 375]) {
       await expect(card.getByRole('heading', { level: 3 })).toHaveText(`Sample flyer: design option ${i + 1}`);
       await expect(card.locator('.pill')).toHaveText('Draft');
       await expect(card.getByRole('link', { name: `Open Sample flyer: design option ${i + 1}` })).toBeVisible();
-      await expect(card.locator(`[data-yfb-open][data-yfb-asset="${id}"]`)).toBeVisible();
+      await expect(card.getByRole('link', { name: `Comment on Sample flyer: design option ${i + 1}` })).toHaveAttribute('href', new RegExp(`^/a/${id}/`));
     }
     // Columns: 3 on desktop, 2 on tablet, 1 on phones.
     const xs = await cards.evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().left)))].length);

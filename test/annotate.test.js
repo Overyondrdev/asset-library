@@ -1,11 +1,11 @@
-// Comments pinned to the asset (README "Comments on the asset"): the role endpoint the feedback tool asks as the person,
-// the markup that makes previews commentable, and the staging wiring (the feedback tool's staging twin, its test key).
+// Asset review (README "Asset review"): the role endpoint the feedback tool asks as the person, which assets get the
+// review viewer, and the staging wiring (the feedback tool's staging twin, its test key).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import worker from '../src/index.js';
 import { TEST_PEOPLE } from '../src/test-people.js';
-import { annotatable, annotateAttrs, commentsSlot, countLabel } from '../public/js/annotate.js';
+import { annotatable, countLabel } from '../public/js/annotate.js';
 import { ADMIN, call, makeEnv, makeStagingEnv, OWNER, STAFF, STAGING_BASE } from './helpers.js';
 
 test('GET /api/ops/my-role answers only the role of the session that asks', async () => {
@@ -21,27 +21,22 @@ test('GET /api/ops/my-role answers only the role of the session that asks', asyn
   assert.equal((await call(env, worker, '/api/ops/my-role', { as: ADMIN, method: 'POST', body: {} })).status, 404);
 });
 
-test('previews are marked for pinned comments: asset id, page, version, names; a Comments slot', () => {
-  const a = { id: 'usedufly1', title: 'US Education flyer', variant: 'Option 1', current_version_id: 'v_9f2', type: 'document' };
-  assert.equal(annotateAttrs(a, { page: 2, label: 'Back' }),
-    'data-yfb-annotate="usedufly1" data-yfb-page="2" data-yfb-version="v_9f2" data-yfb-asset-label="US Education flyer · Option 1" data-yfb-surface-label="Back"');
-  assert.match(annotateAttrs({ id: 'x', title: '"Quote" <b>' }), /data-yfb-asset-label="&quot;Quote&quot; &lt;b&gt;" data-yfb-surface-label="Page 1"/);
-  assert.match(commentsSlot(a), /<div data-yfb-comments="usedufly1"><p class="small muted" data-comments-msg>Loading comments…<\/p><\/div>/);
-  assert.equal(annotatable(a, { pages: [{}, {}] }), true);
-  assert.equal(annotatable({ type: 'photo' }, { version: { has_preview: 1 } }), true);
-  assert.equal(annotatable({ type: 'logo' }, { version: {} }), true);
-  assert.equal(annotatable({ type: 'font' }, { version: { has_preview: 1 } }), false);
-  assert.equal(annotatable({ type: 'video' }, { version: { has_preview: 0 } }), false);
+test('assets with an image get the review viewer; fonts and files without a preview don\'t', () => {
+  const R = { review: { versions: [{ id: 'v1', pages: [{}] }] } };
+  assert.equal(annotatable({ type: 'flyer' }, { pages: [{}, {}], ...R }), true);
+  assert.equal(annotatable({ type: 'photo' }, { version: { has_preview: 1 }, ...R }), true);
+  assert.equal(annotatable({ type: 'logo' }, { version: {}, ...R }), true);
+  // Owner, 8 Dec 2026: every asset type, all the time (no preview: a drawn surface, js/review-surface.js).
+  assert.equal(annotatable({ type: 'font' }, { version: { has_preview: 1 }, ...R }), true);
+  assert.equal(annotatable({ type: 'video' }, { version: { has_preview: 0 }, ...R }), true);
+  assert.equal(annotatable({ type: 'colour' }, { version: null, review: { versions: [] } }), true);
   assert.equal(countLabel({ total: 3, open: 1 }), '3 comments · 1 open');
   assert.equal(countLabel({ total: 1, open: 0 }), '1 comment · all done');
   assert.equal(countLabel(undefined), 'No comments yet');
-  // The asset page uses them on every page image and on the single preview, and adds the slot.
+  // The asset page mounts the review viewer instead of the widget's pins.
   const detail = readFileSync(new URL('../public/js/detail.js', import.meta.url), 'utf8');
-  assert.match(detail, /<img src="\/files\/f\/\$\{p\.id\}"[^\n]*\$\{raw\(annotateAttrs\(a, \{ page: i \+ 1/);
-  assert.match(detail, /fileUrl\(a, 'preview'\)\}"[^\n]*\$\{raw\(annotateAttrs\(a,/);
-  assert.match(detail, /annotatable\(a, d\) \? raw\(commentsSlot\(a, 'inline'\)\)/);
-  assert.match(detail, /raw\(commentsSlot\(a, 'side'\)\)/);
-  assert.match(commentsSlot(a, 'side'), /^<div class="comments-slot comments-side"/);
+  assert.doesNotMatch(detail, /data-yfb-annotate|annotateAttrs|commentsSlot/);
+  assert.match(detail, /mountReview\(/);
 });
 
 test('staging loads the feedback tool\'s staging twin (script and CSP); production the live one', async () => {

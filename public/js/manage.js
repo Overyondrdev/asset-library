@@ -495,7 +495,7 @@ export async function manageAssetView(main, id) {
     <section class="card section" aria-labelledby="ver-h"><h2 id="ver-h" class="h3">Versions</h2>
       <div class="tablewrap" tabindex="0" role="region" aria-label="Versions"><table><thead><tr><th scope="col">Version</th><th scope="col">File</th><th scope="col">Added</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
       ${d.versions.map((x) => html`<tr><td><b>v${x.version}</b>${v && x.id === v.id ? html` <span class="pill ok">Current</span>` : ''}</td><td>${x.original_name}<br /><span class="small muted">${fmtLabel(x.original_type)} · ${fmtBytes(x.original_size)}${x.width ? ` · ${x.width}×${x.height}` : ''}${x.note ? ` · ${x.note}` : ''}</span></td>
-        <td class="nowrap">${fmtDate(x.created_at)}</td><td class="nowrap">${v && x.id !== v.id ? html`<button type="button" class="btn sm" data-restore="${x.id}">Make current</button>` : ''} <a class="btn sm" href="${fileUrl(a, 'original', x.id, true)}" download>Download</a></td></tr>`)}
+        <td class="nowrap">${fmtDate(x.created_at)}</td><td class="nowrap">${v && x.id !== v.id ? html`<button type="button" class="btn sm" data-restore="${x.id}">Make current</button>` : ''} ${d.can.download === false ? html`<span class="small muted">Downloads once published</span>` : html`<a class="btn sm" href="${fileUrl(a, 'original', x.id, true)}" download>Download</a>`}</td></tr>`)}
       </tbody></table></div>
       <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" data-newversion /></label> <span class="small muted" role="status" data-verprog></span></div>
     </section>

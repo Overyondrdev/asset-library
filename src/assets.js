@@ -40,13 +40,21 @@ export function canSee(user, a) {
   if ((a.status === 'published' || openForFeedback(a)) && !isExpired(a)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
-/** May this person download the asset's files (original, web master, extra files, resized copies)? Everyone who can
- *  see it, except on a draft open for feedback: that is "not approved for use yet", so only Brand admins, owners and its
- *  uploader download it. (Thumbnail, preview and page images stay viewable: they are what people comment on.) */
+/** May this person download the asset's files (original, web master, extra files, resized copies)? Only once it is
+ *  published (owner's second review of the asset review, 8 Dec 2026: "Draft assets shouldn't be available for download.
+ *  We want to have feedback be within the system, not give people the ability to download assets that aren't
+ *  complete"): nothing in draft or in review downloads, for ANYONE, Brand admins, owners and the uploader included.
+ *  (Thumbnail, preview and page images stay viewable, inline: they are what people comment on.) Archived assets keep
+ *  the rule they had when published. */
 export function canDownload(user, a) {
   if (!canSee(user, a)) return false;
-  if (!openForFeedback(a)) return true;
-  return atLeast(user, 'admin') || a.created_by === user.email;
+  return a.status !== 'draft' && a.status !== 'review';
+}
+/** The app's own processing of a not-yet-published file (e.g. bulk import making previews; Manage): an inline,
+ *  same-origin fetch that carries the app's header (an <img>, a link or "Save image as" never does), by someone who may
+ *  edit it. Never a download. */
+export function canProcess(user, a, request, ownerOnly = false) {
+  return !!request && request.headers.get('x-yondr-assets') === '1' && canEdit(user, a, ownerOnly);
 }
 /** Manage: versions, extra files, editing a published asset, unpublish, archive, restore, Manage asset page.
  *  Brand admins and owners; owners only when the setting "Who manages assets" says so (`ownerOnly`). */
@@ -117,6 +125,30 @@ export function pageVersionOf(meta, currentVersionId) {
   return (meta && typeof meta.version === 'string' && meta.version) || currentVersionId || null;
 }
 export const isCurrentPage = (meta, currentVersionId) => pageVersionOf(meta, currentVersionId) === (currentVersionId || null);
+
+/**
+ * The versions the review viewer can show (README "Asset review"): newest first, each with its pages (page images of
+ * that version, or its preview as page 1). Older versions without their own page images are shown from their preview,
+ * which only people who may see older versions get (editors, Brand admins, owners; src/files.js), otherwise left out.
+ */
+export function reviewVersions(a, versions, pageFiles, olderPreviews, downloadable = true) {
+  const out = [];
+  for (const v of versions) {
+    const pages = pageFiles.filter((f) => pageVersionOf(f.meta, a.current_version_id) === v.id)
+      .map((f) => ({ id: f.id, label: f.label, src: `/files/f/${f.id}`, width: f.meta.width || null, height: f.meta.height || null }));
+    const current = v.id === a.current_version_id;
+    if (!pages.length && (v.preview_key || v.thumb_key || v.original_type === 'image/svg+xml') && (current || olderPreviews)) {
+      // Vectors show as their original only once published; before that, as their preview (never the original file).
+      const which = (a.is_vector || a.type === 'logo') && downloadable ? 'original' : 'preview';
+      if (which === 'original' && !current && !olderPreviews) continue;
+      // Zoom stays crisp: a published photo also offers its full-resolution web master for zooming in (`hi`).
+      const hi = downloadable && which === 'preview' && (v.master_key || /^image\/(jpeg|png|webp)$/.test(v.original_type || '')) ? `/files/a/${a.id}/master?v=${v.id}` : null;
+      pages.push({ id: null, label: a.type === 'logo' || a.is_vector ? 'Logo' : 'Image', src: `/files/a/${a.id}/${which}?v=${v.id}`, hi, width: v.width || null, height: v.height || null });
+    }
+    if (pages.length) out.push({ id: v.id, version: v.version, current, created_at: v.created_at, note: v.note || '', pages });
+  }
+  return out;
+}
 
 // Light view of an asset for the catalogue and grids.
 function light(a, tags, cols, user, pages) {
@@ -211,6 +243,12 @@ export async function detail(env, user, id, ctx) {
     tags: tags.results.map((t) => t.tag), collections: cols.results,
     files: download ? allFiles.filter((f) => f.kind !== 'page') : [],
     pages: allFiles.filter((f) => f.kind === 'page' && isCurrentPage(f.meta, a.current_version_id)).map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null })),
+    // Asset review (README "Asset review"): every version the viewer can show, with its pages; and the feedback project.
+    review: {
+      project: 'assets',
+      versions: reviewVersions(a, (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results,
+        allFiles.filter((f) => f.kind === 'page'), editable || atLeast(user, 'admin'), download),
+    },
     related: related.slice(0, 12),
     // The asset page shows workflow buttons only on drafts and items in review (the review queue); everything else is
     // in Manage asset (Brand admins and owners; the page shows only a small "Manage" link). `mine`: the uploader (submit / withdraw).
@@ -428,9 +466,40 @@ async function transition(env, user, a, action, note, { requireReview = false, o
   return t.to;
 }
 
+/**
+ * Publish from the asset review (README "Asset review"; owner's decision, 7 Dec 2026: "Only admins and owners can
+ * approve. Owners can publish"). Owners only. The feedback tool has already checked that the review is Approved and
+ * frozen it; here the approved version becomes the official asset: published (visible to viewers, downloadable by the
+ * normal rules) and no longer open for feedback. Audited with the version and whether open comments were published anyway.
+ */
+async function publishReview(env, user, a, b) {
+  if (user.role !== 'owner') throw forbidden('Only owners can publish.');
+  const version = str(b.version, 80);
+  if (!a.current_version_id || (version && version !== a.current_version_id)) throw new HttpError(409, 'A newer version was uploaded after the approval. Approve the current version first.');
+  const now = nowIso();
+  const detail = { from: a.status, to: 'published', version: a.current_version_id, via: 'review', forced: b.forced === true || undefined };
+  if (a.status === 'published') {
+    if (a.feedback_open) await env.DB.prepare('UPDATE assets SET feedback_open = NULL, updated_by = ?, updated_at = ? WHERE id = ?').bind(user.email, now, a.id).run();
+    await audit(env.DB, user.email, 'asset.publish_review', a.id, detail);
+    return 'published';
+  }
+  if (!['draft', 'review'].includes(a.status)) throw bad(`A ${a.status} asset can't be published.`);
+  await env.DB.prepare('UPDATE assets SET status = ?, published_at = ?, published_by = ?, feedback_open = NULL, updated_by = ?, updated_at = ? WHERE id = ?')
+    .bind('published', now, user.email, user.email, now, a.id).run();
+  await audit(env.DB, user.email, 'asset.publish_review', a.id, detail);
+  return 'published';
+}
+
 export async function changeStatus(env, user, id, b, ctx) {
   const a = await loadVisible(env, user, id);
   const action = str(b.action, 20);
+  if (action === 'publish_review') {
+    const status = await publishReview(env, user, a, b);
+    if (a.status !== 'published') await notifyTransitions(env, ctx, user, [{ asset: a, action: 'approve', note: '' }]);
+    return { status };
+  }
+  // A draft open for feedback is published from its review (owners; publish_review above), not by Approve & publish.
+  if (action === 'approve' && a.feedback_open && user.role !== 'owner') throw forbidden('This draft is under review: an owner publishes it once the review is Approved.');
   const pol = await policy(env);
   const status = await transition(env, user, a, action, b.note, { requireReview: pol.requireReview, ownerOnly: pol.ownerOnly });
   await notifyTransitions(env, ctx, user, [{ asset: a, action, note: str(b.note, 500) }]);

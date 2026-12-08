@@ -432,44 +432,20 @@ export function feedbackAsset(id, label) {
   }
 }
 
-// ---------- comments pinned to the asset (js/annotate.js; drawn by the feedback widget) ----------
-/** Wait for the widget (it loads with `defer`); resolves to window.YondrFeedback, or null after `ms`. */
-export function feedbackWidget(ms = 8000) {
-  if (window.YondrFeedback) return Promise.resolve(window.YondrFeedback);
-  return new Promise((resolve) => {
-    const t = setTimeout(() => resolve(window.YondrFeedback || null), ms);
-    window.addEventListener('yondrfeedback:ready', () => { clearTimeout(t); resolve(window.YondrFeedback); }, { once: true });
-  });
+// ---------- site feedback (the feedback widget) vs asset review (js/review.js) ----------
+// Asset review is about the asset; the widget's "Give feedback" is about the Asset Library itself. On asset pages the
+// widget's tab is hidden (YondrFeedback.setPosition('none')) and "Feedback about this site" opens it from the review
+// toolbar's More menu and the footer (README "Asset review").
+export function siteFeedbackTab(show) {
+  // Without the tab, pages don't need to keep its strip at the right edge free (app.css html.no-fb-tab).
+  document.documentElement.classList.toggle('no-fb-tab', !show);
+  const apply = () => { const fb = window.YondrFeedback; if (fb && typeof fb.setPosition === 'function') { try { fb.setPosition(show ? 'right' : 'none'); } catch { /* optional */ } return true; } return !!fb; };
+  if (!apply()) window.addEventListener('yondrfeedback:ready', apply, { once: true });
 }
-/**
- * The Comments slot on an asset page: the widget fills it (and marks it data-yfb-ready). If the feedback tool can't be
- * reached, the page still works and says so, with Try again (which loads the widget again if it never arrived).
- */
-export function watchComments(slot, wait = 8000) {
-  const box = slot.querySelector('[data-yfb-comments]');
-  if (!box) return;
-  let tries = 0;
-  const check = () => {
-    if (!box.isConnected || box.hasAttribute('data-yfb-ready')) return;
-    render(box, html`<p class="small" role="alert" data-comments-msg>Comments couldn’t be loaded. Try again.</p>
-      <button type="button" class="btn sm" data-comments-retry>Try again</button>`);
-    $('[data-comments-retry]', box).addEventListener('click', () => {
-      render(box, html`<p class="small muted" data-comments-msg>Loading comments…</p>`);
-      tries++;
-      // The widget is there but hasn't picked the list up (e.g. an older copy still cached): look again shortly.
-      if (!window.YondrFeedback) {
-        const old = document.querySelector('script[src*="/widget.js"]');
-        if (old) {
-          const s = document.createElement('script');
-          for (const at of old.attributes) s.setAttribute(at.name, at.value);
-          s.src = `${old.src.split('?')[0]}?retry=${tries}`;
-          document.body.appendChild(s);
-        }
-      }
-      setTimeout(check, wait);
-    });
-  };
-  setTimeout(check, wait);
+export function openSiteFeedback() {
+  const fb = window.YondrFeedback;
+  if (fb && typeof fb.open === 'function') fb.open();
+  else toast('The feedback tool isn’t available right now. Please try again in a moment.', { error: true });
 }
 
 export async function copyText(text, what = 'Copied') {

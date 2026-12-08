@@ -1,11 +1,13 @@
 // Serving stored files (always after the sign-in check, and only files of assets the person may see).
 //   GET /files/a/:assetId/(thumb|preview|original|master)[?v=<versionId>][&dl=1]
 //   GET /files/f/:fileId[?dl=1]                 an extra file on an asset (EPS, PDF, font weight, ZIP, a page image, ...)
-// A draft open for feedback (src/assets.js canDownload) is viewable but not downloadable for most people: they get its
-// thumbnail, preview and page images (inline only); its original, web master and other files answer 404.
+// Nothing that isn't published downloads, for anyone (src/assets.js canDownload; owner, 8 Dec 2026): a draft or an
+// item in review shows its thumbnail, preview and page images (inline only); its original, web master, other files and
+// any ?dl=1 answer 404. The app's own processing (bulk import, Manage) may read the original or web master inline with
+// its header (canProcess), never as a download.
 // Uploaded files come from staff, but are still served defensively: a sandboxing CSP (an SVG can't run script),
 // nosniff, and anything that isn't an image, PDF, video, audio or font is sent as an attachment.
-import { canDownload, canEdit, canSee, loadAsset } from './assets.js';
+import { canDownload, canEdit, canProcess, canSee, loadAsset } from './assets.js';
 import { logDownload } from './library.js';
 import { COMMON, json } from './http.js';
 import { slugify } from './util.js';
@@ -71,7 +73,7 @@ export async function serveFiles(request, env, user, path, ctx) {
     if (!v) return notFound();
     const which = m[2];
     // Not approved for use yet: view it (thumbnail, preview), but no original, web master or download.
-    if (!canDownload(user, a) && (which === 'original' || which === 'master' || dl)) return notFound();
+    if (!canDownload(user, a) && (dl || ((which === 'original' || which === 'master') && !canProcess(user, a, request)))) return notFound();
     let key; let type = null; let name = v.original_name;
     if (which === 'original') { key = v.original_key; type = v.original_type; }
     else if (which === 'master') { key = v.master_key || v.original_key; type = v.master_key ? v.master_type : v.original_type; name = `${slugify(a.title)}-web.jpg`; }
@@ -92,7 +94,7 @@ export async function serveFiles(request, env, user, path, ctx) {
     if (!f || (f.archived_at && !(user.role === 'admin' || user.role === 'owner'))) return notFound();
     const a = await loadAsset(env, f.asset_id);
     if (!a || !canSee(user, a)) return notFound();
-    if (!canDownload(user, a) && (f.kind !== 'page' || dl)) return notFound();
+    if (!canDownload(user, a) && (f.kind !== 'page' || dl)) return notFound(); // page images: inline only, never a download
     const res = await stream(request, env, f.key, { type: f.type, name: f.name, dl, immutable: true });
     if (dl && res.status < 300) {
       const p = logDownload(env, user, a, { kind: f.kind === 'zip' ? 'zip' : 'file', format: (f.name.match(/\.([a-z0-9]+)$/i) || [, f.type])[1].toLowerCase(), bytes: f.size });

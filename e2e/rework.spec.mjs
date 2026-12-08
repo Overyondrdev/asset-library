@@ -152,12 +152,15 @@ test('a Brand admin features an asset → it appears in Featured assets on every
   await viewer.context().close();
 });
 
-test('a Brand admin manages an asset: the small Manage link, then a new version in Manage asset', async ({ browser }) => {
+test('a Brand admin manages an asset: "Manage this asset" in the ⋯ menu (no Manage button), then a new version in Manage asset', async ({ browser }) => {
   const owner = await pageAs(browser, P.admin);
   await owner.goto(`/a/${PHOTO.id}`);
   // the asset page itself has no management section
   for (const gone of ['Versions', 'Extra files', 'Manage this asset']) await expect(owner.getByRole('heading', { name: gone })).toHaveCount(0);
-  await owner.getByRole('link', { name: 'Manage', exact: true }).click();
+  // No Manage button on the asset page (owner, 8 Dec 2026); Brand admins and owners have it in the review's ⋯ menu.
+  await expect(owner.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
+  await owner.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
+  await owner.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' }).click();
   await expect(owner).toHaveURL(new RegExp(`/manage/asset/${PHOTO.id}$`));
   await expect(owner.getByRole('heading', { name: 'Versions' })).toBeVisible();
   await owner.locator('input[data-newversion]').setInputFiles({ name: 'lichen-field-v2.png', mimeType: 'image/png', buffer: gradientPng(1600, 1000, [218, 255, 107], [42, 66, 22]) });
@@ -181,6 +184,8 @@ test('contributors and viewers can’t reach management', async ({ browser }) =>
     await page.goto(`/a/${PHOTO.id}`);
     await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
+    await page.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
+    await expect(page.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' })).toHaveCount(0);
     await page.goto('/manage/guidelines');
     await expect(page.getByRole('heading', { level: 1, name: 'Owners only' })).toBeVisible();
     await page.context().close();

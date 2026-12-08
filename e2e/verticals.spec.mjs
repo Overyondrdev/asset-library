@@ -21,9 +21,10 @@ test('first visit: pick a vertical, jump to a quick type, open an asset, copy it
   await expect(page).toHaveURL(/\/\?v=education$/);
   await expect(page.getByRole('button', { name: 'Vertical: Education. Change' })).toBeVisible();
 
-  // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there.
+  // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there. Flyers: the parent
+  // evening, the draft for feedback and the two asset review demos.
   const quick = page.getByRole('navigation', { name: 'Jump to a type' });
-  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*2$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
+  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*4$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
   await expect(quick.getByRole('link', { name: 'Videos (none yet)' })).toHaveClass(/is-empty/);
 
   await quick.getByRole('link', { name: /^Decks/ }).click();
@@ -84,7 +85,7 @@ test('an asset the viewer can’t see gets a clear "not available" page', async 
   await page.context().close();
 });
 
-test('the feedback widget knows which asset the page is about', async ({ browser }) => {
+test('site feedback is about the site: on asset pages the tab steps aside for the review, "Feedback about this site" opens it', async ({ browser }) => {
   const page = await pageAs(browser, P.viewer);
   const sent = [];
   const cors = { 'access-control-allow-origin': BASE, 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type, x-yondr-feedback', 'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS', 'content-type': 'application/json' };
@@ -96,26 +97,30 @@ test('the feedback widget knows which asset the page is about', async ({ browser
     if (path === '/api/me') return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ email: P.viewer, name: 'Val Viewer', admin: false, email_me: true }) });
     return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ items: [], enabled: false }) });
   });
+  const tab = () => page.evaluate(() => { const r = document.querySelector('#yondr-feedback')?.shadowRoot?.querySelector('.root'); return r ? [...r.classList].find((c) => c.startsWith('pos-')) : null; });
   await page.goto(`/a/${DECK.id}`);
   await expect(page.getByRole('heading', { level: 1, name: DECK.title })).toBeVisible();
   await page.waitForFunction(() => !!window.YondrFeedback);
-  await page.evaluate(() => window.YondrFeedback.open());
+  // The asset has its review tools; the site's feedback tab steps aside (README "Asset review").
+  await expect.poll(tab).toBe('pos-none');
+  // Site feedback is not part of the review (owner, 8 Dec 2026): only the site footer offers it.
+  await expect(page.locator('[data-review]').getByText('Feedback about this site')).toHaveCount(0);
+  await page.locator('footer').getByRole('button', { name: 'Feedback about this site' }).click();
   const panel = page.getByRole('dialog', { name: 'Yondr feedback' });
-  await expect(panel.getByText(DECK.title)).toBeVisible(); // "About <asset>"
-  await panel.getByRole('textbox', { name: 'Your feedback' }).fill('e2e: the deck title on slide 1 needs updating');
+  await expect(panel.getByRole('textbox', { name: 'Your feedback' })).toBeVisible();
+  await expect(panel.getByText(DECK.title)).toHaveCount(0); // about the site, not the asset
+  await panel.getByRole('textbox', { name: 'Your feedback' }).fill('e2e: the download panel could be easier to find');
   await panel.getByRole('button', { name: /Send feedback/ }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).toMatchObject({ project: 'assets', asset: DECK.id, assetLabel: DECK.title, url: `${BASE}${DECK.path}`, path: DECK.path });
+  expect(sent[0]).toMatchObject({ project: 'assets', url: `${BASE}${DECK.path}`, path: DECK.path });
+  expect(sent[0].asset ?? null).toBeNull();
 
-  // Elsewhere the context is cleared: feedback from a browse page is about the page.
+  // Elsewhere the tab is back.
   await page.evaluate(() => window.YondrFeedback.close());
   await page.getByRole('link', { name: 'Library' }).first().click();
   await expect(page).toHaveURL(/\/\?v=all$/);
-  await page.evaluate(() => window.YondrFeedback.open());
-  await panel.getByRole('textbox', { name: 'Your feedback' }).fill('e2e: home page note');
-  await panel.getByRole('button', { name: /Send feedback/ }).click();
-  await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1].asset).toBeNull();
+  await expect.poll(tab).toBe('pos-right');
+  await expect(page.getByRole('button', { name: 'Feedback about this site' })).toBeVisible(); // the footer, everywhere
   await page.context().close();
 });
 

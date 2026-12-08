@@ -57,8 +57,9 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection**, **Brand guidelines** and, for Brand admins and owners, a small **Manage**
-link. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
+Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
+2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
+**Review & manage** (each row's *Manage* link), the menu, or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
 Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
 "Manage this asset" are no longer on the asset page.
 
@@ -69,7 +70,7 @@ Withdraw, Approve & publish, Return to draft), so uploads and the review queue w
 (photos); a web preview for files without one; **Versions** (history, *Make current*, *Upload a new version*);
 **Extra files** (the approved alternates shown in the download panel; *Remove* archives, never deletes); this asset's
 **Brand guidelines** (shown to Brand admins; only owners add or edit them). `GET /api/manage/assets/<id>` answers 403 to
-anyone else. None of it is on the asset page, which has only the small *Manage* link.
+anyone else. None of it is on the asset page; the review's ⋯ menu links to it for Brand admins and owners.
 
 **Who manages assets** (owner's decision, Dec 2026: Brand admins and owners, off the asset page; `src/assets.js`
 `canManage` / `canEdit`). The owner setting **Who manages assets** (`asset_managers`, Settings & usage, audited) can
@@ -243,15 +244,20 @@ submitting or archiving it; an unpublished asset starts closed again).
 | | Draft open for feedback | Ordinary draft |
 | --- | --- | --- |
 | Who sees it | Every signed-in member of staff: Browse, search, its quick type (counted), its vertical, curated collections, related assets, personal collections; always with the **Draft** badge | The uploader, Brand admins and owners |
-| Asset page | Banner "**Draft for review:** share your thoughts with the Feedback button" with a *Give feedback on this design* button (the widget opens about this asset); **every page** shown as images | The review buttons |
-| Download panel | "**Not approved for use yet**" (no download) for viewers and contributors; Brand admins, owners and the uploader get the normal panel | Normal |
+| Asset page | Banner "**Draft for review:** click anywhere on the design to comment on that spot" with *Comment on this design* (it takes you to the review viewer); **every page** in the viewer ("Asset review") | The review buttons |
+| Download panel | "**Not available to download until it's published**", for everyone, Brand admins, owners and the uploader included (owner, 8 Dec 2026: *"Draft assets shouldn't be available for download. We want to have feedback be within the system"*) | The same: nothing unpublished downloads |
 | Featured / Recently added | Never (can't be featured; not in the "Recently added" filter) | Not shown in Browse |
 
-Enforced in the Worker (`src/assets.js` `openForFeedback`, `canDownload`): for anyone but Brand admins, owners and the
-uploader, `/files/a/<id>/original` and `/master`, any `?dl=1`, its extra files, `/api/assets/<id>/render` and the
-download log answer 404/403; the thumbnail, preview and page images open inline. Ordinary drafts stay hidden from
+Enforced in the Worker (`src/assets.js` `canDownload`: only published, or archived after publishing): for EVERY role,
+an unpublished asset's `/files/a/<id>/original` and `/master`, any `?dl=1`, its extra files, `/api/assets/<id>/render`
+and the download log answer 404/403; the thumbnail, preview and page images open inline (vectors show as their
+preview until published). Manage keeps uploading new versions; its version list says "Downloads once published". The
+app's own processing (bulk import making previews) may read the original or web master inline with the app header
+`X-Yondr-Assets: 1` when the person may edit the asset (`canProcess`); a link, an `<img>` or "Save image as" never
+carries it, and `?dl=1` is always refused. The three live flyer options (`usedufly1`–`3`) follow this once it ships. Ordinary drafts stay hidden from
 viewers. **Page images** are extra files of kind `page` (`asset_files`, "Page 1", "Page 2", with `meta.width/height`),
-shown on the asset page and never offered as downloads; the asset page API returns them as `pages`.
+shown on the asset page and never offered as downloads; the asset page API returns them as `pages` (the current
+version's) and, per version, in `review.versions` (the review's version picker and Compare).
 **Page images per version** (Dec 2026): a page image may name its version in `meta.version` (a version id); one
 without it belongs to the current version. The asset page, the catalogue and the compare view show only the current
 version's pages (`pageVersionOf` / `isCurrentPage` in `src/assets.js`), so a flyer's v1 and v2 pages never mix, and
@@ -327,43 +333,150 @@ Requests has no service binding or internal API, and its API accepts only the pe
 
 ## Feedback
 
-The **Feedback** tab is the Yondr feedback tool (`<script src="https://feedback.overyondrdev.com/widget.js"
-data-project="assets">` in `public/index.html`), with the library's own feedback types and "Which part?" list (in
-`Overyondrdev/yondr-feedback`). **On an asset page the widget knows the asset**: `YondrFeedback.setAsset(<id>, <title ·
-variant>)` (`feedbackAsset` in `public/js/core.js`), so feedback carries `asset`, `asset_label` and the asset's link as
-its page address; the router clears it on every other page. The feedback admin shows the asset and links to it. The page's CSP allows `https://feedback.overyondrdev.com` for scripts, connections,
-images and fonts, and inline styles (the widget styles its Shadow DOM); this app's own markup still has no inline
-scripts or styles. Ops' auto-fix triage maps the project `assets` to this repository.
+The Yondr feedback tool (`<script src="https://feedback.overyondrdev.com/widget.js" data-project="assets">` in
+`public/index.html`) has two jobs here, kept apart (owner, 7 Dec 2026: *"Feedback is for assets, not the asset library.
+Feedback is specific to the asset."*):
+- **Feedback about this site** (bugs, ideas about the Asset Library itself): the widget's **Feedback** tab, with the
+  library's own types and "Which part?" list (in `Overyondrdev/yondr-feedback`). On asset pages with the review viewer the
+  tab steps aside (`YondrFeedback.setPosition('none')`, `siteFeedbackTab` in `public/js/core.js`; `html.no-fb-tab` frees
+  the strip it needs) and *Feedback about this site* opens it from the viewer's **More** menu; the footer has the same
+  link on every page. This feedback is about the site, never an asset.
+- **Comments on an asset**: the review viewer below, which this library draws itself and keeps in the feedback tool.
 
-### Comments on the asset (pinned comments)
+The page's CSP allows `https://feedback.overyondrdev.com` for scripts, connections, images and fonts, and inline styles
+(the widget styles its Shadow DOM); this app's own markup still has no inline scripts or styles. Ops' auto-fix triage maps
+the project `assets` to this repository.
 
-Owner's request, 7 Dec 2026: *"I want to see the feedback on the flyer itself. I want to see what part of the asset a
-comment was left on, who left it and what it is. It's important that we know the exact spot where something was left.
-… Admins and owners see everyones feedback. Regular users see their own feedback and any followup questions that
-someone left to clarify. … the majority of interaction needs to be done on the asset itself."*
+### Asset review
 
-The pins, the composer and the threads are the feedback widget's (yondr-feedback README "Comments pinned to an
-asset"); this library only marks what can be commented on (`public/js/annotate.js`, used by `public/js/detail.js`):
-- **Every page image** of a flyer or document (`data-yfb-annotate="<asset id>"`, `data-yfb-page`, the current
-  version as `data-yfb-version`, `data-yfb-surface-label` = the page's label) and the **single preview** of a photo,
-  logo or other previewable asset (`Image` / `Logo`). Not fonts, nor items without a preview.
-- A **Comments** list (`data-yfb-comments`): beside the preview on wide screens (it stays in view while you scroll the
-  pages; the download panel above it scrolls normally), right under the preview below 1,100 px. With **Comment on
-  this** (click the spot or drag over an area; arrow keys + Enter work too), **Hide pins**, **General comment**, and
-  each comment as a button that scrolls to its pin, highlights it and opens its thread.
-- **Who sees what**: Brand admins and owners see **everyone's** comments (Open / Done / All filter; they can reply, ask
-  a follow-up question and mark a comment done or reopen it). Viewers and Contributors see **their own** comments and
-  the replies and questions on them, and answer there. The feedback tool decides, by asking this library
-  **`GET /api/ops/my-role`** as the person (its service binding forwards only their own `yondr_session`; the answer is
-  `{ portal: 'assets', role }` for that session and nothing else; no token).
-- Comments left before this (e.g. the seven on `usedufly1`) have no spot: they are listed as **General (no exact spot)**.
-  A pin left on an older version is drawn dashed ("Left on an earlier version").
-- `/a/<id>/<slug>?comment=<id>` opens the asset with that pin highlighted and its thread open (the feedback dashboard,
-  the author's emails and *My feedback* link there); the page keeps `?comment=` when it tidies its address.
+Owner's request, 7 Dec 2026: *"Users need to be able to click on a specific area and leave feedback. Users need to be
+able to see the feedback that's been left and then comment on it if necessary. I should see avatars on the asset where
+comments have been left so that i'm not leaving the same feedback twice and so I can agree or disagree with the
+feedback. … The asset should be able to be marked up for the feedback but not cluttering the view. The tool bar needs to
+be rethought for asset feedback."* Earlier (same day): the exact spot of every comment, who left it and what it is;
+Brand admins and owners see everyone's, everyone else their own and the replies and questions on it; the feedback
+tool's dashboard is the archive; most interaction happens on the asset itself.
+
+Every asset, of every type, gets a **review viewer** under its title (owner, 8 Dec 2026: *"the tool bar for commenting
+needs to be floating and available for all assets all of the time, not the side feedback panel we used for the
+website"*): flyers' and documents' pages, photos, logos, social and deck previews, a video's poster frame, drafts and
+published alike. Assets without an image get a surface drawn in the browser (`public/js/review-surface.js`): a typeface
+a specimen in the font itself (in its own section on the typeface page), a colour a swatch sheet, anything else a card.
+The site's feedback tab steps aside on every asset page (*Feedback about this site* in the footer still opens it).
+Comments stay open on published assets unless the review published them (frozen). Code: `public/js/review.js`, pure rules in `public/js/review-model.js`, API client `public/js/review-api.js`.
+The comments live in the feedback tool (master archive; yondr-feedback README "Asset review"), which decides who sees
+what by asking this library `GET /api/ops/my-role` as the person.
+
+Reworked after the owner's review (8 Dec 2026: *"The cancel and close buttons don't work … I can't reply to someone
+else's comment … the in progress, won't change, and done buttons aren't laid out with good design in mind … the
+pulsating of the comment icon is distracting … the open button on the comment isn't working … the comment feed on the
+side doesn't make sense … People should intuitively know how to collaborate and leave feedback"*). The design is **one
+conversation place**: the comments panel beside the asset (a bottom sheet on phones), modelled on Figma comments,
+Frame.io and Google Docs. Second review (8 Dec 2026: *"The highlight tool is still too thick … the tool bar needs all
+options visible … The dropdown boxes don't match … The 100% button doesn't do anything … Ask Cy S. is not clear … we
+need a brief tutorial … Draft assets shouldn't be available for download … The messages at the top … won't scale"*):
+review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tutorial, and no draft downloads.
+
+- **Click the asset to comment** (Comment, `C`, is on by default; over the asset the cursor is a comment bubble): a
+  small composer opens at the spot with **Post** and **Cancel**. A drag (or the **Area** tool, `A`) marks an area.
+  **Arrow** (`L`) and **Highlight** (`P`) draw a mark. Marks are fine lines: about 2 px at 100 %, scaled with zoom,
+  round caps; the highlight in a soft amber. Escape, Cancel or a click outside cancel it; if text was typed it asks
+  *Discard this comment?* first. The kind (Design, Wording, …) is a dropdown. After posting, the comment is selected.
+- **Tutorial**: five coach marks on the real UI (comment on the asset; see what others said; reply, ask or mention;
+  resolve, approve, publish; the ⋯ menu for versions and shortcuts) with Skip / Back / Next and the arrow keys; shown
+  once per person (this browser) and replayed from **Tutorial** in the ⋯ menu.
+- **Markers are calm**: the author's initials on a stable colour (the directory has no photos) in a bubble whose corner
+  is the exact spot, with the comment's number; a hover lift and, after a short pause, a light preview; a solid ring when
+  selected. Nothing animates in a loop. Markers within 40 px merge into a **stack**; clicking it lists those comments at
+  the top of the panel. Resolved comments are hidden by the Open filter; the eye button (`M`) hides all markers.
+- **Comments near here**: clicking close to open comments lists them at the top of the composer with **Agree** (who
+  agreed, by name) and **View**, so the same point isn't made twice. Agreement is the feedback tool's vote, so the
+  dashboard's "Most agreed" counts it.
+- **The panel**, built for hundreds of comments: **search**; a segmented control **Open · For me · Waiting · Resolved ·
+  All**; filter menus **Round** (this round, a round, all), **Page**, **Person** (incl. *Mine*), **Type**; **Group** by
+  page (then *From earlier versions*, *General (no exact spot)*), person or status, or newest first; *Clear*. The list
+  is paged (40, more as you scroll). Brand admins and owners **Select several** and **Assign**, mark **In progress** or
+  **Resolve** them at once. The email menu chooses **Each update** or **One daily digest**.
+  A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
+  is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),
+  the status, Assign, **Resolve**, the comment with where it is (*Show on the asset*), Agree / Disagree, the replies, and
+  the **reply box pinned to the bottom**, for everyone who can see the comment (Ctrl/⌘ + Enter sends; a two-option switch
+  **Reply · Ask Val a question**, with *"Val will be notified and the comment is marked 'Waiting for answer' until they
+  reply"*; the thread and the card then show **Waiting for answer from Val V.**; @ mentions a colleague). A reply started on a
+  thread is kept if you go back. The URL follows the selection (`?comment=<id>`).
+- **Status, one primary action**: **Resolve ✓** (the author for their own, the assignee, Brand admins and owners);
+  **Reopen** once resolved (the assignee too). The status chip is a menu (*Open ▾*) with **Mark in progress**, **Back to
+  Open** (from In progress) and **Won't change…** (its
+  reason inline; the author sees it as a reply), only for those who may use them. **Assign** is a chip (avatar and name,
+  or *Assign*) that opens the directory picker inline. **⋯** has *Carry forward to v2*, *Place on the asset* (general
+  comments), *Copy link to this comment* and, for feedback admins, *Open in the feedback dashboard*. One vocabulary
+  everywhere: Open, In progress, Resolved, Won't change.
+- **Toolbar**, floating: sticky at the bottom of the window while the asset is on screen, never over the composer, the
+  panel or a sheet (it wraps on narrow screens, two rows on phones): **Comment C · Area A · Arrow L ·
+  Highlight P · Pan H** │ **− % +** │ **‹ page ›** │ **Show markup M** │ **Full screen F** │ **⋯** (owner, 8 Dec 2026:
+  *"version selector, version compare, shortcuts and the tutorial should be in a triple dot sub menu"*): the versions
+  (v3 (current), v2, v1), **Compare versions**, **Keyboard shortcuts** (`?` still works), **Tutorial**, and for Brand
+  admins and owners **Manage this asset**. The ⋯ menu is the site's menu, keyboard operable (arrows, Escape returns to
+  ⋯). Viewing an older version shows a chip *Viewing v2 · Back to current*. On narrow screens the comment count opens
+  the sheet. Tooltips show the shortcuts. Feedback about the site is in the site footer only, never in the review.
+- **Zoom**: true scale (100 % = one image pixel per screen pixel). The % button is a menu: **Fit to screen** (default),
+  **Fit width**, 50 %, 100 %, 200 %, 400 %; + and − step through them; Ctrl/⌘ + scroll and pinch zoom around the
+  pointer; Space-drag or Pan moves. Markers keep their size. Published photos switch to their full-resolution web
+  master when zoomed past the preview (`review.versions[].pages[].hi`); flyer pages are vector.
+- **Dropdowns** are the site's menu (the header's: `.menu` + pill `.vbtn` + `.menu-pop`, a check on the current item,
+  arrow keys, Escape): version, zoom, kind, filters, group, email, status, review state, your decision. No native
+  `<select>` in the review.
+- **Versions in the panel**: **From earlier versions** lists open comments left on an older version, with **Carry
+  forward** (the comment then also shows on the new version; its spot is never rewritten); **General (no exact spot)**
+  holds older comments such as the ones on `usedufly1` (the author, Brand admins and owners can **Place on the asset**,
+  which only adds a spot). Selecting a comment switches to its version and page.
+- **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
+  create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
+  `own` brings back "the brand team sees all, others their own").
+- **Comments are handled by people** (the code-oriented Implement / Later / Deny / Reject stay for site feedback):
+  **Assign to…** (directory picker; Brand admins and owners; the person is emailed and sees *Assigned to you* and the
+  **For me** filter), states **Open → In progress → Resolved**, or **Won't change** with a reason the author sees. The
+  assignee marks In progress, back to Open, or Resolved, and reopens what they resolved; the author resolves their own.
+- **Review rounds** (the feedback tool's `src/rounds.js`; Ziflow / Filestage / Frame.io): one round per version. The
+  **round header** is one line, *Round 3 · v3 · In review · Due Fri 11 Dec · 3 of 6 reviewers done · 24 open · 4 waiting
+  for an answer*, with **Your decision** (named reviewers: Approve / Request changes), **Set state** (Brand admins and
+  owners: In review / Changes requested / Approved), **Publish…** (owners, once Approved) and **Details**: the
+  reviewers (directory picker; decision and comment count each), **Require these reviewers to approve** (off by default;
+  with it on, Approved waits for all of them), the due date, the summary and digest (*Summarise themes*), and the
+  **rounds history** (each round's version, outcome and counts; click to view it). Switching versions switches rounds;
+  an older round says so with *Go to the current round*. The flow: In review → Changes requested → a designer uploads a
+  new version (the next round; open comments are carried forward) → In review → Approved → **Publish**.
+- **Publish** (owners, only when Approved; one confirmed step, which lists comments still open or in progress and needs
+  *Publish anyway* for them, recorded): *"Publishing makes the approved version the official asset: everyone can see it
+  and download it by the normal rules, and feedback on it closes (comments stay as read-only history)."* The feedback
+  tool freezes the review (who approved, who published, when, which version, how many were open), then this library
+  publishes the asset (`POST /api/assets/:id/status { action: 'publish_review', version, forced }`: owners only, the
+  approved version must still be current, draft → published, open-for-feedback off, audited `asset.publish_review`). The
+  strip shows *"Published by X on date (version n)"*; if the second step failed, owners get *Finish publishing*.
+  **Reopen review** (owners) starts a new round. A draft open for feedback is no longer published with *Approve &
+  publish* by Brand admins (403): its review does that.
+- **Versions**: every comment keeps the version it was left on. The asset API returns `review.versions` (newest first,
+  each with its pages): page files can name their version (`asset_files.meta.version`); older versions without page
+  images use their preview, for people who may see older versions (editors, Brand admins, owners).
+- **Keyboard**: the viewer is one stop; arrow keys move a visible cross (Shift for small steps), Enter comments there;
+  Tab reaches every marker, a named button ("Comment 3 by Val V., page 1, open: …"), and Enter opens it in the panel with
+  the focus on its heading; `J`/`K` next/previous comment, `R` resolves it, `A` assigns it; Escape goes back one step (menu, composer, thread, sheet) and
+  returns the focus to where you were. **Phones**: tap to comment; the composer is a bottom sheet that keeps the spot
+  visible above it; a tapped marker opens its thread in the comments sheet. `prefers-reduced-motion` is respected;
+  CSP-clean.
+- `/a/<id>/<slug>?comment=<id>` opens that comment in the panel (the dashboard, emails and *Copy link* link there).
+- **Real-use tests** (`e2e/review.spec.mjs`): every control is clicked or pressed in a real browser and must have its
+  effect: the tutorial (Next, Back, Skip, keys, once, replay), every toolbar button, each zoom level (the image's real
+  width must be 50/100/200/400 % of the page, markers keep their size), the fine lines' width, the site dropdowns (no
+  native select), search, filters and groups, the round header and drawer (decisions, due date, require approval,
+  rounds history), Reply / Ask a question, the status menu, bulk actions and R/A triage, paging, replies to someone
+  else's comment as every test person including **Lee** (an owner of this library who is not an owner of the feedback
+  tool, as the real owners are), no infinite animations, layout at 375, 768 and 1280, keyboard only, phones, and no
+  draft downloads for any role.
+- **Resilience** (handbook 08, rule 13): reads are retried (3 tries); if the feedback tool can't be reached the asset
+  still shows and zooms, with a calm notice and *Try again*, and the comment tools wait. Posts are never retried.
 - **Compare view**: Brand admins and owners see "3 comments · 1 open" on each option (`showCommentCounts` in
-  `public/js/compare.js`, through `YondrFeedback.commentCounts`); nobody else sees counts.
-- If the feedback tool can't be reached, the page works as before and the list says *"Comments couldn't be loaded.
-  Try again."* (`watchComments` in `public/js/core.js`; Try again loads the widget again if it never arrived).
+  `public/js/compare.js`, from the feedback tool's `annotations/counts`); *Comment on it* opens the option's page.
 
 ## Roles
 
@@ -413,8 +526,8 @@ made it.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
   `https://ops.overyondrdev.com`: "Roles from Yondr Ops"). No CORS.
 - `GET /api/ops/my-role` (signed in, like every API route): `{ portal: 'assets', role }` for the session that asks,
-  nothing else. The feedback tool calls it as the person over its service binding to decide who sees everyone's pinned
-  comments ("Comments on the asset"). No token.
+  nothing else. The feedback tool calls it as the person over its service binding to decide who sees everyone's
+  comments on an asset ("Asset review"). No token.
 - CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise
   (staging: `https://staging-feedback.overyondrdev.com` instead),
   `style-src 'self' 'unsafe-inline'` (for the feedback widget only); no inline scripts, and no inline styles in this
@@ -460,13 +573,18 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 
 - **Sample library**: the seed's collections, the six wordmark colourways and the two typefaces (`scripts/seed-data.mjs`,
   shared with `scripts/seed.mjs`; files from `public/brand`), plus small generated samples across the three verticals (photos, decks and flyers as one-page PDFs, social posts; one In review,
-  one whose rights end in 7 days). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
+  one whose rights end in 7 days), and the **asset review demo** `smprevdemo` (a two-page SVG flyer with versions v1 and
+  v2, **Approved**, with assigned, in-progress and won't-change comments, so an owner can try Publish) and `smprevdemob`
+  (option B, **Changes requested**); their fictional comments, reactions, question, mention and review states are seeded in the feedback tool's twin by
+  `POST /__staging/seed-review`, which `npm run seed:staging` calls too). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
   loads it again.
-- **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner).
+- **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner), Lee Library-owner (an owner here but not in the feedback tool, as the real owners are).
 - **Test sign-in**: a `yondr_test_session` cookie for those people only, signed with a staging-only key
   (`STAGING_TEST_JWK` / secret `STAGING_TEST_PRIVATE_JWK`) and checked with the unchanged `src/yondr-session.js`.
   `POST /__staging/test-login` hands one out to the tests (CI key) or to a real owner (**Staging tools** →
-  *Try it as someone else*, 2 hours). The live library has no `STAGING`, so it never accepts one.
+  *Try it as someone else*, 2 hours). That button signs in on the feedback tool's twin too (its form posts there first,
+  which sends you back to `/__staging/continue`, where `/__staging/handoff.js` finishes here), so the asset review
+  shows that person's comments; *Stop acting* goes the same way. The live library has no `STAGING`, so it never accepts one.
 - **The feedback tool's twin**: staging pages load `https://staging-feedback.overyondrdev.com/widget.js` (the HTML is
   rewritten in `withRibbon`, and the CSP allows that host instead of the live one), so nothing from staging reaches the
   live feedback tool. The twin asks `GET /api/ops/my-role` with its own test session, signed with ITS staging key: that
@@ -487,11 +605,14 @@ the review setting) and `permissions.spec.mjs` (each role through the API and UI
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
 and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
 version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin
-and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; the feedback widget's payload carries the asset, with its API answered by the test so nothing reaches the live feedback tool) `compare.spec.mjs` (the compare view of a flyer collection at 1280/768/375 incl. the layout check, its lightbox by keyboard, flyer tiles uncropped) `layout.spec.mjs` (the layout check below) and `pinned.spec.mjs` (comments pinned to a sample flyer across both twins:
-Val pins a comment on page 1 → it is at the same spot after a reload → Colin can't see it → Bea sees both and asks a
-question → Val answers → Oscar finds the spot in the feedback dashboard and its link opens the flyer with the pin
-highlighted → counts in the compare view for Bea only → layout at 375, 768, 1280; it needs a CI key on the feedback
-twin too, `FEEDBACK_STAGING_TEST_SESSION_KEY`, defaulting to the same key, and is skipped without one). `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
+and admin roles refused), `verticals.spec.mjs` (first-visit vertical picker → quick types with counts → an asset → Copy link → the link signed out → sign-in → back on the asset; "not available"; site feedback is about the site: the tab steps aside on asset pages and *Feedback about this site* opens it, with its API answered by the test so nothing reaches the live feedback tool) `compare.spec.mjs` (the compare view of a flyer collection at 1280/768/375 incl. the layout check, its lightbox by keyboard, flyer tiles uncropped) `layout.spec.mjs` (the layout check below) and `review.spec.mjs` (the asset review on the demo flyer across both
+twins: avatars and a stack, the review state and digest, Show markup, the hover preview, the toolbar → clicking near
+existing comments offers them with Agree → a Viewer clicks to comment and it is at that spot after a reload → regular
+users see only their own and a thread they were mentioned in → a question in the thread, answered by the author, who
+resolves it → filters → v1, Carry forward, Compare → an owner's arrow comment and decision, the review state Approved
+for everyone → the keyboard path → phones (bottom sheets) → the feedback tool unreachable → layout at 375, 768, 1280;
+it needs a CI key on the feedback twin too, `FEEDBACK_STAGING_TEST_SESSION_KEY`, defaulting to the same key, and is
+skipped without one; `REVIEW_SHOTS=<dir>` saves screenshots). `E2E_CHROME=/usr/bin/google-chrome` uses an installed Chrome. `STAGING_TEST_SESSION_KEY=… npm run e2e:staging` (in a Claude cloud session also `NODE_USE_ENV_PROXY=1`).
 **Layout check** (`e2e/layout.mjs`, run by `layout.spec.mjs` on the key pages at 375, 768 and 1280 px, incl. My collections, Manage asset, Brand
 guidelines, People & roles and Manage asset as a Brand admin, and the guidelines and "Add to my collection" modals): no
 horizontal scroll; no text on an image, canvas, svg or preview area (`data-preview`) inside the same card or tile;
