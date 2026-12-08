@@ -257,8 +257,12 @@ app's own processing (bulk import making previews) may read the original or web 
 carries it, and `?dl=1` is always refused. The three live flyer options (`usedufly1`–`3`) follow this once it ships. Ordinary drafts stay hidden from
 viewers. **Page images** are extra files of kind `page` (`asset_files`, "Page 1", "Page 2", with `meta.width/height`),
 shown on the asset page and never offered as downloads; the asset page API returns them as `pages` (the current
-version's) and, per version, in `review.versions` ("Asset review": a page file may name its version in `meta.version`;
-one without belongs to the current version).
+version's) and, per version, in `review.versions` (the review's version picker and Compare).
+**Page images per version** (Dec 2026): a page image may name its version in `meta.version` (a version id); one
+without it belongs to the current version. The asset page, the catalogue and the compare view show only the current
+version's pages (`pageVersionOf` / `isCurrentPage` in `src/assets.js`), so a flyer's v1 and v2 pages never mix, and
+*Make current* on an older version brings that version's pages back. The app's own *Upload a new version* makes no
+page images; a new version's pages are added with a one-off script, tagged with their version.
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
