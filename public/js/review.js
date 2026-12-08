@@ -1259,8 +1259,8 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       S.review = r.review || null; S.digest = r.digest || null; S.me = r.me || null;
       S.numbers = M.numberItems(S.items);
       S.loaded = true; S.failed = false;
-      notice.hidden = !S.frozen;
-      if (S.frozen) render(notice, html`<p>${raw(I.check)} <span>Published: feedback on this asset is closed. The comments stay as history.</span></p>`);
+      // Published: the strip above says so (once); the canvas stays clear of notices.
+      notice.hidden = true;
       if (S.sel && !itemOf(S.sel)) { S.sel = null; S.thread = null; }
     } catch (ex) {
       if (quiet) throw ex;

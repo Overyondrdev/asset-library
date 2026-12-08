@@ -574,7 +574,8 @@ test('Publish as Lee (library owner, not a feedback owner): Approved → confirm
   await dlg.getByLabel(/Publish anyway/).check();
   await go.click();
   await expect(page.locator('[data-rv-strip]')).toContainText(/Published by Lee L\. on/);
-  await expect(page.locator('[data-rv-notice]')).toContainText('feedback on this asset is closed');
+  await expect(page.locator('[data-rv-strip]')).toContainText('Feedback is closed; the comments stay as history.');
+  await expect(page.locator('[data-rv-notice]')).toBeHidden(); // said once, in the strip; the asset stays clear
   await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
   await openFromCard(page, ids.headline);
   await expect(panel(page)).toContainText('Read-only: this asset was published');

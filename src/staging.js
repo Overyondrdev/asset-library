@@ -20,7 +20,8 @@
 //     sign-in accepts an owner coming from here, with a `return` address), which sends the browser back to
 //     /__staging/continue, whose form (submitted by /__staging/handoff.js) signs in here. Asset review comments live in
 //     the feedback tool, so both must act as the same person. "Stop acting" goes the same way.
-//   - A "STAGING · test data" ribbon on every page, and [STAGING] in the tab title.
+//   - A "STAGING · test data" ribbon on every page (on asset pages at the top of the page, not over the review viewer),
+//     and [STAGING] in the tab title.
 // Staging-only tables (staging_test_keys, staging_outbox) are created here, never in production's database.
 import { json } from './http.js';
 import { TEST_EMAILS, TEST_PEOPLE } from './test-people.js';
@@ -198,7 +199,7 @@ export const HANDOFF_JS = "document.addEventListener('DOMContentLoaded',function
 const NO_STORE = { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff' };
 
 /** Styles for the ribbon and the staging pages (a file, so the strict CSP needs no inline styles). */
-export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center}html.no-fb-tab .stg-ribbon{bottom:auto;top:84px;left:auto;right:12px;transform:none;max-width:calc(100% - 24px)}html.rv-sheet-open .stg-ribbon{display:none}
+export const STAGING_CSS = `.stg-ribbon{position:fixed;z-index:2147483646;left:50%;bottom:10px;transform:translateX(-50%);max-width:calc(100% - 24px);box-sizing:border-box;background:#B3261E;color:#fff;font:700 13px/1.3 Arial,sans-serif;letter-spacing:.04em;padding:7px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);text-align:center}html.no-fb-tab .stg-ribbon{position:static;display:block;width:max-content;margin:8px auto;transform:none}html.rv-sheet-open .stg-ribbon{display:none}
 .stg-ribbon a{color:#fff}
 .stg-page{margin:0;background:#FAFBF7;color:#1E1E1E;font:16px/1.5 'Inter Tight',Arial,sans-serif}
 .stg-page main{max-width:880px;margin:0 auto;padding:24px 16px 96px}
