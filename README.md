@@ -357,8 +357,13 @@ be rethought for asset feedback."* Earlier (same day): the exact spot of every c
 Brand admins and owners see everyone's, everyone else their own and the replies and questions on it; the feedback
 tool's dashboard is the archive; most interaction happens on the asset itself.
 
-Every asset shown as an image (flyers' and documents' pages, photos, logos, previews; not fonts) gets a **review viewer**
-under its title (`public/js/review.js`, pure rules in `public/js/review-model.js`, API client `public/js/review-api.js`).
+Every asset, of every type, gets a **review viewer** under its title (owner, 8 Dec 2026: *"the tool bar for commenting
+needs to be floating and available for all assets all of the time, not the side feedback panel we used for the
+website"*): flyers' and documents' pages, photos, logos, social and deck previews, a video's poster frame, drafts and
+published alike. Assets without an image get a surface drawn in the browser (`public/js/review-surface.js`): a typeface
+a specimen in the font itself (in its own section on the typeface page), a colour a swatch sheet, anything else a card.
+The site's feedback tab steps aside on every asset page (*Feedback about this site* in the footer still opens it).
+Comments stay open on published assets unless the review published them (frozen). Code: `public/js/review.js`, pure rules in `public/js/review-model.js`, API client `public/js/review-api.js`.
 The comments live in the feedback tool (master archive; yondr-feedback README "Asset review"), which decides who sees
 what by asking this library `GET /api/ops/my-role` as the person.
 
@@ -406,7 +411,8 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   or *Assign*) that opens the directory picker inline. **⋯** has *Carry forward to v2*, *Place on the asset* (general
   comments), *Copy link to this comment* and, for feedback admins, *Open in the feedback dashboard*. One vocabulary
   everywhere: Open, In progress, Resolved, Won't change.
-- **Toolbar** under the asset (it wraps on narrow screens, two rows on phones): **Comment C · Area A · Arrow L ·
+- **Toolbar**, floating: sticky at the bottom of the window while the asset is on screen, never over the composer, the
+  panel or a sheet (it wraps on narrow screens, two rows on phones): **Comment C · Area A · Arrow L ·
   Highlight P · Pan H** │ **− % +** │ **‹ page ›** │ **Show markup M** │ **Full screen F** │ **⋯** (owner, 8 Dec 2026:
   *"version selector, version compare, shortcuts and the tutorial should be in a triple dot sub menu"*): the versions
   (v3 (current), v2, v1), **Compare versions**, **Keyboard shortcuts** (`?` still works), **Tutorial**, and for Brand
