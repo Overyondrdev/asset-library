@@ -26,9 +26,10 @@ test('assets with an image get the review viewer; fonts and files without a prev
   assert.equal(annotatable({ type: 'flyer' }, { pages: [{}, {}], ...R }), true);
   assert.equal(annotatable({ type: 'photo' }, { version: { has_preview: 1 }, ...R }), true);
   assert.equal(annotatable({ type: 'logo' }, { version: {}, ...R }), true);
-  assert.equal(annotatable({ type: 'font' }, { version: { has_preview: 1 }, ...R }), false);
-  assert.equal(annotatable({ type: 'video' }, { version: { has_preview: 0 }, ...R }), false);
-  assert.equal(annotatable({ type: 'photo' }, { version: { has_preview: 1 }, review: { versions: [] } }), false);
+  // Owner, 8 Dec 2026: every asset type, all the time (no preview: a drawn surface, js/review-surface.js).
+  assert.equal(annotatable({ type: 'font' }, { version: { has_preview: 1 }, ...R }), true);
+  assert.equal(annotatable({ type: 'video' }, { version: { has_preview: 0 }, ...R }), true);
+  assert.equal(annotatable({ type: 'colour' }, { version: null, review: { versions: [] } }), true);
   assert.equal(countLabel({ total: 3, open: 1 }), '3 comments · 1 open');
   assert.equal(countLabel({ total: 1, open: 0 }), '1 comment · all done');
   assert.equal(countLabel(undefined), 'No comments yet');

@@ -13,7 +13,7 @@ import {
   fmtLabel, hooks, html, ICON, invalidate, MAX_SIDE, openDialog, openGuidelines, render, saveBlob, showError, STAGE_BGS,
   startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, siteFeedbackTab,
 } from './core.js';
-import { annotatable } from './annotate.js';
+import { reviewVersionsFor } from './review-surface.js';
 import { mountReview } from './review.js';
 import { assetPath, VERTICALS } from './verticals.js';
 
@@ -32,7 +32,8 @@ export async function assetView(main, id) {
   // Comments on this asset happen in its review viewer (js/review.js); the feedback widget is for the site itself, so its
   // tab steps aside here and "Feedback about this site" opens it (README "Asset review").
   feedbackAsset(null);
-  if (d.asset.type === 'font') { siteFeedbackTab(true); return typeView(main, d); }
+  // Every asset page has the review (owner, 8 Dec 2026): the site's feedback tab steps aside on all of them.
+  if (d.asset.type === 'font') { siteFeedbackTab(false); return typeView(main, d); }
   const a = d.asset;
   const t = TYPES[a.type];
   const isLogo = a.type === 'logo' || a.is_vector;
@@ -41,8 +42,11 @@ export async function assetView(main, id) {
   const sameFamily = d.related.filter((r) => r.same_family);
   const others = d.related.filter((r) => !r.same_family);
   const hasRights = a.credit || a.rights_holder || a.allowed_uses || a.rights_expires || a.people_note || a.contains_minors;
-  const reviewable = annotatable(a, d);
-  siteFeedbackTab(!reviewable);
+  // Every asset type gets the review viewer: its own pages or preview, or a drawn surface (js/review-surface.js).
+  d.review = { project: 'assets', ...(d.review || {}), versions: await reviewVersionsFor(a, d, { typeLabel: t && t.one }) };
+  const drawn = !!(d.review.versions[0] && d.review.versions[0].drawn);
+  const reviewable = true;
+  siteFeedbackTab(false);
   const head = html`<div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
@@ -59,7 +63,7 @@ export async function assetView(main, id) {
     ${statusBanner(d)}
     ${reviewable ? html`<div class="detail-head">${head}</div>
       <div class="rv-host" data-rv-host></div>
-      ${d.pages && d.pages.length ? '' : stageBar}` : ''}
+      ${(d.pages && d.pages.length) || drawn ? '' : stageBar}` : ''}
     <div class="detail${reviewable ? ' is-reviewed' : ''}">
       <div>
         ${reviewable ? '' : html`${head}
@@ -110,23 +114,19 @@ export async function assetView(main, id) {
   const root = $('[data-view-root]', main);
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
-  const rv = reviewable ? mountReview($('[data-rv-host]', root), d, {
-    // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
-    publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
-    afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },
-    assetStatus: () => a.status,
-  }) : null;
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d) : null;
 
   // Stage background
   const stage = $('[data-stage]', root);
   const setBg = (k) => {
-    if (!stage && !(rv && !(d.pages && d.pages.length))) return; // page images (e.g. a two-page flyer) have no preview background
+    if (drawn || (!stage && !(rv && !(d.pages && d.pages.length)))) return; // page images (e.g. a two-page flyer) and drawn surfaces have no preview background
     view.bg = k;
     if (rv) rv.setBackground(`${isLogo ? 'is-vector ' : ''}${k === 'checker' ? 'bg-checker' : `bg-${k}`}`);
     else stage.className = `stage ${isLogo ? 'vector' : ''} ${k === 'checker' ? 'bg-checker' : `bg-${k}`}`;
     $$('[data-stagebg]', root).forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.stagebg === k)); b.tabIndex = b.dataset.stagebg === k ? 0 : -1; });
     const fit = (a.best_on || []).includes(k) || (k === 'black' && (a.best_on || []).includes('off-black'));
-    $('[data-bglabel]', root).textContent = `${STAGE_LABEL[k] || BACKGROUNDS[k].label}${isLogo && (a.best_on || []).length ? (fit ? ' · recommended' : ' · not recommended for this colourway') : ''}`;
+    const label = $('[data-bglabel]', root);
+    if (label) label.textContent = `${STAGE_LABEL[k] || BACKGROUNDS[k].label}${isLogo && (a.best_on || []).length ? (fit ? ' · recommended' : ' · not recommended for this colourway') : ''}`;
   };
   setBg(view.bg);
   const sw = $('.stage-bar [role=radiogroup]', root) || { addEventListener() {} };
@@ -266,6 +266,17 @@ export async function runWorkflow(d, action, btn) {
     if (hooks.refreshHeader) hooks.refreshHeader();
     invalidate(); hooks.route();
   } catch (err) { showError(err); if (btn) btn.disabled = false; }
+}
+
+/** Mount the review viewer for an asset page (any type; README "Asset review"). */
+function mountFor(host, d) {
+  const a = d.asset;
+  return mountReview(host, d, {
+    // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
+    publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
+    afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },
+    assetStatus: () => a.status,
+  });
 }
 
 // ---------- links, "not available" ----------
@@ -615,6 +626,7 @@ async function typeView(main, d) {
       <div><p class="eyebrow">Typeface</p><h1 id="th-h" class="name" data-ff="'${fam}', '${cssFamily}', serif">${a.title}</h1>${a.description ? html`<p class="lead">${a.description}</p>` : ''}
         ${titleActions(d)}</div>
     </section>
+    <section class="section rv-font" aria-label="Comments on this typeface"><div class="rv-host" data-rv-host><p class="muted small">Loading the specimen for comments…</p></div></section>
     <a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>
     <div class="detail section">
       <div>
@@ -669,6 +681,10 @@ async function typeView(main, d) {
     return face.load().catch(() => {});
   }));
   draw();
+  // The review: comments on the typeface's specimen, drawn in the font itself (js/review-surface.js).
+  d.review = { project: 'assets', ...(d.review || {}), versions: await reviewVersionsFor(a, d, { family: fam }) };
+  const host = $('[data-rv-host]', root);
+  if (host && host.isConnected) mountFor(host, d);
 }
 
 /** The font download panel: whole family (ZIP), a desktop font, a web font (WOFF2) or the web embed code. */

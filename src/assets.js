@@ -244,7 +244,7 @@ export async function detail(env, user, id, ctx) {
     files: download ? allFiles.filter((f) => f.kind !== 'page') : [],
     pages: allFiles.filter((f) => f.kind === 'page' && isCurrentPage(f.meta, a.current_version_id)).map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null })),
     // Asset review (README "Asset review"): every version the viewer can show, with its pages; and the feedback project.
-    review: a.type === 'font' ? null : {
+    review: {
       project: 'assets',
       versions: reviewVersions(a, (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results,
         allFiles.filter((f) => f.kind === 'page'), editable || atLeast(user, 'admin'), download),

@@ -941,8 +941,13 @@ html.rv-noscroll { overflow: hidden; }
 }
 /* The toolbar: every option visible (owner, 8 Dec 2026). Floating on wide viewers; below the asset, wrapping into
    rows, when the viewer is narrower than the whole bar (phones: a compact two-row bar). Nothing is hidden. */
-/* The toolbar sits under the asset (never over it), centred, wrapping into rows when the viewer is narrow. */
-.rv-toolbar { position: static; transform: none; margin: 10px auto 0; width: fit-content; max-width: 100%; flex-wrap: wrap; justify-content: center; row-gap: 4px; border-radius: 22px; }
+/* The toolbar floats (owner, 8 Dec 2026: "needs to be floating and available for all assets all of the time"): under
+   the asset, and docked to the bottom of the window while the asset is on screen, so it is always at hand as you
+   scroll. It stays under the composer, menus, sheets and dialogs. Centred, wrapping into rows when narrow. */
+.rv-toolbar { position: sticky; bottom: 12px; z-index: 30; transform: none; margin: 10px auto 0; width: fit-content; max-width: 100%; flex-wrap: wrap; justify-content: center; row-gap: 4px; border-radius: 22px;
+  box-shadow: 0 12px 32px -10px rgb(0 0 0 / .55); }
+@media (min-width: 641px) { .rv-compose { z-index: 40; } }
+.rv-peek { z-index: 35; }
 @container rvstage (max-width: 860px) { .rv-pgw { display: none; } }
 /* Phones: a compact two-row bar, every tool still there. */
 @container rvstage (max-width: 520px) {
@@ -1086,3 +1091,6 @@ html.rv-noscroll { overflow: hidden; }
 .rv-vchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--lichen); color: var(--forest); font: 700 12.5px/1.2 var(--text); white-space: nowrap; }
 .rv-vchip-back { border: 0; border-radius: 999px; padding: 4px 8px; background: var(--forest); color: var(--offwhite); font: 700 12px/1 var(--text); cursor: pointer; }
 .rv-vchip-back:focus-visible { outline: 2px solid var(--offwhite); outline-offset: 1px; }
+
+/* Fonts: the specimen to comment on, above the type tester. */
+.rv-font { margin-top: 12px; }

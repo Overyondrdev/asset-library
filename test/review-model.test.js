@@ -157,3 +157,22 @@ test('scale (v4): search, filters by round, page, person, type and waiting; grou
   assert.equal(M.strokeFor(0.3), 1.25);
   assert.equal(M.strokeFor(2), 4);
 });
+
+test('live anchors from the feedback widget (usedufly1, ids 104 and 105) read as pins on v2, page 2, without rewriting', () => {
+  const rows = [
+    { id: 104, status: 'new', created_at: '2026-12-08T18:00:00Z', anchor: JSON.parse('{"surface":"usedufly1","page":2,"x":0.3506,"y":0.1189,"version":"vusedufly1v2","ar":0.773,"label":"Page 2"}') },
+    { id: 105, status: 'new', created_at: '2026-12-08T18:01:00Z', anchor: JSON.parse('{"surface":"usedufly1","page":2,"x":0.2724,"y":0.8342,"version":"vusedufly1v2","ar":0.773,"label":"Page 2"}') },
+    ...Array.from({ length: 10 }, (_, i) => ({ id: 94 + i, status: 'new', created_at: `2026-12-07T1${i}:00:00Z`, anchor: null })),
+  ];
+  const before = JSON.stringify(rows);
+  const v1 = 'vusedufly1'; const v2 = 'vusedufly1v2';
+  // On v2 (current), page 2: both pins, at their exact spots; nothing on v1.
+  const onV2 = rows.filter((it) => it.anchor && (it.anchor.page || 1) === 2 && M.onVersion(it, v2, v2));
+  assert.deepEqual(onV2.map((it) => [it.id, it.anchor.x, it.anchor.y]), [[104, 0.3506, 0.1189], [105, 0.2724, 0.8342]]);
+  assert.equal(rows.filter((it) => M.onVersion(it, v1, v2)).length, 0);
+  // The panel: page 2's group holds 104 and 105; the 10 older ones are "General (no exact spot)", all visible.
+  const groups = M.groupItems(M.filterItems(rows, 'all'), v2, v2, ['Page 1', 'Page 2']);
+  assert.deepEqual(groups.map((g) => [g.title, g.items.length]), [['Page 2', 2], ['General (no exact spot)', 10]]);
+  assert.equal(M.applyFilters(rows, { seg: 'open', round: 'here' }, { rounds: [] }).length, 12);
+  assert.equal(JSON.stringify(rows), before, 'read only: nothing rewritten');
+});

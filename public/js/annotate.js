@@ -3,9 +3,9 @@
 // feedback tool (js/review-api.js); the feedback widget's pins (data-yfb-annotate) are no longer used on asset pages.
 // Pure (no DOM), so test/annotate.test.js can check it.
 
-/** Which assets get the review viewer: anything shown as an image on its page (flyers' pages, photos, logos, previews), not fonts. */
-export const annotatable = (asset, d) => asset.type !== 'font' && !!((d.pages && d.pages.length) || (d.version && (d.version.has_preview || asset.type === 'logo' || asset.is_vector)))
-  && !!(d.review && d.review.versions && d.review.versions.length);
+/** Which assets get the review viewer: every one (owner, 8 Dec 2026: "available for all assets all of the time"). Those
+ *  without page images or a preview are reviewed on a drawn surface (js/review-surface.js). */
+export const annotatable = (asset) => !!asset;
 
 /** "3 comments · 1 open" for the compare view. */
 export function countLabel(c) {
