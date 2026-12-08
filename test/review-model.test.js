@@ -119,10 +119,41 @@ test('the review offers each version with its own pages; pages without a version
   assert.deepEqual(reviewVersions(photo, versions, [], true).map((v) => [v.id, v.pages[0].src]), [['v2', '/files/a/p/preview?v=v2'], ['v1', '/files/a/p/preview?v=v1']]);
 });
 
-test('one vocabulary and a calm panel: five segments, Resolved for done, the shortcuts list the tools', () => {
-  assert.deepEqual(M.FILTERS.map(([, l]) => l), ['Open', 'Mine', 'For me', 'Resolved', 'All']);
+test('one vocabulary and a calm panel: five segments (Mine is a person filter), Resolved for done, the shortcuts list the tools', () => {
+  assert.deepEqual(M.FILTERS.map(([, l]) => l), ['Open', 'For me', 'Waiting', 'Resolved', 'All']);
   assert.equal(M.STATUS.done, 'Resolved');
   assert.equal(M.STATUS.wont_do, 'Won’t change');
   assert.deepEqual(M.TOOL_KEYS, { c: 'comment', a: 'area', l: 'arrow', p: 'pen', h: 'hand' });
   for (const k of ['C', 'A', 'H', 'Esc']) assert.ok(M.SHORTCUTS.some(([key]) => key === k), k);
+});
+
+test('scale (v4): search, filters by round, page, person, type and waiting; groups; zoom levels; fine lines', () => {
+  const r1 = { number: 1, version: 'v1', current: false }; const r2 = { number: 2, version: 'v2', current: true };
+  const items = [
+    it(1, { anchor: { page: 1, x: 0.1, y: 0.1, version: 'v1' }, status: 'done', message: 'Kerning is loose', type: 'design' }),
+    it(2, { anchor: { page: 2, x: 0.1, y: 0.1, version: 'v2' }, message: 'Date too small', type: 'content', awaiting_author: true, author_name: 'Bea B.' }),
+    it(3, { anchor: { page: 1, x: 0.5, y: 0.5, version: 'v2' }, message: 'Logo space', mine: true }),
+    it(4, { anchor: null, message: 'Overall calmer', type: 'idea' }),
+  ];
+  const ids = (l) => l.map((x) => x.id);
+  const ctx = { rounds: [r1, r2] };
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', round: '1' }, ctx)), [1]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', round: 'here' }, ctx)), [2, 3, 4]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', round: 'all' }, ctx)), [1, 2, 3, 4]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'waiting' }, ctx)), [2]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', q: 'date small' }, ctx)), [2]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', q: 'bea' }, ctx)), [2]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', page: '1' }, ctx)), [1, 3]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', type: 'idea' }, ctx)), [4]);
+  assert.deepEqual(ids(M.applyFilters(items, { seg: 'all', person: '@me' }, ctx)), [3]);
+  assert.deepEqual(M.groupBy(items, 'status').map((g) => [g.title, g.items.length]), [['Open', 3], ['Resolved', 1]]);
+  assert.deepEqual(M.groupBy(items, 'person').map((g) => g.title), ['Val V.', 'Bea B.']);
+  // Zoom: + and − step through 50/100/200/400 % and the two fits; lines stay fine.
+  assert.equal(M.nextZoom(0.4, 1, [0.4, 0.62]), 0.5);
+  assert.equal(M.nextZoom(0.5, 1, [0.4, 0.62]), 0.62);
+  assert.equal(M.nextZoom(1, -1, [0.4, 0.62]), 0.62);
+  assert.equal(M.nextZoom(4, 1, [0.4]), 4);
+  assert.equal(M.strokeFor(1), 2);
+  assert.equal(M.strokeFor(0.3), 1.25);
+  assert.equal(M.strokeFor(2), 4);
 });

@@ -40,13 +40,21 @@ export function canSee(user, a) {
   if ((a.status === 'published' || openForFeedback(a)) && !isExpired(a)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
-/** May this person download the asset's files (original, web master, extra files, resized copies)? Everyone who can
- *  see it, except on a draft open for feedback: that is "not approved for use yet", so only Brand admins, owners and its
- *  uploader download it. (Thumbnail, preview and page images stay viewable: they are what people comment on.) */
+/** May this person download the asset's files (original, web master, extra files, resized copies)? Only once it is
+ *  published (owner's second review of the asset review, 8 Dec 2026: "Draft assets shouldn't be available for download.
+ *  We want to have feedback be within the system, not give people the ability to download assets that aren't
+ *  complete"): nothing in draft or in review downloads, for ANYONE, Brand admins, owners and the uploader included.
+ *  (Thumbnail, preview and page images stay viewable, inline: they are what people comment on.) Archived assets keep
+ *  the rule they had when published. */
 export function canDownload(user, a) {
   if (!canSee(user, a)) return false;
-  if (!openForFeedback(a)) return true;
-  return atLeast(user, 'admin') || a.created_by === user.email;
+  return a.status !== 'draft' && a.status !== 'review';
+}
+/** The app's own processing of a not-yet-published file (e.g. bulk import making previews; Manage): an inline,
+ *  same-origin fetch that carries the app's header (an <img>, a link or "Save image as" never does), by someone who may
+ *  edit it. Never a download. */
+export function canProcess(user, a, request, ownerOnly = false) {
+  return !!request && request.headers.get('x-yondr-assets') === '1' && canEdit(user, a, ownerOnly);
 }
 /** Manage: versions, extra files, editing a published asset, unpublish, archive, restore, Manage asset page.
  *  Brand admins and owners; owners only when the setting "Who manages assets" says so (`ownerOnly`). */
@@ -123,16 +131,19 @@ export const isCurrentPage = (meta, currentVersionId) => pageVersionOf(meta, cur
  * that version, or its preview as page 1). Older versions without their own page images are shown from their preview,
  * which only people who may see older versions get (editors, Brand admins, owners; src/files.js), otherwise left out.
  */
-export function reviewVersions(a, versions, pageFiles, olderPreviews) {
+export function reviewVersions(a, versions, pageFiles, olderPreviews, downloadable = true) {
   const out = [];
   for (const v of versions) {
     const pages = pageFiles.filter((f) => pageVersionOf(f.meta, a.current_version_id) === v.id)
       .map((f) => ({ id: f.id, label: f.label, src: `/files/f/${f.id}`, width: f.meta.width || null, height: f.meta.height || null }));
     const current = v.id === a.current_version_id;
     if (!pages.length && (v.preview_key || v.thumb_key || v.original_type === 'image/svg+xml') && (current || olderPreviews)) {
-      const which = a.is_vector || a.type === 'logo' ? 'original' : 'preview';
+      // Vectors show as their original only once published; before that, as their preview (never the original file).
+      const which = (a.is_vector || a.type === 'logo') && downloadable ? 'original' : 'preview';
       if (which === 'original' && !current && !olderPreviews) continue;
-      pages.push({ id: null, label: a.type === 'logo' || a.is_vector ? 'Logo' : 'Image', src: `/files/a/${a.id}/${which}?v=${v.id}`, width: v.width || null, height: v.height || null });
+      // Zoom stays crisp: a published photo also offers its full-resolution web master for zooming in (`hi`).
+      const hi = downloadable && which === 'preview' && (v.master_key || /^image\/(jpeg|png|webp)$/.test(v.original_type || '')) ? `/files/a/${a.id}/master?v=${v.id}` : null;
+      pages.push({ id: null, label: a.type === 'logo' || a.is_vector ? 'Logo' : 'Image', src: `/files/a/${a.id}/${which}?v=${v.id}`, hi, width: v.width || null, height: v.height || null });
     }
     if (pages.length) out.push({ id: v.id, version: v.version, current, created_at: v.created_at, note: v.note || '', pages });
   }
@@ -236,7 +247,7 @@ export async function detail(env, user, id, ctx) {
     review: a.type === 'font' ? null : {
       project: 'assets',
       versions: reviewVersions(a, (await env.DB.prepare('SELECT * FROM asset_versions WHERE asset_id = ? ORDER BY version DESC').bind(a.id).all()).results,
-        allFiles.filter((f) => f.kind === 'page'), editable || atLeast(user, 'admin')),
+        allFiles.filter((f) => f.kind === 'page'), editable || atLeast(user, 'admin'), download),
     },
     related: related.slice(0, 12),
     // The asset page shows workflow buttons only on drafts and items in review (the review queue); everything else is

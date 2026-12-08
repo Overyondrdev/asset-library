@@ -103,8 +103,9 @@ test('site feedback is about the site: on asset pages the tab steps aside for th
   await page.waitForFunction(() => !!window.YondrFeedback);
   // The asset has its review tools; the site's feedback tab steps aside (README "Asset review").
   await expect.poll(tab).toBe('pos-none');
-  await page.getByRole('toolbar', { name: 'Review tools' }).getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: /Feedback about this site/ }).click();
+  // Site feedback is not part of the review (owner, 8 Dec 2026): only the site footer offers it.
+  await expect(page.locator('[data-review]').getByText('Feedback about this site')).toHaveCount(0);
+  await page.locator('footer').getByRole('button', { name: 'Feedback about this site' }).click();
   const panel = page.getByRole('dialog', { name: 'Yondr feedback' });
   await expect(panel.getByRole('textbox', { name: 'Your feedback' })).toBeVisible();
   await expect(panel.getByText(DECK.title)).toHaveCount(0); // about the site, not the asset

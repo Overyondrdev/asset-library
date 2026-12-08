@@ -244,12 +244,16 @@ submitting or archiving it; an unpublished asset starts closed again).
 | --- | --- | --- |
 | Who sees it | Every signed-in member of staff: Browse, search, its quick type (counted), its vertical, curated collections, related assets, personal collections; always with the **Draft** badge | The uploader, Brand admins and owners |
 | Asset page | Banner "**Draft for review:** click anywhere on the design to comment on that spot" with *Comment on this design* (it takes you to the review viewer); **every page** in the viewer ("Asset review") | The review buttons |
-| Download panel | "**Not approved for use yet**" (no download) for viewers and contributors; Brand admins, owners and the uploader get the normal panel | Normal |
+| Download panel | "**Not available to download until it's published**", for everyone, Brand admins, owners and the uploader included (owner, 8 Dec 2026: *"Draft assets shouldn't be available for download. We want to have feedback be within the system"*) | The same: nothing unpublished downloads |
 | Featured / Recently added | Never (can't be featured; not in the "Recently added" filter) | Not shown in Browse |
 
-Enforced in the Worker (`src/assets.js` `openForFeedback`, `canDownload`): for anyone but Brand admins, owners and the
-uploader, `/files/a/<id>/original` and `/master`, any `?dl=1`, its extra files, `/api/assets/<id>/render` and the
-download log answer 404/403; the thumbnail, preview and page images open inline. Ordinary drafts stay hidden from
+Enforced in the Worker (`src/assets.js` `canDownload`: only published, or archived after publishing): for EVERY role,
+an unpublished asset's `/files/a/<id>/original` and `/master`, any `?dl=1`, its extra files, `/api/assets/<id>/render`
+and the download log answer 404/403; the thumbnail, preview and page images open inline (vectors show as their
+preview until published). Manage keeps uploading new versions; its version list says "Downloads once published". The
+app's own processing (bulk import making previews) may read the original or web master inline with the app header
+`X-Yondr-Assets: 1` when the person may edit the asset (`canProcess`); a link, an `<img>` or "Save image as" never
+carries it, and `?dl=1` is always refused. The three live flyer options (`usedufly1`–`3`) follow this once it ships. Ordinary drafts stay hidden from
 viewers. **Page images** are extra files of kind `page` (`asset_files`, "Page 1", "Page 2", with `meta.width/height`),
 shown on the asset page and never offered as downloads; the asset page API returns them as `pages` (the current
 version's) and, per version, in `review.versions` ("Asset review": a page file may name its version in `meta.version`;
@@ -358,13 +362,19 @@ else's comment … the in progress, won't change, and done buttons aren't laid o
 pulsating of the comment icon is distracting … the open button on the comment isn't working … the comment feed on the
 side doesn't make sense … People should intuitively know how to collaborate and leave feedback"*). The design is **one
 conversation place**: the comments panel beside the asset (a bottom sheet on phones), modelled on Figma comments,
-Frame.io and Google Docs.
+Frame.io and Google Docs. Second review (8 Dec 2026: *"The highlight tool is still too thick … the tool bar needs all
+options visible … The dropdown boxes don't match … The 100% button doesn't do anything … Ask Cy S. is not clear … we
+need a brief tutorial … Draft assets shouldn't be available for download … The messages at the top … won't scale"*):
+review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tutorial, and no draft downloads.
 
 - **Click the asset to comment** (Comment, `C`, is on by default; over the asset the cursor is a comment bubble): a
   small composer opens at the spot with **Post** and **Cancel**. A drag (or the **Area** tool, `A`) marks an area.
-  **Arrow** (`L`) and **Highlight** (`P`) are in More. Escape, Cancel or a click outside cancel it; if text was typed it
-  asks *Discard this comment?* first. After posting, the comment is selected in the panel. On first use a one-line tip
-  says *Click anywhere on the asset to comment* (dismissed with × or by commenting).
+  **Arrow** (`L`) and **Highlight** (`P`) draw a mark. Marks are fine lines: about 2 px at 100 %, scaled with zoom,
+  round caps; the highlight in a soft amber. Escape, Cancel or a click outside cancel it; if text was typed it asks
+  *Discard this comment?* first. The kind (Design, Wording, …) is a dropdown. After posting, the comment is selected.
+- **Tutorial**: five coach marks on the real UI (comment on the asset; see what others said; reply, ask or mention;
+  resolve, approve, publish; shortcuts) with Skip / Back / Next and the arrow keys; shown once per person (this
+  browser) and replayed from **Tutorial** in the toolbar.
 - **Markers are calm**: the author's initials on a stable colour (the directory has no photos) in a bubble whose corner
   is the exact spot, with the comment's number; a hover lift and, after a short pause, a light preview; a solid ring when
   selected. Nothing animates in a loop. Markers within 40 px merge into a **stack**; clicking it lists those comments at
@@ -372,24 +382,36 @@ Frame.io and Google Docs.
 - **Comments near here**: clicking close to open comments lists them at the top of the composer with **Agree** (who
   agreed, by name) and **View**, so the same point isn't made twice. Agreement is the feedback tool's vote, so the
   dashboard's "Most agreed" counts it.
-- **The panel**: a segmented control **Open · Mine · For me · Resolved · All**, a **Sort** select (by number, newest, or
-  only one person), cards grouped by page (then *From earlier versions*, *General (no exact spot)*) and ordered by number.
+- **The panel**, built for hundreds of comments: **search**; a segmented control **Open · For me · Waiting · Resolved ·
+  All**; filter menus **Round** (this round, a round, all), **Page**, **Person** (incl. *Mine*), **Type**; **Group** by
+  page (then *From earlier versions*, *General (no exact spot)*), person or status, or newest first; *Clear*. The list
+  is paged (40, more as you scroll). Brand admins and owners **Select several** and **Assign**, mark **In progress** or
+  **Resolve** them at once. The email menu chooses **Each update** or **One daily digest**.
   A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
   is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),
   the status, Assign, **Resolve**, the comment with where it is (*Show on the asset*), Agree / Disagree, the replies, and
-  the **reply box pinned to the bottom**, for everyone who can see the comment (Ctrl/⌘ + Enter sends; *Ask Val* turns a
-  reply into a question for the author; @ mentions a colleague with the shared directory picker). A reply started on a
+  the **reply box pinned to the bottom**, for everyone who can see the comment (Ctrl/⌘ + Enter sends; a two-option switch
+  **Reply · Ask Val a question**, with *"Val will be notified and the comment is marked 'Waiting for answer' until they
+  reply"*; the thread and the card then show **Waiting for answer from Val V.**; @ mentions a colleague). A reply started on a
   thread is kept if you go back. The URL follows the selection (`?comment=<id>`).
 - **Status, one primary action**: **Resolve ✓** (the author for their own, the assignee, Brand admins and owners);
-  **Reopen** once resolved. The status chip is a menu (*Open ▾*) with **Mark in progress** and **Won't change…** (its
+  **Reopen** once resolved (the assignee too). The status chip is a menu (*Open ▾*) with **Mark in progress**, **Back to
+  Open** (from In progress) and **Won't change…** (its
   reason inline; the author sees it as a reply), only for those who may use them. **Assign** is a chip (avatar and name,
   or *Assign*) that opens the directory picker inline. **⋯** has *Carry forward to v2*, *Place on the asset* (general
   comments), *Copy link to this comment* and, for feedback admins, *Open in the feedback dashboard*. One vocabulary
   everywhere: Open, In progress, Resolved, Won't change.
-- **Toolbar** (floating on the viewer; fewer controls as it gets narrower, the rest under **More**): Comment, Area, Pan ·
-  zoom · page `[` `]` · show/hide markers · version and **Compare** (two versions side by side, zoom in step, each with
-  its own markers) · on narrow screens the comment count (opens the sheet) · More (Arrow, Highlight, Full screen `F`,
-  Keyboard shortcuts `?`, *Feedback about this site*).
+- **Toolbar** under the asset, every option visible (no More menu; it wraps on narrow screens, two rows on phones):
+  **Comment C · Area A · Arrow L · Highlight P · Pan H** │ **− % +** │ **‹ page ›** │ **Show markup M** │ **Version ▾ ·
+  Compare** │ **Full screen F · Shortcuts ? · Tutorial** (and on narrow screens the comment count, which opens the
+  sheet). Tooltips show the shortcuts. Feedback about the site is in the site footer only, never in the review.
+- **Zoom**: true scale (100 % = one image pixel per screen pixel). The % button is a menu: **Fit to screen** (default),
+  **Fit width**, 50 %, 100 %, 200 %, 400 %; + and − step through them; Ctrl/⌘ + scroll and pinch zoom around the
+  pointer; Space-drag or Pan moves. Markers keep their size. Published photos switch to their full-resolution web
+  master when zoomed past the preview (`review.versions[].pages[].hi`); flyer pages are vector.
+- **Dropdowns** are the site's menu (the header's: `.menu` + pill `.vbtn` + `.menu-pop`, a check on the current item,
+  arrow keys, Escape): version, zoom, kind, filters, group, email, status, review state, your decision. No native
+  `<select>` in the review.
 - **Versions in the panel**: **From earlier versions** lists open comments left on an older version, with **Carry
   forward** (the comment then also shows on the new version; its spot is never rewritten); **General (no exact spot)**
   holds older comments such as the ones on `usedufly1` (the author, Brand admins and owners can **Place on the asset**,
@@ -399,12 +421,17 @@ Frame.io and Google Docs.
   `own` brings back "the brand team sees all, others their own").
 - **Comments are handled by people** (the code-oriented Implement / Later / Deny / Reject stay for site feedback):
   **Assign to…** (directory picker; Brand admins and owners; the person is emailed and sees *Assigned to you* and the
-  **For me** filter), states **Open → In progress → Done**, or **Won't change** with a reason the author sees. The
-  assignee marks In progress or Done; the author resolves their own.
-- **Review state** above the viewer: **In review → Changes requested → Approved** with a one-line summary, set by Brand
-  admins and owners only, shown to everyone; a **digest** of the open comments (counts by page and kind, open questions;
-  *Summarise themes* adds one Workers AI sentence, no names in the prompt). The flow: In review → Changes requested → a
-  designer uploads a new version (Manage asset; open comments are carried forward) → In review → Approved → **Publish**.
+  **For me** filter), states **Open → In progress → Resolved**, or **Won't change** with a reason the author sees. The
+  assignee marks In progress, back to Open, or Resolved, and reopens what they resolved; the author resolves their own.
+- **Review rounds** (the feedback tool's `src/rounds.js`; Ziflow / Filestage / Frame.io): one round per version. The
+  **round header** is one line, *Round 3 · v3 · In review · Due Fri 11 Dec · 3 of 6 reviewers done · 24 open · 4 waiting
+  for an answer*, with **Your decision** (named reviewers: Approve / Request changes), **Set state** (Brand admins and
+  owners: In review / Changes requested / Approved), **Publish…** (owners, once Approved) and **Details**: the
+  reviewers (directory picker; decision and comment count each), **Require these reviewers to approve** (off by default;
+  with it on, Approved waits for all of them), the due date, the summary and digest (*Summarise themes*), and the
+  **rounds history** (each round's version, outcome and counts; click to view it). Switching versions switches rounds;
+  an older round says so with *Go to the current round*. The flow: In review → Changes requested → a designer uploads a
+  new version (the next round; open comments are carried forward) → In review → Approved → **Publish**.
 - **Publish** (owners, only when Approved; one confirmed step, which lists comments still open or in progress and needs
   *Publish anyway* for them, recorded): *"Publishing makes the approved version the official asset: everyone can see it
   and download it by the normal rules, and feedback on it closes (comments stay as read-only history)."* The feedback
@@ -419,15 +446,19 @@ Frame.io and Google Docs.
   images use their preview, for people who may see older versions (editors, Brand admins, owners).
 - **Keyboard**: the viewer is one stop; arrow keys move a visible cross (Shift for small steps), Enter comments there;
   Tab reaches every marker, a named button ("Comment 3 by Val V., page 1, open: …"), and Enter opens it in the panel with
-  the focus on its heading; `J`/`K` next/previous comment; Escape goes back one step (menu, composer, thread, sheet) and
+  the focus on its heading; `J`/`K` next/previous comment, `R` resolves it, `A` assigns it; Escape goes back one step (menu, composer, thread, sheet) and
   returns the focus to where you were. **Phones**: tap to comment; the composer is a bottom sheet that keeps the spot
   visible above it; a tapped marker opens its thread in the comments sheet. `prefers-reduced-motion` is respected;
   CSP-clean.
 - `/a/<id>/<slug>?comment=<id>` opens that comment in the panel (the dashboard, emails and *Copy link* link there).
 - **Real-use tests** (`e2e/review.spec.mjs`): every control is clicked or pressed in a real browser and must have its
-  effect; replies to someone else's comment as every test person, including **Lee** (an owner of this library who is
-  not an owner of the feedback tool, as the real owners are), at a 1440 × 760 window, with the Reply button on screen
-  and not covered; no CSS animation runs forever; the layout check at 375, 768 and 1280; a keyboard-only path; phones.
+  effect: the tutorial (Next, Back, Skip, keys, once, replay), every toolbar button, each zoom level (the image's real
+  width must be 50/100/200/400 % of the page, markers keep their size), the fine lines' width, the site dropdowns (no
+  native select), search, filters and groups, the round header and drawer (decisions, due date, require approval,
+  rounds history), Reply / Ask a question, the status menu, bulk actions and R/A triage, paging, replies to someone
+  else's comment as every test person including **Lee** (an owner of this library who is not an owner of the feedback
+  tool, as the real owners are), no infinite animations, layout at 375, 768 and 1280, keyboard only, phones, and no
+  draft downloads for any role.
 - **Resilience** (handbook 08, rule 13): reads are retried (3 tries); if the feedback tool can't be reached the asset
   still shows and zooms, with a calm notice and *Try again*, and the comment tools wait. Posts are never retried.
 - **Compare view**: Brand admins and owners see "3 comments · 1 open" on each option (`showCommentCounts` in

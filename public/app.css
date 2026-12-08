@@ -661,7 +661,7 @@ html.no-fb-tab { --tab-room: 0px; }
    owner's review (8 Dec 2026). Radii: 18 px for surfaces, 999 px for chips and pills. */
 .detail-head { margin-bottom: 4px; }
 .rv-host { margin: 6px 0 20px; }
-.rv { --rv-h: clamp(440px, calc(100dvh - 170px), 880px); position: relative; }
+.rv { --rv-h: clamp(400px, calc(100dvh - 250px), 840px); position: relative; }
 .rv-grow { flex: 1 1 auto; }
 
 /* Review strip: the asset's review state */
@@ -708,10 +708,6 @@ html.no-fb-tab { --tab-room: 0px; }
 .rv-canvas.is-vector .rv-img { background: transparent; box-shadow: none; }
 .rv-layer { pointer-events: none; }
 .rv-shapes { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.rv-area { fill: rgb(218 255 107 / .18); stroke: var(--forest); stroke-width: 2; stroke-dasharray: 6 4; }
-.rv-arrow line, .rv-arrow polyline { fill: none; stroke: var(--forest); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }
-.rv-pen { fill: none; stroke: rgb(218 255 107 / .85); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1px var(--forest)) drop-shadow(0 0 1px var(--forest)); }
-.rv-area.is-draft, .rv-arrow.is-draft line, .rv-arrow.is-draft polyline { stroke: var(--moss); }
 .rv-missing { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
 .rv-pane.is-broken .rv-canvas::after { content: "This page couldn’t be loaded."; position: absolute; inset: auto 12px 12px; text-align: center; color: var(--moss); font-size: 13px; }
 
@@ -772,7 +768,6 @@ html.no-fb-tab { --tab-room: 0px; }
 .rv-menu [aria-checked=true] { background: var(--offwhite); }
 .rv-menu [role=menuitemradio][aria-checked=true]::after, .rv-menu [role=menuitemcheckbox][aria-checked=true]::after { content: "✓"; margin-left: auto; }
 .rv-menu kbd { margin-left: auto; }
-.rv-menu-phone { display: none; border-top: 1px solid var(--mist); margin-top: 4px; padding-top: 4px; }
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--stone); border-bottom-width: 2px; background: var(--paper); font: 600 12px/1.5 var(--text); color: var(--forest); text-align: center; }
 
 /* First-use hint and notices over the asset */
@@ -809,7 +804,6 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .rv-cform textarea, .rv-reply textarea, .rv-inline textarea, .rv-inline .input { width: 100%; min-height: 40px; resize: vertical; }
 .rv-cform textarea { min-height: 64px; }
 .rv-cform-foot, .rv-reply-foot { display: flex; align-items: center; gap: 6px; }
-.rv-kind { height: 32px; max-width: 110px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--stone); background: var(--white); color: var(--forest); font: 600 13px/1 var(--text); }
 .rv-near { padding: 8px; border-radius: 12px; background: var(--paper); border: 1px solid var(--mist); }
 .rv-near-h { margin: 0 0 6px; color: var(--moss); font-weight: 600; }
 .rv-near ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -920,7 +914,7 @@ button.rv-assign-chip:hover { border-color: var(--forest); color: var(--forest);
 
 /* Full screen */
 .rv.is-full { position: fixed; inset: 0; z-index: 80; padding: 12px; background: var(--paper); overflow: auto; --rv-h: calc(100dvh - 24px); }
-.rv.is-full .rv-strip { display: none; }
+.rv.is-full .rv-strip, .rv.is-full .rv-round { display: none; }
 html.rv-noscroll { overflow: hidden; }
 
 /* Narrow: the panel is a bottom sheet (opened from the toolbar's comment count or a marker), same thread layout. */
@@ -945,21 +939,139 @@ html.rv-noscroll { overflow: hidden; }
   .rv-strip-acts { margin-left: 0; }
   .rv-seg [role=radio] { font-size: 12px; padding: 0 4px; }
 }
-/* The toolbar fits the viewer it floats on: fewer controls as the viewer gets narrower (the rest are in More). */
-@container rvstage (max-width: 900px) {
-  .rv-pgw { display: none; }
-  .rv-toolbar .rv-sel { max-width: 118px; }
-}
-@container rvstage (max-width: 760px) {
-  .rv-zoom [data-zoom="out"], .rv-zoom [data-zoom="in"] { display: none; }
-}
-@container rvstage (max-width: 600px) {
-  .rv-toolbar { bottom: 8px; padding: 4px; }
-  .rv-tg + .rv-tg { margin-left: 2px; padding-left: 3px; }
-  .rv-tb { min-width: 34px; height: 34px; padding: 0 6px; }
-  .rv-tools [data-tool="area"], .rv-zoom, .rv-ver { display: none !important; }
-  .rv-menu-phone { display: block; }
+/* The toolbar: every option visible (owner, 8 Dec 2026). Floating on wide viewers; below the asset, wrapping into
+   rows, when the viewer is narrower than the whole bar (phones: a compact two-row bar). Nothing is hidden. */
+/* The toolbar sits under the asset (never over it), centred, wrapping into rows when the viewer is narrow. */
+.rv-toolbar { position: static; transform: none; margin: 10px auto 0; width: fit-content; max-width: 100%; flex-wrap: wrap; justify-content: center; row-gap: 4px; border-radius: 22px; }
+@container rvstage (max-width: 860px) { .rv-pgw { display: none; } }
+/* Phones: a compact two-row bar, every tool still there. */
+@container rvstage (max-width: 520px) {
+  .rv-toolbar { width: 100%; padding: 3px; gap: 0; }
+  .rv-tg { gap: 0; }
+  .rv-tg + .rv-tg { margin-left: 1px; padding-left: 1px; }
+  .rv-tb { min-width: 30px; height: 34px; padding: 0 3px; }
+  .rv-tb .i { width: 17px; height: 17px; }
+  .rv-pct .rv-ddb { min-width: 44px; padding: 0 3px 0 5px; }
+  .rv-pct .rv-ddb .i { width: 13px; height: 13px; }
+  .rv-count { gap: 3px; }
+  .rv-ddb.is-dark { padding: 0 4px 0 6px; gap: 1px; }
+  .rv-cur { display: none; }
+  .rv-pg { padding: 0 2px; }
+  .rv-tg { order: 4; }
+  .rv-tools { order: 1; } .rv-zoom { order: 2; } .rv-countg { order: 3; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rv-mk { transition: none; }
 }
+
+/* ---------- Asset review v4 (owner's second review, 8 Dec 2026) ---------- */
+/* Fine marks: about 2 px at 100 %, scaled with zoom (--sw from js/review.js), round caps, soft colours, one family. */
+.rv-shapes { --sw: 2px; }
+.rv-area { fill: rgb(218 255 107 / .12); stroke: var(--forest); stroke-width: calc(var(--sw) * .75); stroke-dasharray: calc(var(--sw) * 3) calc(var(--sw) * 2); stroke-linecap: round; }
+.rv-arrow line, .rv-arrow polyline { fill: none; stroke: var(--forest); stroke-width: var(--sw); stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 .75px #fff) drop-shadow(0 0 .75px #fff); }
+.rv-pen { fill: none; stroke: #E8A23A; stroke-opacity: .95; stroke-width: var(--sw); stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 .75px rgb(255 255 255 / .9)); }
+.rv-area.is-draft, .rv-arrow.is-draft line, .rv-arrow.is-draft polyline { stroke: var(--moss); }
+.rv-pen.is-draft { stroke: #E8A23A; }
+
+/* The site's dropdown (the header's menu: .menu + .vbtn + .menu-pop), used for every choice in the review. */
+.rv-dd { position: relative; display: inline-flex; }
+.rv-ddb { min-height: 36px; padding: 0 10px 0 12px; font-size: 13px; gap: 4px; }
+.rv-ddb .i { flex: none; }
+.rv-ddb[disabled] { opacity: .45; cursor: not-allowed; }
+.rv-ddb.is-dark { min-height: 32px; border-color: rgb(244 249 209 / .3); background: transparent; color: var(--offwhite); }
+.rv-ddb.is-dark:hover, .rv-ddb.is-dark[aria-expanded="true"] { border-color: var(--lichen); }
+.rv-ddb.is-dark:focus-visible { outline: 2px solid var(--lichen); outline-offset: 1px; }
+.rv-ddpop { min-width: 200px; max-height: min(60vh, 360px); overflow-y: auto; color: var(--ink); z-index: 20; }
+.rv-ddpop button[aria-checked="true"] { background: var(--mist); }
+.rv-ddpop button .i { flex: none; }
+.rv-ddpop.rv-up { top: auto; bottom: calc(100% + 8px); }
+.rv-ddpop.rv-left, .rv-fbar .rv-ddpop, .rv-tv-actions .rv-ddpop { left: 0; right: auto; }
+.rv-dd.is-set .rv-ddb { border-color: var(--forest); font-weight: 700; }
+.rv-pct .rv-ddb { min-width: 74px; justify-content: center; font-variant-numeric: tabular-nums; }
+.rv-status.vbtn { min-height: 32px; font-size: 13px; }
+.rv-status.st-in_progress { background: #dce8ff; border-color: #b9cdf5; color: #1d3f8a; }
+.rv-countg { display: none; }
+@media (max-width: 999px) { .rv-countg { display: flex; } }
+
+/* The round header: one line, expanding into the details drawer. */
+.rv-round { display: grid; gap: 6px; margin: 0 0 12px; padding: 8px 10px 8px 14px; border: 1px solid var(--mist); border-radius: 14px; background: var(--white); }
+.rv-round.st-approved, .rv-round.st-published { border-color: #b8dd9a; background: var(--ok-bg); }
+.rv-round.st-changes_requested { border-color: #f0dc8f; }
+.rv-round-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rv-round-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 36px; padding: 2px 8px 2px 2px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: 400 14px/1.35 var(--text); text-align: left; cursor: pointer; }
+.rv-round-toggle:hover { background: var(--paper); }
+.rv-round-toggle b { color: var(--forest); }
+.rv-round-toggle > .i { transition: transform .15s var(--ease); color: var(--moss); }
+.rv-round.is-open .rv-round-toggle > .i { transform: rotate(180deg); }
+.rv-sep { color: var(--stone); }
+.rv-round .rv-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font: 700 12.5px/1.4 var(--text); background: var(--mist); color: var(--forest); }
+.rv-round .rv-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.rv-round.st-in_review .rv-state { background: var(--offwhite); }
+.rv-round.st-changes_requested .rv-state { background: var(--warn-bg); color: var(--warn); }
+.rv-round.st-approved .rv-state { background: var(--ok); color: var(--white); }
+.rv-round.st-published .rv-state { background: var(--forest); color: var(--lichen); }
+.rv-due.is-soon { color: var(--danger); font-weight: 700; }
+.rv-round-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.rv-mydecision.is-approved .rv-ddb { background: var(--ok-bg); border-color: #b8dd9a; color: var(--ok); }
+.rv-mydecision.is-changes_requested .rv-ddb { background: var(--warn-bg); border-color: #f0dc8f; color: var(--warn); }
+.rv-round-drawer { border-top: 1px solid var(--mist); padding-top: 10px; }
+.rv-drawer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; }
+.rv-dsec { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.rv-dsec .rv-gh { position: static; padding: 0; background: none; }
+.rv-revs, .rv-rounds { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rv-revs li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rv-rev-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-st.st-dec-approved { background: var(--ok-bg); color: var(--ok); }
+.rv-st.st-dec-changes_requested { background: var(--warn-bg); color: var(--warn); }
+.rv-st.st-dec-pending { background: var(--paper); color: var(--moss); }
+.rv-st.st-in_review { background: var(--offwhite); color: var(--forest); }
+.rv-st.st-changes_requested { background: var(--warn-bg); color: var(--warn); }
+.rv-st.st-approved { background: var(--ok-bg); color: var(--ok); }
+.rv-st.st-published { background: var(--forest); color: var(--lichen); }
+.rv-round-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink); font: 400 14px/1.35 var(--text); text-align: left; cursor: pointer; }
+.rv-round-row:hover:not([disabled]) { background: var(--paper); border-color: var(--mist); }
+.rv-round-row.is-on { background: var(--offwhite); border-color: var(--mist); }
+.rv-round-row[disabled] { cursor: default; opacity: .7; }
+.rv-switch { display: flex; align-items: center; gap: 8px; color: var(--forest); font-weight: 600; }
+.rv-switch input { width: 18px; height: 18px; accent-color: var(--forest); }
+.rv-date { max-width: 180px; min-height: 36px; padding: 4px 10px; }
+
+/* The panel at scale: search, filters, bulk, paging. */
+.rv-search { position: relative; }
+.rv-search > .i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--moss); pointer-events: none; }
+.rv-search .input { min-height: 36px; padding: 6px 12px 6px 34px; border-radius: 999px; }
+.rv-fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rv-fbar .rv-ddb { min-height: 32px; font-size: 12.5px; padding: 0 8px 0 10px; }
+.rv-bulkrow { min-height: 24px; }
+.rv-bulk-on { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.rv-bulkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 12px; background: var(--offwhite); }
+.rv-bulkbar .rv-ddb { min-height: 32px; }
+.rv-pickable { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; }
+.rv-pick { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
+.rv-pick input { width: 18px; height: 18px; accent-color: var(--forest); }
+.rv-count-line { margin: 2px 6px 4px; }
+.rv-more { display: flex; justify-content: center; padding: 10px 0; }
+.rv-email { margin-left: auto; }
+.rv-email .rv-ddb { min-height: 32px; font-size: 12.5px; }
+
+/* Reply · Ask a question; Waiting for answer. */
+.rv-askseg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--paper); border: 1px solid var(--mist); justify-self: start; max-width: 100%; }
+.rv-askseg [role=radio] { min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--moss); font: 600 13px/1.2 var(--text); }
+.rv-askseg [aria-checked=true] { background: var(--forest); color: var(--offwhite); }
+.rv-askseg [role=radio]:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+.rv-askhelp { margin: 0; color: var(--moss); }
+.rv-waiting { justify-self: start; margin: 0; padding: 3px 10px; border-radius: 999px; background: var(--lichen); color: var(--forest); font-weight: 700; }
+
+/* The tutorial's coach marks. */
+.rv-tour { position: fixed; z-index: 95; width: min(340px, calc(100vw - 24px)); padding: 16px 16px 14px; border-radius: 16px; background: var(--forest); color: var(--offwhite); box-shadow: 0 24px 60px -16px rgb(0 0 0 / .55); }
+.rv-tour h2 { margin: 0 0 6px; color: var(--white); font-size: 1.2rem; }
+.rv-tour h2:focus { outline: none; }
+.rv-tour p { margin: 0 0 12px; line-height: 1.45; }
+.rv-tour-n { margin: 0 0 4px !important; color: var(--lichen); font-weight: 700; }
+.rv-tour-foot { display: flex; align-items: center; gap: 6px; }
+.rv-tour .link { color: var(--offwhite); }
+.rv-tour .btn.ghost { color: var(--offwhite); border-color: rgb(244 249 209 / .4); }
+.rv-tour .btn.primary { background: var(--lichen); color: var(--forest); border-color: var(--lichen); }
+.rv-tour-ring { position: fixed; z-index: 94; border-radius: 14px; box-shadow: 0 0 0 3px var(--lichen), 0 0 0 9999px rgb(20 30 10 / .35); pointer-events: none; }
+/* The panel's header rows never shrink under the list (a wrapped bulk bar stays clickable). */
+.rv-lv > :not(.rv-list) { flex: none; }

@@ -9,8 +9,9 @@ export const KINDS = [
   ['design', 'Design'], ['content', 'Wording'], ['question', 'Question'], ['idea', 'Idea'], ['praise', 'Praise'],
 ];
 export const KIND_LABEL = { ...Object.fromEntries(KINDS), bug: 'Problem', other: 'Other' };
-// The panel's segmented control (one row). `questions` stays a filter for links and tests, not a segment.
-export const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['assigned', 'For me'], ['resolved', 'Resolved'], ['all', 'All']];
+// The panel's segmented control (one row). "Mine" is in the Person filter; `questions` stays for links and tests.
+export const FILTERS = [['open', 'Open'], ['assigned', 'For me'], ['waiting', 'Waiting'], ['resolved', 'Resolved'], ['all', 'All']];
+export const GROUPS = [['page', 'Page'], ['person', 'Person'], ['status', 'Status']];
 export const REVIEW_STATES = [['in_review', 'In review'], ['changes_requested', 'Changes requested'], ['approved', 'Approved']];
 /** What Publish means (shown in the confirmation and as help; README "Asset review"). */
 export const PUBLISH_MEANS = 'Publishing makes the approved version the official asset: everyone can see it and download it by the normal rules, and feedback on it closes (comments stay as read-only history).';
@@ -35,11 +36,12 @@ export const fromEarlier = (it, currentId) => !!it.anchor && isOpen(it) && !!it.
 /** The threads shown for a filter (and an optional person, by name). Pure. */
 export function filterItems(items, filter = 'open', person = '') {
   return items.filter((it) => {
-    if (person && it.author_name !== person) return false;
+    if (person === '@me' ? !it.mine : person && it.author_name !== person) return false;
     if (filter === 'open') return isOpen(it);
     if (filter === 'mine') return it.mine;
     if (filter === 'assigned') return !!it.assigned_to_me && isOpen(it);
     if (filter === 'questions') return isOpen(it) && (it.awaiting_author || it.type === 'question');
+    if (filter === 'waiting') return isOpen(it) && !!it.awaiting_author;
     if (filter === 'resolved') return !isOpen(it);
     return true;
   });
@@ -211,11 +213,86 @@ export function peopleIn(items) {
 }
 
 /** Keyboard shortcuts (the "?" sheet lists these). */
-export const SHORTCUTS = [
-  ['C', 'Comment: click a spot on the asset'], ['A', 'Area: drag to mark an area'], ['H', 'Pan: drag to move around (or hold Space)'],
-  ['L', 'Arrow (in More)'], ['P', 'Highlight (in More)'], ['+ / −', 'Zoom in / out'], ['0', 'Fit the page'], ['[ / ]', 'Previous / next page'],
-  ['M', 'Show or hide markup'], ['J / K', 'Next / previous comment'], ['Arrows, Enter', 'Move the cross on the asset, comment there'],
-  ['Ctrl/⌘ + Enter', 'Post or send'], ['F', 'Full screen'], ['Esc', 'Cancel, back or close'], ['?', 'This list'],
-];
 /** The tool a key chooses, or null. Pure. */
 export const TOOL_KEYS = { c: 'comment', a: 'area', l: 'arrow', p: 'pen', h: 'hand' };
+
+// ------------------------------------------------------------------ scale: rounds, search, filters, groups, zoom (v4)
+
+/** The one status vocabulary: open | in_progress | done | wont_do | … Pure. */
+export const stateOf = (it) => (isOpen(it) ? (it.status === 'in_progress' ? 'in_progress' : 'open') : it.status === 'already_fixed' ? 'done' : it.status);
+export const STATE_LABEL = { open: 'Open', in_progress: 'In progress', done: 'Resolved', wont_do: 'Won’t change' };
+
+/** Does a comment belong to a round? (its version, a version it was carried to; no version: the current round). Pure. */
+export function inRound(it, round, isCurrent) {
+  const v = it.anchor && it.anchor.version;
+  if (!v) return !!isCurrent;
+  return v === round.version || (Array.isArray(it.carried) && it.carried.includes(round.version));
+}
+
+/** Search a comment: its text, author, assignee (case-insensitive, every word must match). Pure. */
+export function matches(it, q) {
+  const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = [it.message, it.author_name, it.assignee_person && it.assignee_person.name, KIND_LABEL[it.type]].filter(Boolean).join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/**
+ * Every panel filter at once. Pure. f: { seg, q, person, page, type, round } where round is 'all', 'here' (the round
+ * of the version being viewed, plus open comments from earlier versions and general ones) or a round number.
+ * ctx: { rounds, viewRound } (viewRound: the round of the version on screen).
+ */
+export function applyFilters(items, f, ctx = {}) {
+  const rounds = ctx.rounds || [];
+  const cur = rounds.find((r) => r.current);
+  return filterItems(items, f.seg || 'open', f.person || '').filter((it) => {
+    if (f.page && (!it.anchor || String(it.anchor.page || 1) !== String(f.page))) return false;
+    if (f.type && it.type !== f.type) return false;
+    if (!matches(it, f.q)) return false;
+    if (f.round && f.round !== 'all' && rounds.length) {
+      if (f.round === 'here') {
+        const r = ctx.viewRound || cur;
+        if (r && !(inRound(it, r, r === cur) || (r === cur && it.anchor && isOpen(it)))) return false;
+      } else {
+        const r = rounds.find((x) => String(x.number) === String(f.round));
+        if (r && !inRound(it, r, r === cur)) return false;
+      }
+    }
+    return true;
+  });
+}
+
+/** Group a list by page (see groupItems), person or status. Pure. Returns [{ key, title, items }]. */
+export function groupBy(list, mode, ctx = {}) {
+  if (mode === 'person') {
+    const m = new Map();
+    for (const it of list) { const k = it.author_name || 'A colleague'; if (!m.has(k)) m.set(k, []); m.get(k).push(it); }
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([k, items]) => ({ key: `person:${k}`, title: k, items }));
+  }
+  if (mode === 'status') {
+    const order = ['open', 'in_progress', 'done', 'wont_do'];
+    const m = new Map();
+    for (const it of list) { const k = stateOf(it); if (!m.has(k)) m.set(k, []); m.get(k).push(it); }
+    return [...m.entries()].sort((a, b) => (order.indexOf(a[0]) + 99) % 99 - (order.indexOf(b[0]) + 99) % 99).map(([k, items]) => ({ key: `status:${k}`, title: STATE_LABEL[k] || STATUS[k] || k, items }));
+  }
+  return groupItems(list, ctx.versionId, ctx.currentId, ctx.pageLabels || []);
+}
+
+/** Zoom levels besides the two fits (true scale: 1 = one image pixel per screen pixel). */
+export const ZOOM_LEVELS = [0.5, 1, 2, 4];
+/** The next zoom level up (+1) or down (-1) from scale s, among the fixed levels and the fits. Pure. */
+export function nextZoom(s, dir, fits = []) {
+  const all = [...new Set([...ZOOM_LEVELS, ...fits.filter((x) => x > 0)].map((x) => Math.round(x * 10000) / 10000))].sort((a, b) => a - b);
+  if (dir > 0) return all.find((x) => x > s * 1.01) ?? all[all.length - 1];
+  return [...all].reverse().find((x) => x < s * 0.99) ?? all[0];
+}
+/** The mark's line width on screen: about 2 px at 100 %, scaled with zoom, never thinner than 1.25 px. Pure. */
+export const strokeFor = (s, base = 2) => Math.max(1.25, Math.min(base * 4, base * s));
+
+export const SHORTCUTS = [
+  ['C', 'Comment: click a spot on the asset'], ['A', 'Area: drag to mark an area'], ['L', 'Arrow: drag from the start to what it points at'],
+  ['P', 'Highlight: draw freehand'], ['H', 'Pan (or hold Space and drag)'], ['+ / −', 'Zoom in / out'], ['0', 'Fit to screen'],
+  ['[ / ]', 'Previous / next page'], ['M', 'Show or hide markup'], ['J / K', 'Next / previous comment'], ['R', 'Resolve the open comment'],
+  ['A (with a comment open)', 'Assign it'], ['Arrows, Enter', 'Move the cross on the asset, comment there'], ['Ctrl/⌘ + Enter', 'Post or send'],
+  ['F', 'Full screen'], ['Esc', 'Cancel, back or close'], ['?', 'This list'],
+];

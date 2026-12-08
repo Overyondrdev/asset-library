@@ -10,7 +10,7 @@
 import {
   $, $$, addToMyCollection, api, ApiError, BACKGROUNDS, closeX, confirmDialog, copyText, debounce, devAs, fmtBytes, fmtDate,
   fmtLabel, hooks, html, ICON, invalidate, MAX_SIDE, openDialog, openGuidelines, render, saveBlob, showError, STAGE_BGS,
-  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, siteFeedbackTab, openSiteFeedback,
+  startDownload, STATUS_LABEL, thumbUrl, toast, typeLabel, TYPES, bgClass, keyboardGrid, feedbackAsset, raw, siteFeedbackTab,
 } from './core.js';
 import { annotatable } from './annotate.js';
 import { mountReview } from './review.js';
@@ -64,7 +64,7 @@ export async function assetView(main, id) {
         ${reviewable ? '' : html`${head}
         ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
           ${d.version && (d.version.has_preview || isLogo)
-            ? html`<span class="stage-img-wrap"><img src="${isLogo ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
+            ? html`<span class="stage-img-wrap"><img src="${isLogo && d.can.download !== false ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
             : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
         </figure>
         ${stageBar}`}`}
@@ -110,7 +110,6 @@ export async function assetView(main, id) {
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
   const rv = reviewable ? mountReview($('[data-rv-host]', root), d, {
-    siteFeedback: openSiteFeedback,
     // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
     publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
     afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },
@@ -234,7 +233,7 @@ function statusBanner(d) {
   if (a.feedback_open) {
     return html`<div class="banner green" role="status" data-workflow data-feedback-draft>${ICON.info}<div class="banner-body">
       <p><b>Draft for review:</b> click anywhere on the design to comment on that spot.</p>
-      <p class="small">Not approved for use yet: every member of staff can see it and comment, and it can't be downloaded until the brand team publishes it.</p>
+      <p class="small">Not available to download until it's published: every member of staff can see it and comment here.</p>
       <p class="chips"><button type="button" class="btn sm primary" data-rv-start>${ICON.chat} Comment on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
   }
   return html`<div class="banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p>This asset is <b>${STATUS_LABEL[a.status]}</b>${a.status === 'archived' ? html` and hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}` : ': only its uploader and Brand admins can see it until it is approved.'}</p>
@@ -342,10 +341,11 @@ const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCas
 function downloadPanel(el, d) {
   const a = d.asset; const v = d.version;
   if (d.can.download === false) {
-    // A draft open for feedback: not approved for use yet (the Worker refuses its files and resized copies too).
+    // Not published yet (draft or in review): nobody downloads it, admins and owners included (owner, 8 Dec 2026). The
+    // Worker refuses its files and resized copies too (src/assets.js canDownload). Feedback stays in the review.
     render(el, html`<div class="card dl-card" data-not-approved>
-      <h2>Not approved for use yet</h2>
-      <p>This design is a draft shared for comments, so it can't be downloaded. Once the brand team approves it, it is published here for everyone to use.</p>
+      <h2>Not available to download until it's published</h2>
+      <p>It is still being reviewed. Leave your feedback on the design; once it is approved and published, it can be downloaded here.</p>
       <button type="button" class="btn primary block" data-rv-start>${ICON.chat} Comment on the design</button>
     </div>`);
     return;

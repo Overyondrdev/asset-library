@@ -49,11 +49,12 @@ export const PHOTOS = [
 // comments in the feedback tool's demo (yondr-feedback src/test-people.js REVIEW_DEMO) point at real things: the
 // headline under the logo, the date block, a phone number, a QR code, the footer. v2 fixes the subtitle typo and adds
 // the school's logo. Every name, date and number on it is made up.
-export const REVIEW_DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo', w: 1236, h: 1600, versions: ['vsmprevdemo1', 'vsmprevdemo2'] };
+export const REVIEW_DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo', w: 1236, h: 1600, versions: ['vsmprevdemo1', 'vsmprevdemo2', 'vsmprevdemo3'] };
 // A second demo asset, in "Changes requested" in the feedback tool's demo (option B: another colour and headline).
 export const REVIEW_DEMO_B = { id: 'smprevdemob', title: 'Sample flyer: Review demo (option B)', w: 1236, h: 1600, versions: ['vsmprevdemob1'], variant: 'b' };
 export function demoFlyerSvg(page, version, variant = 'a') {
-  const v2 = version === 2 || variant === 'b';
+  const v2 = version >= 2 || variant === 'b';
+  const v3 = version >= 3; // round 3: a larger date block
   const band = variant === 'b' ? '#4F6B35' : '#1C300B';
   const [l1, l2] = variant === 'b' ? ['Pouches in,', 'heads up.'] : ['Phones away,', 'minds here.'];
   const W = 1236; const H = 1600;
@@ -71,7 +72,7 @@ ${v2 ? '<circle cx="1062" cy="112" r="70" fill="#F4F9D1"/><text x="1062" y="128"
 <text x="96" y="548" font-family="Arial, sans-serif" font-size="34" fill="#DAFF6B">An evening for ${v2 ? 'parents' : 'parnets'} and carers</text>
 <rect x="92" y="630" width="1052" height="380" rx="28" fill="url(#ph)"/>${people(330, 770, 1)}
 <rect x="92" y="1056" width="650" height="240" rx="22" fill="#F4F9D1" stroke="#9DAE7E" stroke-width="2"/>
-<text x="130" y="1128" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#1C300B">Thursday 14 January</text>
+<text x="130" y="1128" font-family="Arial, sans-serif" font-size="${v3 ? 38 : 30}" font-weight="700" fill="#1C300B">Thursday 14 January</text>
 <text x="130" y="1180" font-family="Arial, sans-serif" font-size="28" fill="#1C300B">6.00 – 7.30 pm</text>
 <text x="130" y="1232" font-family="Arial, sans-serif" font-size="28" fill="#4F6B35">School hall (fictional sample)</text>
 <rect x="792" y="1100" width="352" height="96" rx="48" fill="#DAFF6B"/><text x="968" y="1160" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" font-weight="700" fill="#1C300B">Reserve a place</text>
@@ -231,12 +232,12 @@ export function buildFixture() {
       const orig = `sample/review/${D.id}-v${n}.pdf`;
       blobs.push({ key: orig, type: 'application/pdf', bytes: pdf });
       add([['asset_versions', { id: vid, asset_id: D.id, version: n, original_key: orig, original_name: `${D.id}-v${n}.pdf`, original_type: 'application/pdf', original_size: pdf.length,
-        preview_key: `sample/review/${D.id}-v${n}-p1.svg`, thumb_key: `sample/review/${D.id}-v${n}-p1.svg`, width: D.w, height: D.h, sha256: sha(pdf), note: D.versions.length === 1 ? 'Option B' : n === 1 ? 'First draft' : 'Typo fixed, school logo added', created_by: COLIN,
+        preview_key: `sample/review/${D.id}-v${n}-p1.svg`, thumb_key: `sample/review/${D.id}-v${n}-p1.svg`, width: D.w, height: D.h, sha256: sha(pdf), note: D.versions.length === 1 ? 'Option B' : n === 1 ? 'First draft' : n === 2 ? 'Typo fixed, school logo added' : 'Larger date for phones', created_by: COLIN,
         created_at: new Date(Date.now() - (D.versions.length - n) * 86400000).toISOString() }]]);
     });
     add([
       ['assets', {
-        id: D.id, type: 'flyer', title: D.title, description: 'A generated two-page flyer with comments, reactions and two versions, to try the asset review on staging (not a real asset).',
+        id: D.id, type: 'flyer', title: D.title, description: 'A generated two-page flyer with three review rounds, about 60 comments and six reviewers, to try the asset review on staging (not a real asset).',
         status: 'draft', current_version_id: D.versions[D.versions.length - 1], verticals: JSON.stringify(['education']), use_when: 'Trying the asset review on staging', dont_use: 'Anything real: this is a generated sample',
         best_on: '[]', colors: '[]', color_names: '', credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, feedback_open: 1, sort: 0,
         orientation: 'portrait', width: D.w, height: D.h, format: 'application/pdf', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(pdf),

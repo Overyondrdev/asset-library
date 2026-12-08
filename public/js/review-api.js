@@ -55,4 +55,9 @@ export const review = {
   reopen: (asset, version) => fb('reviews/reopen', { method: 'POST', body: { project: 'assets', asset, version } }),
   setState: (asset, body) => fb('reviews', { method: 'POST', body: { project: 'assets', asset, ...body } }),
   digest: (asset) => fb('reviews/digest', { method: 'POST', body: { project: 'assets', asset } }),
+  // Review rounds (yondr-feedback src/rounds.js): the current round's settings and reviewers; a reviewer's decision.
+  round: (asset, body) => fb('reviews/round', { method: 'POST', body: { project: 'assets', asset, ...body } }),
+  decision: (asset, decision) => fb('reviews/decision', { method: 'POST', body: { project: 'assets', asset, decision } }),
+  // Emails: each update, or a daily digest.
+  prefs: (body) => fb('me', { method: 'PATCH', body }),
 };

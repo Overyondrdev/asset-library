@@ -57,8 +57,10 @@ through the owner (CODEOWNERS `.github/`).
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of
   its own when upstream changes.
 - **Roles are enforced in the Worker**; the page only hides. Only published, unexpired assets are visible to Viewers,
-  plus drafts a Brand admin opened for feedback (`openForFeedback`: viewable, never downloadable by them; README
-  "Drafts open for feedback").
+  plus drafts a Brand admin opened for feedback (`openForFeedback`: viewable for comments; README "Drafts open for
+  feedback"). **Nothing unpublished downloads, for anyone** (drafts, in review, open for feedback; Brand admins and
+  owners included; owner, 8 Dec 2026): `canDownload` in `src/assets.js`, enforced on files, renders and the download
+  log. The review shows page images and previews only; the app's own processing reads use `canProcess`, never a link.
 - **Staging** (`src/staging.js`): everything staging-only is behind `STAGING = "1"`, which only `env.staging` in
   `wrangler.jsonc` may set; `npm run check:staging` fails if `STAGING`/`STAGING_TEST_JWK` reach the production config,
   or staging shares a database, bucket or host, sends email, or has an Images cap above 100. Fictional people only.

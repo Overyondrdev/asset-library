@@ -42,11 +42,17 @@ const I = {
   pin: SVG('<path d="M12 21s-6-5.3-6-11a6 6 0 0 1 12 0c0 5.7-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>', 16),
   forward: SVG('<path d="M5 12h12M13 6l6 6-6 6"/>', 16),
   sparkle: SVG('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>', 16),
+  tour: SVG('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17h.01"/>'),
+  search: SVG('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', 16),
+  select: SVG('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>', 16),
+  chevron: SVG('<path d="m6 9 6 6 6-6"/>', 16),
 };
-// The toolbar's tools (Arrow and Highlight are in More, to keep the toolbar calm).
-const TOOLS = [['comment', 'Comment', 'C', I.comment], ['area', 'Area', 'A', I.area], ['hand', 'Pan', 'H', I.hand]];
-const MORE_TOOLS = [['arrow', 'Arrow', 'L', I.arrow], ['pen', 'Highlight', 'P', I.pen]];
-const TOOL_NAME = Object.fromEntries([...TOOLS, ...MORE_TOOLS].map(([k, l]) => [k, l]));
+// Every tool is on the toolbar (owner's second review, 8 Dec 2026: "the tool bar needs all options visible").
+const TOOLS = [['comment', 'Comment', 'C', I.comment], ['area', 'Area', 'A', I.area], ['arrow', 'Arrow', 'L', I.arrow], ['pen', 'Highlight', 'P', I.pen], ['hand', 'Pan', 'H', I.hand]];
+const TOOL_NAME = Object.fromEntries(TOOLS.map(([k, l]) => [k, l]));
+const ZOOMS = [['screen', 'Fit to screen'], ['width', 'Fit width'], ['0.5', '50%'], ['1', '100%'], ['2', '200%'], ['4', '400%']];
+const KIND_ITEMS = M.KINDS;
+const PAGE_SIZE = 40;
 const phone = () => matchMedia('(max-width: 640px)').matches;
 const narrow = () => matchMedia('(max-width: 999px)').matches;
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -56,17 +62,21 @@ const snippet = (s, n = 140) => { const t = String(s || '').replace(/\s+/g, ' ')
 const setXY = (el, x, y) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const HINT_KEY = 'rv-hint-seen';
+const TOUR_KEY = 'rv-tour-v1';
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 /** The one status vocabulary (chips, filters, menus, markers): Open, In progress, Resolved, Won't change. */
-const stateOf = (it) => (M.isOpen(it) ? (it.status === 'in_progress' ? 'in_progress' : 'open') : it.status === 'done' || it.status === 'already_fixed' ? 'done' : it.status);
-const stateLabel = (it) => (stateOf(it) === 'open' ? 'Open' : stateOf(it) === 'in_progress' ? 'In progress' : M.STATUS[it.status] || it.status);
+const stateOf = M.stateOf;
+const stateLabel = (it) => M.STATE_LABEL[stateOf(it)] || M.STATUS[it.status] || it.status;
+/** "Waiting for answer from Cy S." (a question asked of the author, not answered yet). */
+const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for answer from ${it.author_name || 'the author'}`);
 
 /**
  * Mount the review viewer for an asset page. `d` is GET /api/assets/:id (with d.review.versions). Options:
- * siteFeedback() opens "Feedback about this site"; publishAsset/afterPublish/assetStatus: the library's side of Publish.
+ * publishAsset/afterPublish/assetStatus: the library's side of Publish. (Feedback about the site itself is in the site's
+ * footer, never in the review: owner, 8 Dec 2026.)
  */
-export function mountReview(host, d, { siteFeedback = null, publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status } = {}) {
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status } = {}) {
   const a = d.asset;
   const versions = (d.review && d.review.versions) || [];
   const current = versions.find((v) => v.current) || versions[0];
@@ -77,6 +87,9 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     me: null, scope: 'own', canManage: false, isAdmin: false, canPublish: false, review: null, digest: null, frozen: false,
     loaded: false, failed: false, view: null, fitS: 1, sel: null, thread: null, only: null, draft: null, hover: null, cross: null,
     panel: !narrow(), space: false, placing: null, full: false,
+    // v4: zoom fit mode, panel search/filters/group, paging, bulk selection, rounds, the email preference.
+    fitMode: 'screen', kind: 'design', q: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE, bulk: false, picked: new Set(),
+    rounds: [], digestMe: false, drawer: false,
   };
   const vOf = (id) => versions.find((v) => v.id === id) || current;
   const pagesOf = (vid) => vOf(vid).pages;
@@ -151,43 +164,84 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     layout(true);
   }
 
-  /** Size every pane's image and layer to the shared view; draw markers and shapes. `refit`: fit when no view yet. */
-  function layout(refit = false) {
+  // ------------------------------------------------------------------ zoom (owner, 8 Dec 2026: "The 100% button doesn't do anything")
+  // True scale: 100 % is one image pixel per screen pixel. Fit to screen (the default) and Fit width are modes that
+  // follow the window; 50 / 100 / 200 / 400 % and Ctrl/⌘ + scroll or pinch are fixed scales. Markers keep their size.
+  const toolbarRoom = () => (toolbar && getComputedStyle(toolbar).position === 'absolute' ? toolbar.offsetHeight + 24 : 0);
+  const pad = () => (phone() ? 12 : 24);
+  function fits() {
     const p0 = panes.find((p) => p.iw && p.ih);
-    if (!p0 || !root.isConnected) return;
+    if (!p0) return null;
     const cw = p0.canvas.clientWidth; const ch = p0.canvas.clientHeight;
-    if (!cw || !ch) return;
-    // Keep the floating toolbar clear of the page: fit inside the canvas minus the toolbar's strip at the bottom.
-    const fit = M.fitView(cw, ch - (phone() ? 44 : 56), p0.iw, p0.ih, phone() ? 12 : 24);
-    S.fitS = fit.s;
-    if (!S.view || (refit && S.fit !== false)) { S.view = fit; S.fit = true; }
+    if (!cw || !ch) return null;
+    const screen = M.fitView(cw, ch - toolbarRoom(), p0.iw, p0.ih, pad());
+    const ws = Math.max(0.01, (cw - pad() * 2) / p0.iw);
+    return { cw, ch, p0, screen, width: { s: ws, tx: pad(), ty: pad() } };
+  }
+  const minScale = () => Math.min(0.25, S.fitS * 0.5);
+  /** Size every pane's image and layer to the shared view; draw markers and shapes. `refit`: apply the fit mode again. */
+  function layout(refit = false) {
+    const f = fits();
+    if (!f || !root.isConnected) return;
+    S.fitS = f.screen.s;
+    if (!S.view || (refit && S.fitMode)) S.view = S.fitMode === 'width' ? f.width : f.screen;
     for (const p of panes) {
       if (!p.iw || !p.ih) continue;
       const w = p.iw * S.view.s; const h = p.ih * S.view.s;
       for (const el of [p.img, p.layer]) { if (!el) continue; el.style.width = `${w}px`; el.style.height = `${h}px`; el.style.transform = `translate(${S.view.tx}px, ${S.view.ty}px)`; }
       p.canvas.classList.toggle('is-zoomed', S.view.s > S.fitS * 1.02);
+      // Crisp when zoomed in: a published photo switches to its full-resolution web master once the preview runs out.
+      if (p.page && p.page.hi && !p.hiOn && p.img && p.img.naturalWidth && w > p.img.naturalWidth * 1.1) { p.hiOn = true; p.img.src = p.page.hi; }
     }
     drawMarkers();
     drawToolbar();
     if (S.draft && !compose.hidden) placeComposer();
   }
-  function setView(v, { fit = false } = {}) {
+  function setView(v) {
     const p0 = panes.find((p) => p.iw);
     if (!p0) return;
-    S.view = fit ? v : M.clampPan(v, p0.canvas.clientWidth, p0.canvas.clientHeight, p0.iw, p0.ih);
-    S.fit = fit;
+    S.view = M.clampPan(v, p0.canvas.clientWidth, p0.canvas.clientHeight, p0.iw, p0.ih);
+    S.fitMode = null;
     layout();
   }
+  /** Zoom by a factor around a point on the canvas (the pointer; else the centre). */
   function zoom(factor, cx, cy) {
     const p0 = panes.find((p) => p.iw);
     if (!p0 || !S.view) return;
     const x = cx ?? p0.canvas.clientWidth / 2; const y = cy ?? p0.canvas.clientHeight / 2;
-    setView(M.zoomAt(S.view, factor, x, y, S.fitS));
+    setView(M.zoomAt(S.view, factor, x, y, 1, { min: minScale(), max: 4 }));
   }
-  const fitNow = () => { S.view = null; S.fit = true; layout(true); };
+  /** A zoom choice from the % menu: 'screen', 'width' or a scale (0.5, 1, 2, 4). */
+  function setZoom(choice) {
+    if (choice === 'screen' || choice === 'width') { S.fitMode = choice; S.view = null; layout(true); }
+    else if (S.view) {
+      // With a comment open, zoom around its spot and keep it in view (else around the centre).
+      const it = S.sel ? itemOf(S.sel) : null;
+      const p0 = panes.find((p) => p.iw);
+      const on = it && it.anchor && p0 && (it.anchor.page || 1) === S.page;
+      if (on) { zoom(Number(choice) / S.view.s, S.view.tx + it.anchor.x * p0.iw * S.view.s, S.view.ty + it.anchor.y * p0.ih * S.view.s); ensureOnScreen(it); }
+      else zoom(Number(choice) / S.view.s);
+    }
+    say(`Zoom: ${choice === 'screen' ? 'fit to screen' : choice === 'width' ? 'fit width' : `${Math.round(Number(choice) * 100)} percent`}.`);
+  }
+  /** + / −: the next level among 50, 100, 200, 400 % and the two fits. */
+  function stepZoom(dir) {
+    const f = fits();
+    if (!f || !S.view) return;
+    const next = M.nextZoom(S.view.s, dir, [f.screen.s, f.width.s]);
+    if (Math.abs(next - f.screen.s) < 1e-4) setZoom('screen');
+    else if (Math.abs(next - f.width.s) < 1e-4) setZoom('width');
+    else setZoom(String(next));
+  }
+  const fitNow = () => setZoom('screen');
+  const zoomValue = () => S.fitMode || String(S.view ? Math.round(S.view.s * 100) / 100 : 1);
 
   // ------------------------------------------------------------------ markers, stacks and shapes
-  const shown = () => M.filterItems(S.items, S.filter, S.person);
+  /** The panel's filters (the markers follow them too, except the round: markers are per version anyway). */
+  const F = (withRound = true) => ({ seg: S.filter, q: S.q, person: S.person, page: S.fPage, type: S.fType, round: withRound ? S.fRound : 'all' });
+  // The round of a version: its newest (a reopened review starts a new round on the same version).
+  const roundFor = (vid) => S.rounds.filter((r) => r.version === vid).pop() || (vid === current.id ? S.rounds.find((r) => r.current) : null) || null;
+  const shown = () => M.applyFilters(S.items, F(false), { rounds: S.rounds });
   function itemsOn(pane) {
     const list = S.markup ? shown() : [];
     const ids = new Set(list.map((it) => it.id));
@@ -230,7 +284,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     if (anchor.w && anchor.h) return `<rect class="rv-area ${cls}" x="${X(anchor.x)}" y="${Y(anchor.y)}" width="${(anchor.w * w).toFixed(1)}" height="${(anchor.h * h).toFixed(1)}" rx="6"/>`;
     if (anchor.shape === 'arrow') {
       const x1 = anchor.x2 * w; const y1 = anchor.y2 * h; const x2 = anchor.x * w; const y2 = anchor.y * h;
-      const ang = Math.atan2(y2 - y1, x2 - x1); const L = 14;
+      const ang = Math.atan2(y2 - y1, x2 - x1); const L = Math.max(8, M.strokeFor(S.view ? S.view.s : 1) * 5);
       const p1 = [x2 - L * Math.cos(ang - 0.45), y2 - L * Math.sin(ang - 0.45)]; const p2 = [x2 - L * Math.cos(ang + 0.45), y2 - L * Math.sin(ang + 0.45)];
       return `<g class="rv-arrow ${cls}"><line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/><polyline points="${p1.map((n) => n.toFixed(1)).join(',')} ${x2.toFixed(1)},${y2.toFixed(1)} ${p2.map((n) => n.toFixed(1)).join(',')}"/></g>`;
     }
@@ -239,6 +293,8 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
   }
   function drawShapes(p, w, h) {
     p.svg.setAttribute('width', w); p.svg.setAttribute('height', h); p.svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    // Fine lines: about 2 px at 100 %, scaled with zoom (owner, 8 Dec 2026: "The highlight tool is still too thick").
+    p.svg.style.setProperty('--sw', `${M.strokeFor(S.view ? S.view.s : 1).toFixed(2)}px`);
     let out = '';
     for (const id of new Set([S.sel, S.hover].filter(Boolean))) {
       const it = itemOf(id);
@@ -289,7 +345,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
         const [p1, p2] = [...pointers.values()];
         const dd = Math.hypot(p1.cx - p2.cx, p1.cy - p2.cy);
         const mid = { cx: (p1.cx + p2.cx) / 2, cy: (p1.cy + p2.cy) / 2 };
-        const v = M.zoomAt(g.view, dd / g.d, g.mid.cx, g.mid.cy, S.fitS);
+        const v = M.zoomAt(g.view, dd / g.d, g.mid.cx, g.mid.cy, 1, { min: minScale(), max: 4 });
         setView({ ...v, tx: v.tx + mid.cx - g.mid.cx, ty: v.ty + mid.cy - g.mid.cy });
         return;
       }
@@ -400,7 +456,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     setXY(el, x, y);
   }
   /** The status chip (one vocabulary everywhere): a label, never a button. Buttons are in the thread header. */
-  const qchip = (it) => (M.isOpen(it) && it.awaiting_author ? html`<span class="rv-st st-q">${it.mine ? 'Question for you' : 'Question asked'}</span>` : '');
+  const qchip = (it) => (M.isOpen(it) && it.awaiting_author ? html`<span class="rv-st st-q" data-waiting>${waitingText(it)}</span>` : '');
   const chip = (it) => html`<span class="rv-st st-${stateOf(it)}">${stateLabel(it)}</span>${qchip(it)}`;
   /** In the list, "Open" is the default and goes without saying: only other states and questions get a chip. */
   const cardChip = (it) => html`${stateOf(it) === 'open' ? '' : html`<span class="rv-st st-${stateOf(it)}">${stateLabel(it)}</span>`}${qchip(it)}`;
@@ -437,6 +493,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     S.draft = { pane: pane.i, anchor };
     hidePeek();
     drawMarkers();
+    S.kind = 'design';
     openComposer(M.nearby(S.items, anchor, { page: S.page, versionId: pane.vid, currentId: current.id, ar: pane.iw / pane.ih }));
   }
   function openComposer(near) {
@@ -453,7 +510,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       <p class="rv-err small" role="alert" data-err hidden></p>
       <div class="rv-cform-foot">
         <button type="button" class="rv-icon" data-mention-toggle aria-expanded="false" aria-controls="rv-m-new-box" aria-label="Mention someone" title="Mention someone">${raw(I.at)}</button>
-        <label class="sr" for="rv-kind">What is it about?</label><select id="rv-kind" class="rv-kind" data-kind>${M.KINDS.map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select>
+        ${dd('kind', { label: (M.KINDS.find(([k]) => k === S.kind) || M.KINDS[0])[1], aria: 'What is it about?', items: KIND_ITEMS, value: S.kind, onPick: (v) => { S.kind = v; const b = $('[data-dd-btn="kind"] span', compose); if (b) b.textContent = (M.KINDS.find(([k]) => k === v) || [])[1]; $$('[data-dd-item="kind"]', compose).forEach((x) => { x.setAttribute('aria-checked', String(x.dataset.v === v)); }); }, cls: 'rv-kind' })}
         <span class="rv-grow"></span>
         <button type="button" class="btn sm ghost" data-cancel>Cancel</button><button type="submit" class="btn sm primary" data-post>Post</button>
       </div>
@@ -482,7 +539,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       const btn = $('[data-post]', form);
       btn.disabled = true; btn.textContent = 'Posting…';
       try {
-        const r = await API.create({ asset: a.id, assetLabel: assetLabel(), type: $('[data-kind]', form).value, message, title: null, url: assetUrl(), path: location.pathname, pageTitle: document.title,
+        const r = await API.create({ asset: a.id, assetLabel: assetLabel(), type: S.kind, message, title: null, url: assetUrl(), path: location.pathname, pageTitle: document.title,
           anchor: S.draft.anchor, mentions: mentionsOf(form), context: { viewport: { w: innerWidth, h: innerHeight } } });
         composeReturn = null;
         await discardDraft({ ask: false });
@@ -516,7 +573,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       const free = Math.max(80, window.innerHeight - compose.offsetHeight - r.top - 16);
       const want = Math.min(free, r.height) * 0.45;
       const sy = S.view.ty + spot.y * p.ih * S.view.s;
-      if (sy > free - 24 || sy < 16) { S.view = { ...S.view, ty: S.view.ty + (want - sy) }; S.fit = false; layout(); }
+      if (sy > free - 24 || sy < 16) { S.view = { ...S.view, ty: S.view.ty + (want - sy) }; S.fitMode = null; layout(); }
     });
   }
   compose.addEventListener('keydown', (e) => {
@@ -613,50 +670,113 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     hideMenus();
     if (S.sel && itemOf(S.sel)) drawThreadView(); else drawListView();
   }
-  function drawListView() {
+  // The list scales to hundreds of comments (owner, 8 Dec 2026): search, filters (status, round, page, person, type,
+  // waiting for an answer), group by page / person / status, bulk select for the brand team, a paged list.
+  function filterBar() {
     const people = M.peopleIn(S.items);
+    const pages = Math.max(1, ...versions.map((v) => v.pages.length));
+    const rounds = S.rounds;
+    const types = [...new Set(S.items.map((it) => it.type))];
+    const any = S.q || S.person || S.fPage || S.fType || (S.fRound !== 'here' && rounds.length) || S.group !== 'page';
+    return html`<div class="rv-fbar" role="group" aria-label="Filter and group">
+      ${rounds.length ? dd('fround', { label: S.fRound === 'here' ? 'This round' : S.fRound === 'all' ? 'All rounds' : `Round ${S.fRound}`, aria: 'Round', items: [['here', 'This round'], ...[...rounds].reverse().map((r) => [String(r.number), `Round ${r.number}${r.current ? ' (current)' : ''}`]), ['all', 'All rounds']], value: S.fRound, onPick: (v) => setF('fRound', v), cls: S.fRound !== 'here' ? 'is-set' : '' }) : ''}
+      ${pages > 1 ? dd('fpage', { label: S.fPage ? `Page ${S.fPage}` : 'Any page', aria: 'Page', items: [['', 'Any page'], ...Array.from({ length: pages }, (_, i) => [String(i + 1), `Page ${i + 1}`])], value: S.fPage, onPick: (v) => setF('fPage', v), cls: S.fPage ? 'is-set' : '' }) : ''}
+      ${dd('fperson', { label: S.person === '@me' ? 'Mine' : S.person ? nameOf(S.person) : 'Anyone', aria: 'Person', items: [['', 'Anyone'], ['@me', 'Mine'], ...people.filter((p) => p.name !== 'You').map((p) => [p.name, `${nameOf(p.name)} (${p.n})`])], value: S.person, onPick: (v) => setF('person', v), cls: S.person ? 'is-set' : '' })}
+      ${types.length > 1 ? dd('ftype', { label: S.fType ? M.KIND_LABEL[S.fType] || S.fType : 'Any type', aria: 'Type', items: [['', 'Any type'], ...types.map((t) => [t, M.KIND_LABEL[t] || t])], value: S.fType, onPick: (v) => setF('fType', v), cls: S.fType ? 'is-set' : '' }) : ''}
+      ${dd('group', { label: `Group: ${(M.GROUPS.find(([k]) => k === S.group) || [])[1] || 'Page'}`, aria: 'Group by', items: [...M.GROUPS, ['newest', 'Newest first']], value: S.group, onPick: (v) => setF('group', v), cls: S.group !== 'page' ? 'is-set' : '' })}
+      ${any ? html`<button type="button" class="link small" data-clear-filters>Clear</button>` : ''}
+    </div>`;
+  }
+  function setF(k, v) { S[k] = v; S.limit = PAGE_SIZE; S.only = null; drawListBody(); drawMarkers(); $(`[data-dd-btn="${{ fRound: 'fround', fPage: 'fpage', person: 'fperson', fType: 'ftype', group: 'group' }[k]}"]`, panel)?.focus(); drawFilterBar(); }
+  function drawFilterBar() { const fb = $('[data-fbar]', panel); if (fb) { const keep = focusKey(fb); render(fb, filterBar()); refocus(fb, keep); } }
+  function drawListView() {
     const openCount = M.filterItems(S.items, 'open').length;
     render(panel, html`<div class="rv-lv">
       <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments${S.loaded ? html` <span class="rv-ph-n">${openCount} open</span>` : ''}</h2>
+        ${S.loaded && !S.failed ? dd('email', { label: S.digestMe ? 'Daily digest' : 'Each update', aria: 'Your emails about comments', items: [['each', 'Email me each update'], ['digest', 'One daily digest']], value: S.digestMe ? 'digest' : 'each', onPick: setDigest, cls: 'rv-email', icon: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 16) }) : ''}
         <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button></div>
+      <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
       <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
-      <div class="rv-sortrow"><label class="small muted" for="rv-sort">Sort</label>
-        <select id="rv-sort" class="rv-sel" data-sort><option value="number"${S.sort === 'number' ? ' selected' : ''}>By number</option><option value="newest"${S.sort === 'newest' ? ' selected' : ''}>Newest first</option>
-          ${people.length > 1 ? html`<optgroup label="Only from">${people.map((p) => html`<option value="person:${p.name}"${S.person === p.name ? ' selected' : ''}>${nameOf(p.name)} (${p.n})</option>`)}</optgroup>` : ''}</select>
-        ${S.person ? html`<button type="button" class="rv-clear small" data-clear-person>${nameOf(S.person)} ×</button>` : ''}</div>
+      <div data-fbar>${filterBar()}</div>
+      ${S.canManage && !S.frozen ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
+          <span class="small"><b data-picked-n>${S.picked.size}</b> selected</span>
+          <button type="button" class="link small" data-pick-all>Select all shown</button>
+          <span class="rv-grow"></span>
+          <div class="menu"><button type="button" class="vbtn rv-ddb" data-bulk-assign aria-expanded="false"${S.picked.size ? '' : ' disabled'}>${raw(I.person)}<span>Assign</span></button></div>
+          <button type="button" class="btn sm" data-bulk="in_progress"${S.picked.size ? '' : ' disabled'}>In progress</button>
+          <button type="button" class="btn sm primary" data-bulk="done"${S.picked.size ? '' : ' disabled'}>${raw(I.check)} Resolve</button>
+          <button type="button" class="btn sm ghost" data-bulk-off>Cancel</button></div>
+          <form class="rv-inline" data-bulk-assign-form hidden novalidate><label class="small" for="rv-bulk-to">Assign the selected comments to</label>
+            <div class="rv-inline-row"><input id="rv-bulk-to" class="input" type="email" data-people autocomplete="off" placeholder="Start typing a name" /><button type="button" class="btn sm ghost" data-bulk-assign-cancel>Cancel</button></div></form>`
+        : html`<button type="button" class="link small rv-bulk-on" data-bulk-on>${raw(I.select)} Select several</button>`}</div>` : ''}
       <div class="rv-list" data-rv-list></div>
     </div>`);
     drawListBody();
   }
+  async function setDigest(v) {
+    try { await API.prefs({ digest: v === 'digest' }); S.digestMe = v === 'digest'; drawPanel(); say(S.digestMe ? 'You get one daily digest of comment news.' : 'You get an email for each update.'); }
+    catch (ex) { toast(ex.message, { error: true }); }
+  }
+  /** The comments the panel shows now (all filters), sorted. */
+  function listed() {
+    if (S.only) return S.only.map(itemOf).filter(Boolean);
+    const list = M.applyFilters(S.items, F(true), { rounds: S.rounds, viewRound: roundFor(S.version) });
+    return M.sortItems(list, S.group === 'newest' ? 'newest' : 'number');
+  }
+  let moreObserver = null;
   function drawListBody() {
     const box = $('[data-rv-list]', panel);
     if (!box) { if (S.sel) drawThreadHead(); return; }
     if (!S.loaded) { render(box, html`<p class="muted small" data-rv-loading>${S.failed ? '' : 'Loading comments…'}</p>`); return; }
     if (S.failed) { render(box, html`<div class="rv-empty"><p>Comments can’t be loaded right now.</p><button type="button" class="btn sm" data-rv-retry>Try again</button></div>`); return; }
-    let list = M.filterItems(S.items, S.filter, S.person);
-    if (S.only) list = S.only.map(itemOf).filter(Boolean);
-    list = M.sortItems(list, S.sort === 'newest' ? 'newest' : 'number');
-    if (!list.length) {
+    const list = listed();
+    const total = list.length;
+    if (!total) {
       const first = !S.items.length;
       render(box, html`<div class="rv-empty">${raw(SVG('<path d="M4 5h16v11H9l-5 4z"/>', 28))}<p><b>${first ? 'No comments yet' : 'Nothing here'}</b></p>
-        <p class="small muted">${first ? (writable() ? 'Click anywhere on the asset to leave the first comment.' : 'Comments left on this asset show here.') : html`No comments match this filter. <button type="button" class="link" data-filter="all">Show all</button>`}</p></div>`);
+        <p class="small muted">${first ? (writable() ? 'Click anywhere on the asset to leave the first comment.' : 'Comments left on this asset show here.') : html`No comments match. <button type="button" class="link" data-filter="all">Show all</button>`}</p></div>`);
       return;
     }
-    const groups = S.only ? [{ key: 'here', title: `${plural(list.length, 'comment')} here`, items: list }]
-      : S.sort === 'newest' ? [{ key: 'all', title: '', items: list }]
-        : M.groupItems(list, S.version, current.id, vOf(S.version).pages.map((p) => p.label));
-    render(box, html`${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
+    // Paged: the first S.limit cards; more as you scroll (or with the button).
+    const page = list.slice(0, S.limit);
+    const groups = S.only ? [{ key: 'here', title: `${plural(total, 'comment')} here`, items: page }]
+      : S.group === 'newest' ? [{ key: 'all', title: '', items: page }]
+        : M.groupBy(page, S.group, { versionId: S.version, currentId: current.id, pageLabels: vOf(S.version).pages.map((p) => p.label) });
+    const keep = focusKey(box);
+    render(box, html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>
+      ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
       ${groups.map((g) => html`<section class="rv-group" aria-label="${g.title || 'Comments'}">${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
-      <ul role="list">${g.items.map((it) => html`<li>${card(it, g.key)}</li>`)}</ul></section>`)}`);
+      <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}">${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
+      ${total > S.limit ? html`<div class="rv-more" data-more-sentinel><button type="button" class="btn sm" data-more-list>Show ${Math.min(PAGE_SIZE, total - S.limit)} more (${total - S.limit} left)</button></div>` : ''}`);
+    refocus(box, keep);
+    if (moreObserver) moreObserver.disconnect();
+    const sentinel = $('[data-more-sentinel]', box);
+    if (sentinel && 'IntersectionObserver' in window) {
+      moreObserver = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { moreObserver.disconnect(); S.limit += PAGE_SIZE; drawListBody(); } }, { root: box, rootMargin: '120px' });
+      moreObserver.observe(sentinel);
+    }
   }
   function card(it, gkey) {
     const n = S.numbers.get(it.id);
     const ver = (id) => (versions.find((v) => v.id === id) || {}).version || '?';
-    return html`<button type="button" class="rv-card${M.isOpen(it) ? '' : ' is-done'}" data-card="${it.id}" aria-label="Comment ${n} by ${nameOf(it.author_name)}: ${snippet(it.message, 80)}. ${stateLabel(it)}${it.replies ? `, ${plural(it.replies, 'reply', 'replies')}` : ''}. Open the conversation.">
+    return html`<button type="button" class="rv-card${M.isOpen(it) ? '' : ' is-done'}" data-card="${it.id}" aria-label="Comment ${n} by ${nameOf(it.author_name)}: ${snippet(it.message, 80)}. ${stateLabel(it)}${M.isOpen(it) && it.awaiting_author ? `. ${waitingText(it)}` : ''}${it.replies ? `, ${plural(it.replies, 'reply', 'replies')}` : ''}. Open the conversation.">
       <span class="rv-card-top">${avatar(it.author)}<b class="rv-card-name">${nameOf(it.author_name)}</b><span class="muted small">${M.ago(it.created_at)}</span><span class="rv-card-n">#${n}</span></span>
       <span class="rv-card-msg">${snippet(it.message, 160)}</span>
       <span class="rv-card-meta small">${cardChip(it)}${it.assignee_person ? html`<span class="rv-card-as">${avatar(it.assignee_person, 'xs')} ${it.assigned_to_me ? 'You' : nameOf(it.assignee_person.name)}</span>` : ''}${it.reactions && it.reactions.agree ? html`<span>${raw(I.up)} ${it.reactions.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}${gkey === 'earlier' && it.anchor.version ? html`<span>v${ver(it.anchor.version)}</span>` : ''}${(it.carried || []).includes(S.version) ? html`<span>from v${ver(it.anchor.version)}</span>` : ''}</span>
     </button>`;
+  }
+  /** Bulk actions (Brand admins and owners): one call per comment, a few at a time; the result in one line. */
+  async function bulk(label, fn) {
+    const ids = [...S.picked];
+    if (!ids.length) return;
+    let ok = 0; let skipped = 0;
+    const queue = [...ids];
+    const work = async () => { while (queue.length) { const id = queue.shift(); try { await fn(id); ok++; } catch { skipped++; } } };
+    await Promise.all([work(), work(), work(), work()]);
+    S.picked.clear();
+    await reload({ quiet: true }).catch(() => {});
+    const msg = `${label} ${plural(ok, 'comment')}${skipped ? ` (${skipped} skipped: not allowed or already so)` : ''}.`;
+    say(msg); toast(msg);
   }
 
   // ---- the thread view
@@ -691,8 +811,10 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     return {
       manage,
       resolve: open && (manage || assignee || author),
-      reopen: !open && (manage || (author && it.status === 'done')),
+      // Owner, 8 Dec 2026: the assignee reopens what they resolved; In progress can go back to Open.
+      reopen: !open && (manage || ((author || assignee) && it.status === 'done')),
       progress: open && it.status !== 'in_progress' && (manage || assignee),
+      backToOpen: it.status === 'in_progress' && (manage || assignee),
       wont: open && manage,
       place: loaded && !frozen && !it.anchor && (S.canManage || S.isAdmin || it.mine),
       carry: loaded && !frozen && M.fromEarlier(it, current.id) && (S.canManage || S.isAdmin || it.mine),
@@ -703,7 +825,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     const it = itemOf(S.sel);
     if (!head || !it) return;
     const can = rights(it);
-    const menu = [can.progress && ['in_progress', 'Mark in progress'], can.wont && ['wont', 'Won’t change…']].filter(Boolean);
+    const menu = [can.progress && ['in_progress', 'Mark in progress'], can.backToOpen && ['open', 'Back to Open'], can.wont && ['wont', 'Won’t change…']].filter(Boolean);
     const more = [can.carry && ['carry', `Carry forward to v${current.version}`, I.forward], can.place && ['place', 'Place on the asset', I.pin], ['copy', 'Copy link to this comment', I.link],
       S.isAdmin && ['dash', 'Open in the feedback dashboard', I.flag]].filter(Boolean);
     const st = stateOf(it);
@@ -712,13 +834,13 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
         <button type="button" class="rv-back" data-back aria-label="Back to all comments">${raw(I.back)}<span>Comments</span></button>
         <h2 class="rv-tv-h" id="rv-tv-h" tabindex="-1">Comment #${S.numbers.get(it.id) || ''}</h2>
         <span class="rv-grow"></span>
-        <div class="rv-menuwrap"><button type="button" class="rv-icon" data-more-menu aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">${raw(I.more)}</button>
-          <div class="rv-menu rv-menu-down" role="menu" data-thread-more hidden>${more.map(([k, l, ic]) => html`<button type="button" role="menuitem" data-act="${k}">${raw(ic)} ${l}</button>`)}</div></div>
+        <div class="menu rv-menuwrap"><button type="button" class="rv-icon" data-more-menu aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">${raw(I.more)}</button>
+          <div class="menu-pop rv-ddpop" role="menu" data-thread-more hidden>${more.map(([k, l, ic]) => html`<button type="button" role="menuitem" data-act="${k}">${raw(ic)} ${l}</button>`)}</div></div>
         <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button>
       </div>
       <div class="rv-tv-actions">
-        ${menu.length ? html`<div class="rv-menuwrap"><button type="button" class="rv-status st-${st}" data-status-menu aria-haspopup="menu" aria-expanded="false" aria-label="Status: ${stateLabel(it)}. Change status">${stateLabel(it)} ${raw(I.caret)}</button>
-            <div class="rv-menu rv-menu-down" role="menu" data-status-list hidden>${menu.map(([k, l]) => html`<button type="button" role="menuitem" data-set="${k}">${l}</button>`)}</div></div>`
+        ${menu.length ? html`<div class="menu rv-menuwrap"><button type="button" class="vbtn rv-ddb rv-status st-${st}" data-status-menu aria-haspopup="menu" aria-expanded="false" aria-label="Status: ${stateLabel(it)}. Change status"><span>${stateLabel(it)}</span>${raw(I.chevron)}</button>
+            <div class="menu-pop rv-ddpop rv-left" role="menu" data-status-list hidden>${menu.map(([k, l]) => html`<button type="button" role="menuitem" data-set="${k}"><span>${l}</span></button>`)}</div></div>`
           : html`<span class="rv-st st-${st}">${stateLabel(it)}</span>`}
         ${assignChip(it, can)}
         <span class="rv-grow"></span>
@@ -762,6 +884,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     const keep = focusKey(body);
     render(body, html`<article class="rv-msg">
         <div class="rv-msg-top">${avatar(item.author)}<b>${nameOf(item.author_name)}</b><span class="muted small">${M.ago(item.created_at)} · ${M.KIND_LABEL[item.type] || item.type}</span></div>
+        ${M.isOpen(item) && item.awaiting_author ? html`<p class="rv-waiting small" data-waiting>${waitingText(item)}</p>` : ''}
         <p class="rv-msg-text">${item.message}</p>
         <p class="rv-where small">${describe(item.anchor)}${ver && versions.length > 1 ? ` · v${ver.version}` : ''}${(item.carried || []).length ? ' · carried forward' : ''}${item.anchor ? html` · <button type="button" class="link" data-show-spot>Show on the asset</button>` : ''}</p>
         ${(item.mentions || []).length ? html`<p class="small rv-mentioned">${raw(I.at)} ${item.mentions.map((m) => nameOf(m.name)).join(', ')}</p>` : ''}
@@ -777,21 +900,40 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     const q = it.mine && it.awaiting_author;
     return html`<form class="rv-reply" data-reply novalidate>
       ${q ? html`<p class="rv-ask small" role="note">There’s a question for you. Answer it here.</p>` : ''}
+      ${it.mine ? '' : html`<div class="rv-askseg" role="radiogroup" aria-label="Reply or ask a question">
+          <button type="button" role="radio" data-mode="reply" aria-checked="true" tabindex="0">Reply</button>
+          <button type="button" role="radio" data-mode="ask" aria-checked="false" tabindex="-1">Ask ${nameOf(it.author_name)} a question</button></div>
+        <p class="rv-askhelp small" data-askhelp hidden>${nameOf(it.author_name)} will be notified and the comment is marked “Waiting for answer” until they reply.</p>`}
       ${mentionField('rv-m-reply')}
       <label class="sr" for="rv-reply">${q ? 'Your answer' : 'Reply'}</label>
       <textarea id="rv-reply" class="input" rows="2" maxlength="5000" placeholder="${q ? 'Your answer…' : 'Reply…'}"></textarea>
       <p class="rv-err small" role="alert" data-err hidden></p>
       <div class="rv-reply-foot">
         <button type="button" class="rv-icon" data-mention-toggle aria-expanded="false" aria-controls="rv-m-reply-box" aria-label="Mention someone" title="Mention someone">${raw(I.at)}</button>
-        ${it.mine ? '' : html`<label class="rv-check small"><input type="checkbox" data-ask /> Ask ${nameOf(it.author_name)}</label>`}
         <span class="rv-grow"></span>
-        <button type="submit" class="btn sm primary" data-send>${q ? 'Send answer' : 'Reply'}</button>
+        <button type="submit" class="btn sm primary" data-send>${q ? 'Send answer' : 'Send'}</button>
       </div>
     </form>`;
   }
   function bindReply(item, form) {
     const ta = $('textarea', form);
     bindMentions(form);
+    // Reply · Ask <author> a question (owner, 8 Dec 2026: "Ask Cy S. is not clear what that feature will do").
+    const seg = $('.rv-askseg', form);
+    const label = () => (form._ask ? 'Send question' : item.mine && item.awaiting_author ? 'Send answer' : 'Send');
+    const setMode = (ask) => {
+      form._ask = ask;
+      if (!seg) return;
+      $$('[role=radio]', seg).forEach((b) => { const on = (b.dataset.mode === 'ask') === ask; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+      $('[data-askhelp]', form).hidden = !ask;
+      $('[data-send]', form).textContent = label();
+      ta.placeholder = ask ? `Your question for ${nameOf(item.author_name)}…` : 'Reply…';
+    };
+    form._ask = false;
+    if (seg) {
+      seg.addEventListener('click', (e) => { const b = e.target.closest('[role=radio]'); if (b) { setMode(b.dataset.mode === 'ask'); b.focus(); } });
+      seg.addEventListener('keydown', (e) => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); setMode(!form._ask); $('[aria-checked="true"]', seg).focus(); } });
+    }
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -801,10 +943,9 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       err.hidden = true;
       const btn = $('[data-send]', form); btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const ask = $('[data-ask]', form);
-        const nt = await API.reply(item.id, { body, kind: ask && ask.checked ? 'question' : undefined, mentions: mentionsOf(form) });
-        const asked = !!(ask && ask.checked);
-        ta.value = ''; replyDrafts.delete(item.id); if (ask) ask.checked = false;
+        const asked = !!form._ask;
+        const nt = await API.reply(item.id, { body, kind: asked ? 'question' : undefined, mentions: mentionsOf(form) });
+        ta.value = ''; replyDrafts.delete(item.id); setMode(false);
         form._mentions.length = 0; render($('[data-chips]', form), '');
         S.thread = nt;
         await reload({ quiet: true }).catch(() => {});
@@ -813,7 +954,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
         say(asked ? 'Question sent.' : 'Reply sent.');
         ta.focus();
       } catch (ex) { err.hidden = false; err.textContent = `${ex.message} Your text is still here.`; }
-      btn.disabled = false; btn.textContent = item.mine && item.awaiting_author ? 'Send answer' : 'Reply';
+      btn.disabled = false; btn.textContent = label();
     });
   }
 
@@ -894,13 +1035,21 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
   panel.addEventListener('click', async (e) => {
     const t = e.target;
     const f = t.closest('[data-filter]');
-    if (f) { S.filter = f.dataset.filter; S.only = null; drawPanel(); drawMarkers(); drawToolbar(); $(`.rv-seg [data-filter="${S.filter}"]`, panel)?.focus(); return; }
+    if (f) { S.filter = f.dataset.filter; S.only = null; S.limit = PAGE_SIZE; drawPanel(); drawMarkers(); drawToolbar(); $(`.rv-seg [data-filter="${S.filter}"]`, panel)?.focus(); return; }
     const c = t.closest('[data-card]');
     if (c) { selectThread(+c.dataset.card, { focus: true }); return; }
     if (t.closest('[data-back]')) { deselect(); return; }
     if (t.closest('[data-sheet-close]')) { setPanel(false); return; }
     if (t.closest('[data-show-all]')) { S.only = null; drawPanel(); drawMarkers(); return; }
-    if (t.closest('[data-clear-person]')) { S.person = ''; drawPanel(); drawMarkers(); return; }
+    if (t.closest('[data-clear-filters]')) { Object.assign(S, { q: '', person: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE }); drawPanel(); drawMarkers(); $('[data-q]', panel)?.focus(); return; }
+    if (t.closest('[data-more-list]')) { S.limit += PAGE_SIZE; drawListBody(); return; }
+    if (t.closest('[data-bulk-on]')) { S.bulk = true; S.picked.clear(); drawPanel(); $('[data-pick]', panel)?.focus(); return; }
+    if (t.closest('[data-bulk-off]')) { S.bulk = false; S.picked.clear(); drawPanel(); $('[data-bulk-on]', panel)?.focus(); return; }
+    if (t.closest('[data-pick-all]')) { listed().slice(0, S.limit).forEach((x) => S.picked.add(x.id)); drawPanel(); $('[data-pick-all]', panel)?.focus(); return; }
+    const bk = t.closest('[data-bulk]');
+    if (bk) { const st = bk.dataset.bulk; await bulk(st === 'done' ? 'Resolved' : 'Marked in progress', (id) => API.state(id, { state: st })); return; }
+    if (t.closest('[data-bulk-assign]')) { const f2 = $('[data-bulk-assign-form]', panel); f2.hidden = !f2.hidden; t.closest('[data-bulk-assign]').setAttribute('aria-expanded', String(!f2.hidden)); if (!f2.hidden) $('input', f2).focus(); return; }
+    if (t.closest('[data-bulk-assign-cancel]')) { $('[data-bulk-assign-form]', panel).hidden = true; $('[data-bulk-assign]', panel)?.focus(); return; }
     if (t.closest('[data-rv-retry]')) { reload(); return; }
     if (t.closest('[data-thread-retry]')) { const id = S.sel; S.sel = null; selectThread(id); return; }
     if (t.closest('[data-show-spot]')) { const it = itemOf(S.sel); if (it) { ensureOnScreen(it); const mk = $(`[data-mk="${it.id}"]`, stage); if (mk) mk.focus({ preventScroll: true }); else panes[0]?.canvas.scrollIntoView({ block: 'nearest' }); if (narrow()) setPanel(false, { focus: false }); } return; }
@@ -915,7 +1064,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     if (set) {
       hideMenus();
       if (set.dataset.set === 'wont') { const wf = $('[data-wont-form]', panel); wf.hidden = false; $('textarea', wf).focus(); return; }
-      change(it, () => API.state(it.id, { state: set.dataset.set }), 'Marked in progress.', '[data-status-menu]');
+      change(it, () => API.state(it.id, { state: set.dataset.set }), set.dataset.set === 'open' ? 'Back to Open.' : 'Marked in progress.', '[data-status-menu]');
       return;
     }
     if (t.closest('[data-resolve]')) { change(it, () => API.state(it.id, { state: 'done' }), 'Resolved.', '[data-reopen]'); return; }
@@ -949,12 +1098,25 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     change(it, () => API.state(it.id, { state: 'wont_change', reason }), 'Won’t change: the author sees why.', '[data-reopen]');
   });
   panel.addEventListener('change', (e) => {
-    if (e.target.matches('[data-sort]')) {
-      const v = e.target.value;
-      if (v.startsWith('person:')) S.person = v.slice(7); else { S.sort = v; }
-      drawPanel(); drawMarkers();
-      $('[data-sort]', panel)?.focus();
+    const pk = e.target.closest('[data-pick]');
+    if (pk) {
+      if (pk.checked) S.picked.add(+pk.dataset.pick); else S.picked.delete(+pk.dataset.pick);
+      const n = $('[data-picked-n]', panel); if (n) n.textContent = String(S.picked.size);
+      $$('[data-bulk], [data-bulk-assign]', panel).forEach((b) => { b.disabled = !S.picked.size; });
     }
+  });
+  let qTimer = 0;
+  panel.addEventListener('input', (e) => {
+    if (!e.target.matches('[data-q]')) return;
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { S.q = e.target.value; S.limit = PAGE_SIZE; drawListBody(); drawMarkers(); drawFilterBar(); }, 150);
+  });
+  panel.addEventListener('people:select', (e) => {
+    if (e.target.closest('[data-bulk-assign-form]') && e.detail && e.detail.email) { const em = e.detail.email; bulk('Assigned', (id) => API.assign(id, em)); }
+  });
+  panel.addEventListener('keydown', (e) => {
+    const bf = e.target.closest('[data-bulk-assign-form]');
+    if (bf && e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); if (v) bulk('Assigned', (id) => API.assign(id, v)); }
   });
   panel.addEventListener('keydown', (e) => {
     const f = e.target.closest('.rv-seg [data-filter]');
@@ -962,13 +1124,6 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       e.preventDefault();
       const all = $$('.rv-seg [data-filter]', panel); const i = all.indexOf(f);
       all[(i + (e.key === 'ArrowRight' ? 1 : -1) + all.length) % all.length].click();
-      return;
-    }
-    const m = e.target.closest('[role=menu]');
-    if (m && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
-      e.preventDefault();
-      const all = $$('[role^=menuitem]', m); const i = all.indexOf(document.activeElement);
-      all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
       return;
     }
     if (e.key === 'Escape') {
@@ -1045,71 +1200,83 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
   hintEl.addEventListener('click', (e) => { if (e.target.closest('[data-hint-x]')) dismissHint(); });
 
   // ------------------------------------------------------------------ toolbar
+  // ------------------------------------------------------------------ dropdowns: the site's menu (owner, 8 Dec 2026: "The dropdown boxes
+  // don't match the overall site's dropdown styles"). The header's pattern: a pill trigger with a chevron, a white
+  // `.menu-pop` list, a check on the current item, arrow keys and Escape. No native <select> in the review.
+  const DD = new Map();
+  /** A dropdown. items: [[value, label]]; onPick(value) runs when one is chosen. */
+  function dd(key, { label, aria, items, value, onPick, cls = '', up = false, dark = false, icon = '' }) {
+    DD.set(key, onPick);
+    return html`<div class="menu rv-dd${cls ? ` ${cls}` : ''}" data-dd="${key}">
+      <button type="button" class="vbtn rv-ddb${dark ? ' is-dark' : ''}" data-dd-btn="${key}" aria-haspopup="menu" aria-expanded="false" aria-label="${aria}" title="${aria}">${raw(icon)}<span>${label}</span>${raw(I.chevron)}</button>
+      <div class="menu-pop rv-ddpop${up ? ' rv-up' : ''}" role="menu" aria-label="${aria}" data-dd-pop="${key}" hidden>${items.map(([v, l]) => {
+        const on = String(v) === String(value);
+        return html`<button type="button" role="menuitemradio" aria-checked="${String(on)}" data-dd-item="${key}" data-v="${v}"><span>${l}</span>${on ? raw(I.check) : ''}</button>`;
+      })}</div></div>`;
+  }
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dd-btn]');
+    if (b) { toggleMenu($(`[data-dd-pop="${b.dataset.ddBtn}"]`, b.parentElement), b); return; }
+    const it = e.target.closest('[data-dd-item]');
+    if (it) {
+      const key = it.dataset.ddItem; hideMenus();
+      const fn = DD.get(key); if (fn) fn(it.dataset.v);
+      $(`[data-dd-btn="${key}"]`, root)?.focus({ preventScroll: true });
+    }
+  });
+  root.addEventListener('keydown', (e) => {
+    if (!openMenu) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const btn = openMenu.btn; hideMenus(); btn.focus(); return; }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) && openMenu.m.contains(document.activeElement)) {
+      e.preventDefault(); e.stopPropagation();
+      const all = $$('[role^=menuitem]', openMenu.m).filter((x) => !x.disabled); const i = all.indexOf(document.activeElement);
+      const n = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+      all[n].focus();
+    }
+  }, true);
+
+  // ------------------------------------------------------------------ toolbar: every option visible, grouped, shortcuts in the tooltips
   function drawToolbar() {
-    const pct = S.view ? Math.round((S.view.s / (S.fitS || 1)) * 100) : 100;
+    const pct = S.view ? Math.round(S.view.s * 100) : 100;
     const n = maxPages();
     const openCount = M.filterItems(S.items, 'open').length;
-    const toolBtn = ([k, l, key, ic]) => html`<button type="button" class="rv-tb${S.tool === k ? ' is-on' : ''}" data-tool="${k}" aria-pressed="${String(S.tool === k)}" title="${l} (${key})" aria-label="${l} (${key})" aria-keyshortcuts="${key}"${k !== 'hand' && !writable() ? ' disabled' : ''}>${raw(ic)}</button>`;
-    const moreTool = MORE_TOOLS.find(([k]) => k === S.tool);
+    const tb = (attrs, label, key, ic, extra = '') => html`<button type="button" class="rv-tb${extra}" ${raw(attrs)} title="${label}${key ? ` (${key})` : ''}" aria-label="${label}${key ? ` (${key})` : ''}"${key ? raw(` aria-keyshortcuts="${key}"`) : ''}>${raw(ic)}</button>`;
     render(toolbar, html`
-      <div class="rv-tg rv-tools" role="group" aria-label="Tool">${TOOLS.map(toolBtn)}${moreTool ? toolBtn(moreTool) : ''}</div>
-      <div class="rv-tg rv-zoom" role="group" aria-label="Zoom"><button type="button" class="rv-tb" data-zoom="out" aria-label="Zoom out (−)" title="Zoom out (−)">${raw(I.minus)}</button>
-        <button type="button" class="rv-tb rv-pct" data-zoom="fit" aria-label="Fit (0). Zoom ${pct}%" title="Fit (0)">${pct}%</button>
-        <button type="button" class="rv-tb" data-zoom="in" aria-label="Zoom in (+)" title="Zoom in (+)">${raw(I.plus)}</button></div>
+      <div class="rv-tg rv-tools" role="group" aria-label="Tools">${TOOLS.map(([k, l, key, ic]) => html`<button type="button" class="rv-tb${S.tool === k ? ' is-on' : ''}" data-tool="${k}" aria-pressed="${String(S.tool === k)}" title="${l} (${key})" aria-label="${l} (${key})" aria-keyshortcuts="${key}"${k !== 'hand' && !writable() ? ' disabled' : ''}>${raw(ic)}</button>`)}</div>
+      <div class="rv-tg rv-zoom" role="group" aria-label="Zoom">${tb('data-zoom="out"', 'Zoom out', '−', I.minus)}
+        ${dd('zoom', { label: `${pct}%`, aria: `Zoom ${pct}%: choose a zoom level`, items: ZOOMS, value: zoomValue(), onPick: setZoom, up: true, dark: true, cls: 'rv-pct' })}
+        ${tb('data-zoom="in"', 'Zoom in', '+', I.plus)}</div>
       ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="Page"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous page ([)" title="Previous page ([)"${S.page <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
         <span class="rv-pg" aria-live="polite"><span class="rv-pgw">Page </span>${S.page} / ${n}</span>
         <button type="button" class="rv-tb" data-page="1" aria-label="Next page (])" title="Next page (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
-      <div class="rv-tg"><button type="button" class="rv-tb" data-markup aria-pressed="${String(!S.markup)}" aria-label="${S.markup ? 'Hide comments on the asset (M)' : 'Show comments on the asset (M)'}" title="${S.markup ? 'Hide comments on the asset (M)' : 'Show comments on the asset (M)'}">${raw(S.markup ? I.eye : I.eyeOff)}</button></div>
+      <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
       ${versions.length > 1 ? html`<div class="rv-tg rv-ver" role="group" aria-label="Version">
-        <label class="sr" for="rv-ver">Version</label><select id="rv-ver" class="rv-sel" data-version>${versions.map((v) => html`<option value="${v.id}"${v.id === S.version ? ' selected' : ''}>v${v.version}${v.current ? ' · current' : ''}</option>`)}</select>
-        <button type="button" class="rv-tb${S.compare ? ' is-on' : ''}" data-compare aria-pressed="${String(S.compare)}" aria-label="Compare versions side by side" title="Compare versions">${raw(I.compare)}</button></div>` : ''}
-      <div class="rv-tg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button>
-        <div class="rv-menuwrap"><button type="button" class="rv-tb" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${raw(I.more)}</button>
-        <div class="rv-menu rv-menu-up" role="menu" data-menu hidden>
-          ${MORE_TOOLS.map(([k, l, key, ic]) => html`<button type="button" role="menuitemradio" aria-checked="${String(S.tool === k)}" data-tool-m="${k}"${!writable() ? ' disabled' : ''}>${raw(ic)} ${l} <kbd>${key}</kbd></button>`)}
-          <button type="button" role="menuitem" data-full>${raw(I.full)} ${S.full ? 'Exit full screen' : 'Full screen'} <kbd>F</kbd></button>
-          <button type="button" role="menuitem" data-keys>${raw(I.keys)} Keyboard shortcuts <kbd>?</kbd></button>
-          ${versions.length > 1 ? html`<div class="rv-menu-phone" role="group" aria-label="Version">${versions.map((v) => html`<button type="button" role="menuitemradio" aria-checked="${String(v.id === S.version)}" data-setver="${v.id}">v${v.version}${v.current ? ' · current' : ''}</button>`)}
-            <button type="button" role="menuitemcheckbox" aria-checked="${String(S.compare)}" data-compare-m>${raw(I.compare)} Compare versions</button></div>` : ''}
-          ${siteFeedback ? html`<button type="button" role="menuitem" data-site>${raw(I.flag)} Feedback about this site</button>` : ''}
-        </div></div></div>`);
+        ${dd('version', { label: html`v${vOf(S.version).version}${vOf(S.version).current ? html`<span class="rv-cur"> · current</span>` : ''}`, aria: `Version v${vOf(S.version).version}: choose a version`, items: versions.map((v) => [v.id, `v${v.version}${v.current ? ' · current' : ''}${v.note ? ` · ${snippet(v.note, 28)}` : ''}`]), value: S.version, onPick: chooseVersion, up: true, dark: true })}
+        ${tb(`data-compare aria-pressed="${String(S.compare)}"`, 'Compare versions side by side', '', I.compare, S.compare ? ' is-on' : '')}</div>` : ''}
+      <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}${tb('data-keys', 'Keyboard shortcuts', '?', I.keys)}${tb('data-tour', 'Tutorial', '', I.tour)}</div>
+      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open" title="Comments">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>`);
   }
   toolbar.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (!b) return;
+    if (!b || b.closest('[data-dd]')) return;
     const keep = (sel) => { const x = $(sel, toolbar); if (x) x.focus(); };
     if (b.dataset.tool) { setTool(b.dataset.tool); keep(`[data-tool="${b.dataset.tool}"]`); }
-    else if (b.dataset.toolM) { hideMenus(); setTool(b.dataset.toolM); keep(`[data-tool="${b.dataset.toolM}"]`); }
-    else if (b.dataset.zoom) { if (b.dataset.zoom === 'in') zoom(1.25); else if (b.dataset.zoom === 'out') zoom(0.8); else fitNow(); keep(`[data-zoom="${b.dataset.zoom}"]`); }
+    else if (b.dataset.zoom) { stepZoom(b.dataset.zoom === 'in' ? 1 : -1); keep(`[data-zoom="${b.dataset.zoom}"]`); }
     else if (b.dataset.page) { goPage(S.page + +b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
     else if (b.hasAttribute('data-markup')) { setMarkup(!S.markup); keep('[data-markup]'); }
     else if (b.hasAttribute('data-compare')) { setCompare(!S.compare); keep('[data-compare]'); }
     else if (b.hasAttribute('data-panel-toggle')) setPanel(!S.panel);
-    else if (b.hasAttribute('data-more')) toggleMenu($('[data-menu]', toolbar), b);
-    else if (b.hasAttribute('data-full')) { hideMenus(); setFull(!S.full); }
-    else if (b.hasAttribute('data-keys')) { hideMenus(); shortcuts(); }
-    else if (b.hasAttribute('data-site')) { hideMenus(); siteFeedback(); }
-    else if (b.dataset.setver) { hideMenus(); chooseVersion(b.dataset.setver); }
-    else if (b.hasAttribute('data-compare-m')) { hideMenus(); setCompare(!S.compare); }
-  });
-  toolbar.addEventListener('change', (e) => {
-    if (e.target.matches('[data-version]')) { chooseVersion(e.target.value); $('[data-version]', toolbar).focus(); }
-  });
-  toolbar.addEventListener('keydown', (e) => {
-    const m = $('[data-menu]', toolbar);
-    if (m && !m.hidden && e.key === 'Escape') { e.stopPropagation(); hideMenus(); $('[data-more]', toolbar).focus(); }
-    if (m && !m.hidden && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
-      e.preventDefault();
-      const all = $$('[role^=menuitem]', m).filter((x) => x.offsetParent !== null && !x.disabled); const i = all.indexOf(document.activeElement);
-      all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus();
-    }
+    else if (b.hasAttribute('data-full')) { setFull(!S.full); keep('[data-full]'); }
+    else if (b.hasAttribute('data-keys')) shortcuts();
+    else if (b.hasAttribute('data-tour')) tour(0);
   });
   function chooseVersion(id) {
     S.version = id;
+    S.fRound = 'here';
     if (S.compareWith === S.version) S.compareWith = (versions.find((v) => v.id !== S.version) || {}).id;
     S.page = Math.min(S.page, pagesOf(S.version).length);
-    buildPanes(); drawPanel();
-    say(`Showing version ${vOf(S.version).version}.`);
+    buildPanes(); drawPanel(); drawRound();
+    say(`Showing version ${vOf(S.version).version}${roundFor(id) ? `, round ${roundFor(id).number}` : ''}.`);
   }
   function setTool(t) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); drawToolbar(); say(`${TOOL_NAME[t]} tool.`); }
   function setMarkup(on) { S.markup = on; drawMarkers(); drawToolbar(); say(on ? 'Comments shown on the asset.' : 'Comments hidden: a clean view of the asset.'); }
@@ -1139,55 +1306,119 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       <div class="dlg-foot"><button type="button" class="btn primary" data-close>Done</button></div></div>`, { labelledBy: 'rv-keys-h' });
   }
 
-  // ------------------------------------------------------------------ the review strip (state + digest)
+  // ------------------------------------------------------------------ the round header (replaces the messages at the top)
+  // Owner, 8 Dec 2026: "The messages at the top aren't useful … won't scale for mass rounds of feedback". One line per
+  // round (Ziflow / Filestage / Frame.io): Round 3 · v3 · In review · Due Fri 11 Dec · 3 of 6 reviewers done · 21 open,
+  // with Details (reviewers and decisions, due date, "require approval", summary and digest, the rounds history).
   const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-  function drawStrip() {
+  const fmtDue = (day) => (day ? new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
+  const dueSoon = (day) => !!day && Date.parse(`${day}T23:59:59Z`) - Date.now() < 2 * 86_400_000;
+  const DECIDE = [['approved', 'Approve'], ['changes_requested', 'Request changes'], ['pending', 'Not decided yet']];
+  function drawRound() {
     const r = S.review; const dg = S.digest;
-    if (!r && !S.canManage) { strip.hidden = true; return; }
+    const cur = S.rounds.find((x) => x.current) || null;
+    const view = roundFor(S.version) || cur;
+    if (!r && !S.canManage && !view) { strip.hidden = true; return; }
     strip.hidden = false;
-    strip.className = `rv-strip st-${r ? r.state : 'none'}`;
     const published = r && r.state === 'published';
+    const live = !!view && view === cur;
+    const state = view ? view.state : r ? r.state : 'none';
+    strip.className = `rv-round st-${state}${S.drawer ? ' is-open' : ''}`;
+    const v = view && view.version ? versions.find((x) => x.id === view.version) : null;
+    const me = view && view.reviewers.find((x) => x.me);
     const pv = published && r.published_version ? vOf(r.published_version) : null;
     const unfinished = published && S.canPublish && assetStatus() !== 'published';
-    render(strip, html`<div class="rv-strip-main">
-        <span class="rv-state">${r ? r.label : 'Not reviewed yet'}</span>
-        ${published ? html`<span class="rv-sum">Published by ${nameOf(r.published_by_name)} on ${fmtDay(r.published_at)}${pv ? ` (version ${pv.version})` : ''}</span>`
-          : r && r.summary ? html`<span class="rv-sum">${r.summary}</span>` : ''}
-        ${published ? html`<span class="small rv-by">${r.approved_by_name ? `Approved by ${r.approved_by_name} · ` : ''}${r.publish_forced ? `published with ${plural(r.open_at_publish, 'comment')} still open` : 'all comments handled'}</span>`
-          : r ? html`<span class="small rv-by">${r.state === 'approved' && r.approved_by_name ? `Approved by ${r.approved_by_name}` : nameOf(r.updated_by_name)} · ${M.ago(r.state === 'approved' && r.approved_at ? r.approved_at : r.updated_at)}${r.version && vOf(r.version) && versions.length > 1 ? ` · v${vOf(r.version).version}` : ''}</span>` : ''}
-        <span class="rv-strip-acts">
-          ${S.canManage && !published ? html`<button type="button" class="btn sm ghost" data-set-state aria-expanded="false">${r ? 'Change review state' : 'Set review state'}</button>` : ''}
-          ${S.canPublish && r && r.state === 'approved' ? html`<button type="button" class="btn sm primary" data-publish>Publish…</button>` : ''}
+    const bits = view ? [
+      html`<b>Round ${view.number}</b>`, v ? `v${v.version}` : null,
+      html`<span class="rv-state">${view.label}</span>`,
+      view.due_at && !view.closed_at ? html`<span class="${dueSoon(view.due_at) ? 'rv-due is-soon' : 'rv-due'}">Due ${fmtDue(view.due_at)}</span>` : null,
+      view.reviewers.length ? `${view.decided} of ${view.reviewers.length} reviewers done` : null,
+      // One truth: the same count as the panel's "This round" (open comments here, including those from earlier versions).
+      `${live ? M.applyFilters(S.items, { seg: 'open', round: 'here' }, { rounds: S.rounds, viewRound: view }).length : view.counts.open} open`,
+      view.counts.questions ? `${view.counts.questions} waiting for an answer` : null,
+    ].filter(Boolean) : [html`<span class="rv-state">${r ? r.label : 'Not reviewed yet'}</span>`];
+    render(strip, html`<div class="rv-round-line">
+        <button type="button" class="rv-round-toggle" data-round-toggle aria-expanded="${String(S.drawer)}" aria-controls="rv-round-drawer" title="Round details">
+          ${bits.map((b, i) => html`${i ? html`<span class="rv-sep" aria-hidden="true">·</span>` : ''}<span>${b}</span>`)}${raw(I.chevron)}<span class="sr"> Details</span></button>
+        <span class="rv-round-acts">
+          ${live && me && !published ? dd('decide', { label: me.decision === 'pending' ? 'Your decision' : `You: ${me.label}`, aria: 'Your decision on this round', items: DECIDE, value: me.decision, onPick: decideRound, cls: `rv-mydecision is-${me.decision}` }) : ''}
+          ${S.canManage && !published && (live || !view) ? dd('rstate', { label: view ? 'Set state' : 'Start the review', aria: 'Set the review state', items: M.REVIEW_STATES, value: view ? view.state : '', onPick: (k) => setReviewState(k) }) : ''}
+          ${S.canPublish && r && r.state === 'approved' && live ? html`<button type="button" class="btn sm primary" data-publish>Publish…</button>` : ''}
           ${unfinished ? html`<button type="button" class="btn sm primary" data-finish>Finish publishing</button>` : ''}
-          ${S.canPublish && published && !unfinished ? html`<button type="button" class="btn sm ghost" data-reopen-review>Reopen review…</button>` : ''}
-        </span>
-      </div>
-      ${r && r.state === 'changes_requested' ? html`<p class="small rv-flow">Next: upload a new version (Manage asset → New version), then carry open comments forward.</p>` : ''}
-      ${published ? html`<p class="small rv-flow">Feedback is closed; the comments stay as history.</p>` : ''}
-      ${dg && !published ? html`<div class="rv-digest small"><span>${dg.text}</span>${dg.ai ? html`<span class="rv-ai">${raw(I.sparkle)} ${dg.ai}</span>` : ''}
-        ${S.canManage && dg.open > 1 ? html`<button type="button" class="link small" data-digest>${dg.ai ? 'Summarise again' : 'Summarise themes'}</button>` : ''}</div>` : ''}
-      <form class="rv-stateform" data-stateform hidden>
-        <fieldset class="rv-states"><legend class="small">Review state (Brand admins and owners)</legend>
-        ${M.REVIEW_STATES.map(([k, l]) => html`<label class="rv-radio"><input type="radio" name="state" value="${k}"${(r && r.state !== 'published' ? r.state : 'in_review') === k ? ' checked' : ''} /> ${l}</label>`)}</fieldset>
-        <label class="sr" for="rv-sum">Summary</label><input id="rv-sum" class="input" name="summary" maxlength="280" placeholder="One line for the team (optional)" value="${r && r.summary && !published ? r.summary : ''}" />
-        <div class="rv-inline-row rv-end"><button type="button" class="btn sm ghost" data-state-cancel>Cancel</button><button type="submit" class="btn sm primary">Save</button></div>
-      </form>`);
+          ${S.canPublish && published && !unfinished && live ? html`<button type="button" class="btn sm ghost" data-reopen-review>Reopen review…</button>` : ''}
+        </span></div>
+      ${view && !live ? html`<p class="small rv-flow">You are looking at round ${view.number} (closed${view.outcome ? `: ${M.REVIEW_STATES.find(([k]) => k === view.outcome)?.[1] || (view.outcome === 'published' ? 'Published' : view.outcome)}` : ''}). <button type="button" class="link" data-goto-current>Go to the current round</button></p>` : ''}
+      ${published && live ? html`<p class="small rv-flow">Published by ${nameOf(r.published_by_name)} on ${fmtDay(r.published_at)}${pv ? ` (version ${pv.version})` : ''}${r.publish_forced ? `, with ${plural(r.open_at_publish, 'comment')} still open` : ''}. Feedback is closed; the comments stay as history.</p>` : ''}
+      <div class="rv-round-drawer" id="rv-round-drawer" data-round-drawer${S.drawer ? '' : ' hidden'}>${S.drawer ? drawerBody(view, cur, r, dg, published) : ''}</div>`);
+  }
+  function drawerBody(view, cur, r, dg, published) {
+    const live = !!view && view === cur;
+    const edit = S.canManage && live && !published;
+    return html`<div class="rv-drawer-grid">
+      <section class="rv-dsec" aria-labelledby="rv-d-rev"><h3 id="rv-d-rev" class="rv-gh">Reviewers${view ? ` · ${view.decided} of ${view.reviewers.length} done` : ''}</h3>
+        ${view && view.reviewers.length ? html`<ul class="rv-revs" role="list">${view.reviewers.map((x) => html`<li>${avatar(x, 'sm')}<span class="rv-rev-name">${nameOf(x.name)}</span>
+            <span class="rv-st st-dec-${x.decision}">${x.label}</span><span class="small muted">${plural(x.comments, 'comment')}</span>
+            ${edit ? html`<button type="button" class="rv-icon sm" data-rm-reviewer="${x.id}" aria-label="Remove ${nameOf(x.name)} from this round" title="Remove">${raw(I.close)}</button>` : ''}</li>`)}</ul>`
+          : html`<p class="small muted">No named reviewers${edit ? ': add the people whose decision you need.' : '.'}</p>`}
+        ${edit ? html`<div class="rv-inline-row"><label class="sr" for="rv-add-rev">Add a reviewer</label><input id="rv-add-rev" class="input" type="email" data-people data-add-reviewer autocomplete="off" placeholder="Add a reviewer: start typing a name" /></div>
+          <label class="rv-switch small"><input type="checkbox" data-require${view && view.require_reviewers ? ' checked' : ''} /> Require these reviewers to approve before it can be Approved</label>
+          <div class="rv-inline-row"><label class="small" for="rv-due">Due date</label><input id="rv-due" class="input rv-date" type="date" data-due value="${(view && view.due_at) || ''}" /></div>` : view && view.require_reviewers ? html`<p class="small muted">Every named reviewer must approve before this round can be Approved.</p>` : ''}
+      </section>
+      <section class="rv-dsec" aria-labelledby="rv-d-sum"><h3 id="rv-d-sum" class="rv-gh">Summary</h3>
+        ${edit ? html`<div class="rv-inline-row"><label class="sr" for="rv-sum">Summary for the team</label><input id="rv-sum" class="input" maxlength="280" data-summary placeholder="One line for the team" value="${(r && r.summary) || ''}" /><button type="button" class="btn sm" data-save-summary>Save</button></div>`
+          : html`<p class="small">${(view && view.summary) || (r && live && r.summary) || 'No summary.'}</p>`}
+        ${dg && live && !published ? html`<p class="rv-digest small"><span>${dg.text}</span>${dg.ai ? html`<span class="rv-ai">${raw(I.sparkle)} ${dg.ai}</span>` : ''}
+          ${S.canManage && dg.open > 1 ? html`<button type="button" class="link small" data-digest>${dg.ai ? 'Summarise again' : 'Summarise themes'}</button>` : ''}</p>` : ''}
+      </section>
+      <section class="rv-dsec" aria-labelledby="rv-d-hist"><h3 id="rv-d-hist" class="rv-gh">Rounds</h3>
+        ${S.rounds.length ? html`<ol class="rv-rounds" role="list">${[...S.rounds].reverse().map((x) => {
+          const xv = versions.find((vv) => vv.id === x.version);
+          return html`<li><button type="button" class="rv-round-row${x === view ? ' is-on' : ''}" data-goto-round="${x.number}"${xv ? '' : ' disabled'} aria-current="${String(x === view)}">
+            <b>Round ${x.number}</b><span>${xv ? `v${xv.version}` : 'older version'}</span><span class="rv-st st-${x.state}">${x.label}</span>
+            <span class="small muted">${x.counts.total} comments · ${x.counts.resolved} resolved${x.closed_at ? ` · closed ${fmtDay(x.closed_at)}` : x.current ? ' · current' : ''}</span></button></li>`;
+        })}</ol>` : html`<p class="small muted">The first round starts when a Brand admin or owner sets the review state.</p>`}
+      </section></div>`;
+  }
+  async function decideRound(decision) {
+    try { await API.decision(a.id, decision); await reload({ quiet: true }); say(decision === 'approved' ? 'You approved this round.' : decision === 'changes_requested' ? 'You requested changes.' : 'Your decision is cleared.'); }
+    catch (ex) { toast(ex.message, { error: true }); }
+  }
+  async function setReviewState(state) {
+    try {
+      const r = await API.setState(a.id, { state, summary: (S.review && S.review.summary) || '', version: current.id });
+      S.review = r.review; await reload({ quiet: true }).catch(() => {}); say(`Review state: ${r.review.label}.`);
+    } catch (ex) { toast(ex.message, { error: true }); }
+  }
+  async function roundChange(body, done) {
+    try { await API.round(a.id, body); await reload({ quiet: true }); if (done) say(done); }
+    catch (ex) { toast(ex.message, { error: true }); }
   }
   strip.addEventListener('click', async (e) => {
-    const ss = e.target.closest('[data-set-state]');
-    if (ss) { const f = $('[data-stateform]', strip); f.hidden = !f.hidden; ss.setAttribute('aria-expanded', String(!f.hidden)); if (!f.hidden) $('input:checked', f).focus(); }
-    if (e.target.closest('[data-state-cancel]')) { $('[data-stateform]', strip).hidden = true; const b = $('[data-set-state]', strip); b.setAttribute('aria-expanded', 'false'); b.focus(); }
-    if (e.target.closest('[data-publish]')) publishDialog();
-    if (e.target.closest('[data-finish]')) finishPublish(e.target.closest('[data-finish]'));
-    if (e.target.closest('[data-reopen-review]')) reopenDialog();
-    const dgb = e.target.closest('[data-digest]');
+    const t = e.target;
+    if (t.closest('[data-round-toggle]')) { S.drawer = !S.drawer; drawRound(); $('[data-round-toggle]', strip)?.focus(); return; }
+    if (t.closest('[data-publish]')) publishDialog();
+    if (t.closest('[data-finish]')) finishPublish(t.closest('[data-finish]'));
+    if (t.closest('[data-reopen-review]')) reopenDialog();
+    if (t.closest('[data-goto-current]')) { chooseVersion(current.id); return; }
+    const g = t.closest('[data-goto-round]');
+    if (g) { const x = S.rounds.find((rr) => String(rr.number) === g.dataset.gotoRound); if (x && x.version && versions.some((vv) => vv.id === x.version)) chooseVersion(x.version); return; }
+    const rm = t.closest('[data-rm-reviewer]');
+    if (rm) { roundChange({ remove: [Number(rm.dataset.rmReviewer)] }, 'Reviewer removed.'); return; }
+    if (t.closest('[data-save-summary]')) { const v = $('[data-summary]', strip).value; const view = S.rounds.find((x) => x.current); try { const r = await API.setState(a.id, { state: view ? view.state : 'in_review', summary: v, version: current.id }); S.review = r.review; await reload({ quiet: true }); say('Summary saved.'); } catch (ex) { toast(ex.message, { error: true }); } return; }
+    const dgb = t.closest('[data-digest]');
     if (dgb) {
       dgb.disabled = true; dgb.textContent = 'Summarising…';
-      try { const r = await API.digest(a.id); S.digest = r.digest; drawStrip(); say('Summary updated.'); } catch (ex) { toast(ex.message, { error: true }); dgb.disabled = false; dgb.textContent = 'Summarise themes'; }
+      try { const r = await API.digest(a.id); S.digest = r.digest; drawRound(); say('Summary updated.'); } catch (ex) { toast(ex.message, { error: true }); dgb.disabled = false; dgb.textContent = 'Summarise themes'; }
     }
   });
+  strip.addEventListener('change', (e) => {
+    if (e.target.matches('[data-require]')) roundChange({ require_reviewers: e.target.checked }, e.target.checked ? 'Named reviewers must approve.' : 'Approval no longer waits for every reviewer.');
+    if (e.target.matches('[data-due]')) roundChange({ due_at: e.target.value || null }, e.target.value ? `Due ${fmtDue(e.target.value)}.` : 'No due date.');
+  });
+  strip.addEventListener('people:select', (e) => { if (e.target.matches('[data-add-reviewer]') && e.detail && e.detail.email) roundChange({ add: [e.detail.email] }, 'Reviewer added.'); });
   strip.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('[data-stateform]', strip)?.hidden) { e.stopPropagation(); $('[data-stateform]', strip).hidden = true; $('[data-set-state]', strip)?.focus(); }
+    if (e.target.matches('[data-add-reviewer]') && e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); if (v) roundChange({ add: [v] }, 'Reviewer added.'); }
+    if (e.key === 'Escape' && S.drawer && !openMenu) { e.stopPropagation(); S.drawer = false; drawRound(); $('[data-round-toggle]', strip)?.focus(); }
   });
   /** Publish, in one confirmed step: the feedback tool freezes the review (only when Approved), then the library publishes. */
   function publishDialog() {
@@ -1240,16 +1471,6 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       try { await API.reopen(a.id, current.id); close(); say('Review reopened.'); await reload(); } catch (ex) { toast(ex.message, { error: true }); }
     });
   }
-  strip.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target;
-    const state = (f.querySelector('input[name=state]:checked') || {}).value || 'in_review';
-    try {
-      const r = await API.setState(a.id, { state, summary: f.summary.value, version: current.id });
-      S.review = r.review; drawStrip(); say(`Review state: ${r.review.label}.`); $('[data-set-state]', strip)?.focus();
-    } catch (ex) { toast(ex.message, { error: true }); }
-  });
-
   // ------------------------------------------------------------------ data
   async function reload({ quiet = false } = {}) {
     try {
@@ -1257,6 +1478,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       S.items = r.items || []; S.scope = r.scope; S.canManage = !!r.can_manage; S.isAdmin = !!r.is_admin;
       S.canPublish = !!r.can_publish; S.visibility = r.visibility || 'own'; S.frozen = !!r.frozen;
       S.review = r.review || null; S.digest = r.digest || null; S.me = r.me || null;
+      S.rounds = r.rounds || []; S.digestMe = !!r.digest_me;
       S.numbers = M.numberItems(S.items);
       S.loaded = true; S.failed = false;
       // Published: the strip above says so (once); the canvas stays clear of notices.
@@ -1269,9 +1491,102 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
       notice.hidden = false;
       $('[data-rv-retry]', notice).addEventListener('click', () => { notice.hidden = true; reload(); });
     }
-    drawStrip(); drawMarkers(); drawToolbar();
+    drawRound(); drawMarkers(); drawToolbar();
     // Keep a thread's reply text: only its header and body are redrawn while it is open.
     if (S.sel && $('[data-tv-head]', panel)) { drawThreadHead(); drawThreadBody(); } else drawPanel();
+  }
+
+  // ------------------------------------------------------------------ the first-run tutorial (owner, 8 Dec 2026: "we need a brief tutorial
+  // on how to use the tool for first time users"). Five coach marks on the real UI; Skip / Back / Next; ← → and Escape;
+  // shown once per person in this browser, and again from Tutorial in the toolbar. No motion.
+  const STEPS = [
+    { at: () => panes[0] && panes[0].canvas, title: 'Comment on the asset', text: 'Click anywhere on the asset to leave a comment on that spot, or drag to mark an area. Arrow and Highlight are in the toolbar too.' },
+    { at: () => (S.panel ? $('[data-rv-list]', panel) || panel : $('[data-markers]', stage)), title: 'See what others said', text: 'Avatars on the asset and the list on the right show every comment. If someone already said it, Agree instead of repeating it.' },
+    { at: () => $('[data-reply]', panel) || panel, title: 'Reply, ask or mention', text: 'Open a comment to reply, ask its author a question (they are notified until they answer), or @mention a colleague.', open: true },
+    { at: () => strip.hidden ? $('[data-resolve]', panel) || panel : strip, title: 'Resolve, approve, publish', text: 'Resolve a comment when it is done. Brand admins and owners approve each round here; owners publish an approved asset.' },
+    { at: () => $('[data-keys]', toolbar), title: 'Shortcuts', text: 'Press ? for keyboard shortcuts. You can replay this tutorial from the Tutorial button.' },
+  ];
+  let tourEl = null; let ringEl = null; let tourStep = 0; let tourReturn = null; let tourOpened = null;
+  function tour(start = 0) {
+    endTour({ restore: false, quiet: true });
+    tourReturn = document.activeElement;
+    tourEl = document.createElement('div');
+    tourEl.className = 'rv-tour';
+    tourEl.setAttribute('role', 'dialog');
+    tourEl.setAttribute('aria-modal', 'true');
+    tourEl.setAttribute('aria-labelledby', 'rv-tour-h');
+    ringEl = document.createElement('div');
+    ringEl.className = 'rv-tour-ring';
+    ringEl.setAttribute('aria-hidden', 'true');
+    document.body.append(ringEl, tourEl);
+    tourEl.addEventListener('click', (e) => {
+      if (e.target.closest('[data-tour-next]')) tourGo(tourStep + 1);
+      else if (e.target.closest('[data-tour-back]')) tourGo(tourStep - 1);
+      else if (e.target.closest('[data-tour-skip]')) endTour();
+    });
+    tourEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); tourGo(tourStep + 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(tourStep - 1); }
+      else if (e.key === 'Tab') {
+        const f = $$('button', tourEl); const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+      }
+    });
+    addEventListener('resize', placeTour);
+    addEventListener('scroll', placeTour, true);
+    tourGo(start);
+  }
+  async function tourGo(i) {
+    if (!tourEl) return;
+    if (i >= STEPS.length) { endTour(); return; }
+    tourStep = Math.max(0, i);
+    const st = STEPS[tourStep];
+    // The reply step shows a real thread: open the first comment in the list (closed again at the end).
+    if (st.open && !S.sel && S.items.length) {
+      const first = listed()[0] || S.items[0];
+      if (narrow() && !S.panel) setPanel(true, { focus: false });
+      tourOpened = first.id;
+      await selectThread(first.id, { focus: false });
+    }
+    if (!tourEl) return;
+    render(tourEl, html`<p class="rv-tour-n small">Step ${tourStep + 1} of ${STEPS.length}</p>
+      <h2 class="h3" id="rv-tour-h" tabindex="-1">${st.title}</h2><p>${st.text}</p>
+      <div class="rv-tour-foot"><button type="button" class="link small" data-tour-skip>Skip tutorial</button><span class="rv-grow"></span>
+        ${tourStep ? html`<button type="button" class="btn sm ghost" data-tour-back>Back</button>` : ''}
+        <button type="button" class="btn sm primary" data-tour-next>${tourStep === STEPS.length - 1 ? 'Done' : 'Next'}</button></div>`);
+    const t = st.at();
+    if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    placeTour();
+    $('[data-tour-next]', tourEl).focus();
+    say(`${st.title}. ${st.text}`);
+  }
+  function placeTour() {
+    if (!tourEl) return;
+    const t = STEPS[tourStep].at();
+    const r = t ? t.getBoundingClientRect() : null;
+    if (!r || !r.width) { ringEl.hidden = true; tourEl.style.left = '50%'; tourEl.style.top = '30%'; tourEl.style.transform = 'translateX(-50%)'; return; }
+    ringEl.hidden = false;
+    Object.assign(ringEl.style, { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
+    const w = tourEl.offsetWidth; const h = tourEl.offsetHeight;
+    let x = r.right + 16; let y = r.top;
+    if (x + w > innerWidth - 12) x = r.left - w - 16;
+    if (x < 12) { x = Math.max(12, Math.min(innerWidth - w - 12, r.left)); y = r.bottom + 14; if (y + h > innerHeight - 12) y = Math.max(12, r.top - h - 14); }
+    y = Math.max(12, Math.min(innerHeight - h - 12, y));
+    tourEl.style.transform = '';
+    setXY(tourEl, x, y);
+  }
+  function endTour({ restore = true, quiet = false } = {}) {
+    if (!tourEl) return;
+    tourEl.remove(); ringEl.remove(); tourEl = null; ringEl = null;
+    removeEventListener('resize', placeTour);
+    removeEventListener('scroll', placeTour, true);
+    store.set(TOUR_KEY, '1');
+    if (tourOpened && S.sel === tourOpened) deselect({ restore: false });
+    tourOpened = null;
+    if (!quiet) say('Tutorial closed. Replay it from Tutorial in the toolbar.');
+    if (restore && tourReturn && tourReturn.isConnected) tourReturn.focus({ preventScroll: true });
+    tourReturn = null;
   }
 
   // ------------------------------------------------------------------ keyboard shortcuts (anywhere on the page, not while typing)
@@ -1280,6 +1595,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     if (!root.isConnected) { cleanup(); return; }
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') {
+      if (tourEl) { endTour(); return; }
       if (openMenu) { const b = openMenu.btn; hideMenus(); b.focus(); return; }
       if (S.placing) { S.placing = null; hint(''); return; }
       if (S.draft) { discardDraft(); return; }
@@ -1295,9 +1611,12 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     const k = e.key.toLowerCase();
     const r = root.getBoundingClientRect();
     if (!(r.bottom > 0 && r.top < innerHeight)) return;
+    // Triage with a comment open: R resolves it, A assigns it (A is the Area tool otherwise).
+    if (S.sel && k === 'r' && !e.shiftKey) { const b = $('[data-resolve]', panel); if (b) { e.preventDefault(); b.click(); } return; }
+    if (S.sel && k === 'a' && !e.shiftKey && $('[data-assign]', panel)) { e.preventDefault(); $('[data-assign]', panel).click(); return; }
     if (M.TOOL_KEYS[k] && !e.shiftKey) { if (M.TOOL_KEYS[k] !== 'hand' && !writable()) return; e.preventDefault(); setTool(M.TOOL_KEYS[k]); return; }
-    if (k === '+' || k === '=') { e.preventDefault(); zoom(1.25); return; }
-    if (k === '-' || k === '_') { e.preventDefault(); zoom(0.8); return; }
+    if (k === '+' || k === '=') { e.preventDefault(); stepZoom(1); return; }
+    if (k === '-' || k === '_') { e.preventDefault(); stepZoom(-1); return; }
     if (k === '0') { e.preventDefault(); fitNow(); return; }
     if (k === '[') { e.preventDefault(); goPage(S.page - 1); return; }
     if (k === ']') { e.preventDefault(); goPage(S.page + 1); return; }
@@ -1306,7 +1625,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     if (k === '?') { e.preventDefault(); shortcuts(); return; }
     if (k === 'j' || k === 'k') {
       e.preventDefault();
-      const list = M.sortItems(M.filterItems(S.items, S.filter, S.person), 'number');
+      const list = listed();
       if (!list.length) return;
       const i = list.findIndex((it) => it.id === S.sel);
       selectThread(list[(i + (k === 'j' ? 1 : -1) + list.length) % list.length].id, { focus: false });
@@ -1315,7 +1634,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
   function onKeyUp(e) { if (e.key === ' ' && S.space) { S.space = false; panes.forEach((p) => p.canvas.classList.remove('is-space')); } }
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', onKeyUp);
-  const ro = new ResizeObserver(() => { if (!root.isConnected) { cleanup(); return; } layout(S.fit !== false); });
+  const ro = new ResizeObserver(() => { if (!root.isConnected) { cleanup(); return; } layout(!!S.fitMode); });
   const mqNarrow = matchMedia('(max-width: 999px)');
   const onMq = () => setPanel(!mqNarrow.matches, { focus: false });
   mqNarrow.addEventListener('change', onMq);
@@ -1325,6 +1644,7 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     document.removeEventListener('pointerdown', onOutside, true);
     mqNarrow.removeEventListener('change', onMq);
     document.documentElement.classList.remove('rv-noscroll', 'rv-sheet-open');
+    endTour({ restore: false, quiet: true });
     ro.disconnect();
   }
 
@@ -1340,8 +1660,8 @@ export function mountReview(host, d, { siteFeedback = null, publishAsset = async
     if (want && itemOf(want)) {
       if (!M.isOpen(itemOf(want)) && S.filter === 'open') S.filter = 'all';
       selectThread(want, { focus: false });
-    } else if (writable() && !store.get(HINT_KEY)) {
-      hint(phone() ? 'Tap anywhere on the asset to comment.' : 'Click anywhere on the asset to comment. Drag to mark an area.', { dismiss: true });
+    } else if (writable() && !store.get(TOUR_KEY)) {
+      tour(0);
     }
   });
   return {

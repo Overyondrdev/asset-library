@@ -49,7 +49,7 @@ test('only Brand admins and owners open a draft for feedback, only drafts, and i
   assert.equal((await call(env, worker, `/api/assets/${id}`, { as: STAFF })).status, 404);
 });
 
-test('every member of staff sees it (catalogue, asset page, thumbnail, preview, pages) but only admins, owners and the uploader download it', async () => {
+test('every member of staff sees it (catalogue, asset page, thumbnail, preview, pages); nobody downloads it until it is published', async () => {
   const { env, id, plain } = await setup();
   // before: an ordinary draft, hidden from viewers
   assert.equal((await call(env, worker, `/api/assets/${id}`, { as: STAFF })).status, 404);
@@ -88,12 +88,25 @@ test('every member of staff sees it (catalogue, asset page, thumbnail, preview, 
   assert.equal((await call(env, worker, '/api/downloads', { method: 'POST', as: STAFF, body: { asset_id: id, kind: 'original' } })).status, 404);
   assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM downloads').get().n, 0);
 
-  // Brand admins, owners and the uploader still download it
+  // Owner, 8 Dec 2026: nobody downloads it before it is published, Brand admins, owners and the uploader included.
   for (const who of [ADMIN, OWNER, CONTRIB]) {
     const page = await call(env, worker, `/api/assets/${id}`, { as: who });
-    assert.equal(page.data.can.download, true, who);
-    assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: who })).status, 200, who);
+    assert.equal(page.data.can.download, false, who);
+    assert.deepEqual(page.data.files, [], who);
+    for (const path of [`/files/a/${id}/original`, `/files/a/${id}/original?dl=1`, `/files/a/${id}/master`, `/files/a/${id}/master?dl=1`, `/files/a/${id}/preview?dl=1`]) {
+      assert.equal((await call(env, worker, path, { as: who })).status, 404, `${who} ${path}`);
+    }
+    assert.equal((await call(env, worker, `/api/assets/${id}/render?w=500&fmt=jpeg`, { as: who })).status, 403, who);
+    assert.equal((await call(env, worker, '/api/downloads', { method: 'POST', as: who, body: { asset_id: id, kind: 'original' } })).status, 404, who);
   }
+  // The app's own processing (bulk import, Manage) may read it inline with the app header; never as a download.
+  assert.equal((await call(env, worker, `/files/a/${id}/original`, { as: ADMIN, headers: { 'x-yondr-assets': '1' } })).status, 200);
+  assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: ADMIN, headers: { 'x-yondr-assets': '1' } })).status, 404);
+  assert.equal((await call(env, worker, `/files/a/${id}/original`, { as: STAFF, headers: { 'x-yondr-assets': '1' } })).status, 404, 'only those who may edit it');
+  // Once published, it downloads by the normal rules.
+  env.DB.sqlite.prepare("UPDATE assets SET status = 'published', feedback_open = 0 WHERE id = ?").run(id);
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { as: STAFF })).data.can.download, true);
+  assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: STAFF })).status, 200);
 });
 
 test('never featured or "Recently added"; collections and personal collections count it', async () => {

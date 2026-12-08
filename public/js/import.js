@@ -219,7 +219,8 @@ const ext = (t) => ({ 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'p
 
 /** Thumbnail + preview (+ dimensions) from an image URL in the library (e.g. a server-made web master). */
 export async function derivativesFromUrl(url) {
-  const h = {};
+  // The app's header: a draft's web master is readable for processing, never downloadable (src/assets.js canProcess).
+  const h = { 'x-yondr-assets': '1' };
   if (devAs()) h['x-dev-email'] = devAs();
   const res = await fetch(url, { headers: h, credentials: 'same-origin' });
   if (!res.ok) throw new Error('Couldn\'t read the web version.');
