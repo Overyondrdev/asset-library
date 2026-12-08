@@ -109,6 +109,15 @@ export async function loadVersion(env, a, vid) {
   return v;
 }
 
+/**
+ * Asset review: which version a page image belongs to. A page file may name its version (`meta.version`, e.g. both
+ * pages of a flyer's v1 and of its v2); page files without one belong to the CURRENT version, as before. Pure.
+ */
+export function pageVersionOf(meta, currentVersionId) {
+  return (meta && typeof meta.version === 'string' && meta.version) || currentVersionId || null;
+}
+export const isCurrentPage = (meta, currentVersionId) => pageVersionOf(meta, currentVersionId) === (currentVersionId || null);
+
 // Light view of an asset for the catalogue and grids.
 function light(a, tags, cols, user, pages) {
   const out = {
@@ -147,9 +156,11 @@ export async function catalog(env, user, scope = 'browse', vertical = '') {
   for (const t of (await env.DB.prepare('SELECT asset_id, tag FROM asset_tags').all()).results) if (ids.has(t.asset_id)) (tags.get(t.asset_id) || tags.set(t.asset_id, []).get(t.asset_id)).push(t.tag);
   for (const c of (await env.DB.prepare('SELECT asset_id, collection_id FROM asset_collections').all()).results) if (ids.has(c.asset_id)) (cols.get(c.asset_id) || cols.set(c.asset_id, []).get(c.asset_id)).push(c.collection_id);
   const pages = new Map();
+  const currentOf = new Map(rows.map((r) => [r.id, r.current_version_id]));
   for (const f of (await env.DB.prepare('SELECT id, asset_id, label, meta FROM asset_files WHERE kind = \'page\' AND archived_at IS NULL ORDER BY sort, label').all()).results) {
     if (!ids.has(f.asset_id)) continue;
     const m = parseJson(f.meta, {});
+    if (!isCurrentPage(m, currentOf.get(f.asset_id))) continue; // a page of an older version (asset review)
     (pages.get(f.asset_id) || pages.set(f.asset_id, []).get(f.asset_id)).push({ id: f.id, label: f.label, width: m.width || null, height: m.height || null });
   }
   return rows.filter((a) => inVertical(a, vertical)).map((a) => light(a, tags.get(a.id), cols.get(a.id), user, pages.get(a.id)));
@@ -199,7 +210,7 @@ export async function detail(env, user, id, ctx) {
     asset: full(a), share_path: assetPath(a), version: version ? versionView(version) : null,
     tags: tags.results.map((t) => t.tag), collections: cols.results,
     files: download ? allFiles.filter((f) => f.kind !== 'page') : [],
-    pages: allFiles.filter((f) => f.kind === 'page').map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null })),
+    pages: allFiles.filter((f) => f.kind === 'page' && isCurrentPage(f.meta, a.current_version_id)).map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null })),
     related: related.slice(0, 12),
     // The asset page shows workflow buttons only on drafts and items in review (the review queue); everything else is
     // in Manage asset (Brand admins and owners; the page shows only a small "Manage" link). `mine`: the uploader (submit / withdraw).
