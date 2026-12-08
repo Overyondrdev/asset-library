@@ -50,8 +50,12 @@ export const PHOTOS = [
 // headline under the logo, the date block, a phone number, a QR code, the footer. v2 fixes the subtitle typo and adds
 // the school's logo. Every name, date and number on it is made up.
 export const REVIEW_DEMO = { id: 'smprevdemo', title: 'Sample flyer: Review demo', w: 1236, h: 1600, versions: ['vsmprevdemo1', 'vsmprevdemo2'] };
-export function demoFlyerSvg(page, version) {
-  const v2 = version === 2;
+// A second demo asset, in "Changes requested" in the feedback tool's demo (option B: another colour and headline).
+export const REVIEW_DEMO_B = { id: 'smprevdemob', title: 'Sample flyer: Review demo (option B)', w: 1236, h: 1600, versions: ['vsmprevdemob1'], variant: 'b' };
+export function demoFlyerSvg(page, version, variant = 'a') {
+  const v2 = version === 2 || variant === 'b';
+  const band = variant === 'b' ? '#4F6B35' : '#1C300B';
+  const [l1, l2] = variant === 'b' ? ['Pouches in,', 'heads up.'] : ['Phones away,', 'minds here.'];
   const W = 1236; const H = 1600;
   const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>
 <linearGradient id="ph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9DAE7E"/><stop offset="1" stop-color="#2A4216"/></linearGradient>
@@ -59,11 +63,11 @@ export function demoFlyerSvg(page, version) {
 <rect width="${W}" height="${H}" fill="#FAFBF7"/>`;
   const people = (x, y, s) => [0, 1, 2, 3].map((i) => `<circle cx="${x + i * 120 * s}" cy="${y}" r="${38 * s}" fill="#1C300B" opacity=".55"/><rect x="${x + i * 120 * s - 55 * s}" y="${y + 50 * s}" width="${110 * s}" height="${150 * s}" rx="${50 * s}" fill="#1C300B" opacity=".45"/>`).join('');
   if (page === 1) {
-    return `${head}<rect width="${W}" height="580" fill="#1C300B"/>
+    return `${head}<rect width="${W}" height="580" fill="${band}"/>
 <text x="92" y="300" font-family="Georgia, serif" font-size="64" fill="#DAFF6B">yondr</text>
 ${v2 ? '<circle cx="1062" cy="112" r="70" fill="#F4F9D1"/><text x="1062" y="128" text-anchor="middle" font-family="Georgia, serif" font-size="46" fill="#1C300B">RS</text><text x="1062" y="214" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" fill="#F4F9D1">Riverside School</text>' : ''}
-<text x="92" y="402" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">Phones away,</text>
-<text x="92" y="492" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">minds here.</text>
+<text x="92" y="402" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">${l1}</text>
+<text x="92" y="492" font-family="Georgia, serif" font-size="96" fill="#F4F9D1">${l2}</text>
 <text x="96" y="548" font-family="Arial, sans-serif" font-size="34" fill="#DAFF6B">An evening for ${v2 ? 'parents' : 'parnets'} and carers</text>
 <rect x="92" y="630" width="1052" height="380" rx="28" fill="url(#ph)"/>${people(330, 770, 1)}
 <rect x="92" y="1056" width="650" height="240" rx="22" fill="#F4F9D1" stroke="#9DAE7E" stroke-width="2"/>
@@ -212,14 +216,13 @@ export function buildFixture() {
       ...extra.tags.map((t) => ['asset_tags', { asset_id: id, tag: t }]),
     ]);
   }
-  // The asset review demo: one flyer, two versions, each with its own two page images (meta.version).
-  {
-    const D = REVIEW_DEMO;
+  // The asset review demos: flyers with their own two page images per version (meta.version).
+  for (const D of [REVIEW_DEMO, REVIEW_DEMO_B]) {
     const pdf = samplePdf(D.title);
     D.versions.forEach((vid, i) => {
       const n = i + 1;
       for (const pg of [1, 2]) {
-        const svg = Buffer.from(demoFlyerSvg(pg, n));
+        const svg = Buffer.from(demoFlyerSvg(pg, n, D.variant));
         const key = `sample/review/${D.id}-v${n}-p${pg}.svg`;
         blobs.push({ key, type: 'image/svg+xml', bytes: svg });
         add([['asset_files', { id: `${D.id}v${n}p${pg}`, asset_id: D.id, kind: 'page', label: `Page ${pg}`, key, name: `${D.id}-v${n}-page-${pg}.svg`, type: 'image/svg+xml', size: svg.length,
@@ -228,13 +231,13 @@ export function buildFixture() {
       const orig = `sample/review/${D.id}-v${n}.pdf`;
       blobs.push({ key: orig, type: 'application/pdf', bytes: pdf });
       add([['asset_versions', { id: vid, asset_id: D.id, version: n, original_key: orig, original_name: `${D.id}-v${n}.pdf`, original_type: 'application/pdf', original_size: pdf.length,
-        preview_key: `sample/review/${D.id}-v${n}-p1.svg`, thumb_key: `sample/review/${D.id}-v${n}-p1.svg`, width: D.w, height: D.h, sha256: sha(pdf), note: n === 1 ? 'First draft' : 'Typo fixed, school logo added', created_by: COLIN,
-        created_at: new Date(Date.now() - (2 - n) * 86400000).toISOString() }]]);
+        preview_key: `sample/review/${D.id}-v${n}-p1.svg`, thumb_key: `sample/review/${D.id}-v${n}-p1.svg`, width: D.w, height: D.h, sha256: sha(pdf), note: D.versions.length === 1 ? 'Option B' : n === 1 ? 'First draft' : 'Typo fixed, school logo added', created_by: COLIN,
+        created_at: new Date(Date.now() - (D.versions.length - n) * 86400000).toISOString() }]]);
     });
     add([
       ['assets', {
         id: D.id, type: 'flyer', title: D.title, description: 'A generated two-page flyer with comments, reactions and two versions, to try the asset review on staging (not a real asset).',
-        status: 'draft', current_version_id: D.versions[1], verticals: JSON.stringify(['education']), use_when: 'Trying the asset review on staging', dont_use: 'Anything real: this is a generated sample',
+        status: 'draft', current_version_id: D.versions[D.versions.length - 1], verticals: JSON.stringify(['education']), use_when: 'Trying the asset review on staging', dont_use: 'Anything real: this is a generated sample',
         best_on: '[]', colors: '[]', color_names: '', credit: 'Staging sample (generated)', rights_holder: 'Yondr', allowed_uses: RIGHTS, feedback_open: 1, sort: 0,
         orientation: 'portrait', width: D.w, height: D.h, format: 'application/pdf', is_vector: 0, has_alpha: 0, meta: '{}', sha256: sha(pdf),
         created_by: COLIN, created_at: NOW, updated_by: COLIN, updated_at: NOW,

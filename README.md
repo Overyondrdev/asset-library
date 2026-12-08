@@ -377,9 +377,26 @@ what by asking this library `GET /api/ops/my-role` as the person.
   with **Carry forward**: the thread then also shows on the new version; its spot is never rewritten), **General (no
   exact spot)** (older comments such as the ones on `usedufly1`; the author, Brand admins and owners can **Place on the
   asset**, which only adds a spot).
+- **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
+  create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
+  `own` brings back "the brand team sees all, others their own").
+- **Comments are handled by people** (the code-oriented Implement / Later / Deny / Reject stay for site feedback):
+  **Assign to…** (directory picker; Brand admins and owners; the person is emailed and sees *Assigned to you* and the
+  **For me** filter), states **Open → In progress → Done**, or **Won't change** with a reason the author sees. The
+  assignee marks In progress or Done; the author resolves their own.
 - **Review state** above the viewer: **In review → Changes requested → Approved** with a one-line summary, set by Brand
-  admins and owners, shown to everyone (Approved in green); for them also a **digest** of the open comments (counts by
-  page and kind, open questions; *Summarise themes* adds one Workers AI sentence, no names in the prompt).
+  admins and owners only, shown to everyone; a **digest** of the open comments (counts by page and kind, open questions;
+  *Summarise themes* adds one Workers AI sentence, no names in the prompt). The flow: In review → Changes requested → a
+  designer uploads a new version (Manage asset; open comments are carried forward) → In review → Approved → **Publish**.
+- **Publish** (owners, only when Approved; one confirmed step, which lists comments still open or in progress and needs
+  *Publish anyway* for them, recorded): *"Publishing makes the approved version the official asset: everyone can see it
+  and download it by the normal rules, and feedback on it closes (comments stay as read-only history)."* The feedback
+  tool freezes the review (who approved, who published, when, which version, how many were open), then this library
+  publishes the asset (`POST /api/assets/:id/status { action: 'publish_review', version, forced }`: owners only, the
+  approved version must still be current, draft → published, open-for-feedback off, audited `asset.publish_review`). The
+  strip shows *"Published by X on date (version n)"*; if the second step failed, owners get *Finish publishing*.
+  **Reopen review** (owners) starts a new round. A draft open for feedback is no longer published with *Approve &
+  publish* by Brand admins (403): its review does that.
 - **Versions**: every comment keeps the version it was left on. The asset API returns `review.versions` (newest first,
   each with its pages): page files can name their version (`asset_files.meta.version`); older versions without page
   images use their preview, for people who may see older versions (editors, Brand admins, owners).
@@ -489,7 +506,8 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 - **Sample library**: the seed's collections, the six wordmark colourways and the two typefaces (`scripts/seed-data.mjs`,
   shared with `scripts/seed.mjs`; files from `public/brand`), plus small generated samples across the three verticals (photos, decks and flyers as one-page PDFs, social posts; one In review,
   one whose rights end in 7 days), and the **asset review demo** `smprevdemo` (a two-page SVG flyer with versions v1 and
-  v2; its fictional comments, reactions, question, mention and review state are seeded in the feedback tool's twin by
+  v2, **Approved**, with assigned, in-progress and won't-change comments, so an owner can try Publish) and `smprevdemob`
+  (option B, **Changes requested**); their fictional comments, reactions, question, mention and review states are seeded in the feedback tool's twin by
   `POST /__staging/seed-review`, which `npm run seed:staging` calls too). Never production files. `npm run seed:staging` (needs a CI key) empties staging and
   loads it again.
 - **Test people** (`src/test-people.js`): Val Viewer, Colin Contributor, Bea Brand-admin, Oscar Owner (a D1 owner).

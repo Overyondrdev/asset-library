@@ -132,3 +132,26 @@ test('the catalogue lists page images for the compare view (only of assets the p
   const own = (await call(env, worker, '/api/catalog', { as: CONTRIB })).data.assets.find((x) => x.id === plain);
   assert.equal(own ? own.pages : undefined, undefined);
 });
+
+test('asset review: an owner publishes the approved version from the review; Brand admins can\'t publish a draft under review', async () => {
+  const { env, id } = await setup();
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: true } });
+  const vid = env.DB.sqlite.prepare('SELECT current_version_id AS v FROM assets WHERE id = ?').get(id).v;
+  const pub = (as, body) => call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as, body: { action: 'publish_review', ...body } });
+  // Under review: Approve & publish is the owners' (through the review), not the Brand admins'.
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'approve' } })).status, 403);
+  assert.equal((await pub(ADMIN, { version: vid })).status, 403);
+  assert.equal((await pub(CONTRIB, { version: vid })).status, 403);
+  assert.equal((await pub(OWNER, { version: 'v_other' })).status, 409, 'a newer version than the approved one');
+  const r = await pub(OWNER, { version: vid, forced: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.status, 'published');
+  const a = env.DB.sqlite.prepare('SELECT status, feedback_open, published_by FROM assets WHERE id = ?').get(id);
+  assert.deepEqual({ ...a }, { status: 'published', feedback_open: null, published_by: OWNER });
+  const audit = env.DB.sqlite.prepare("SELECT detail FROM audit WHERE action = 'asset.publish_review' AND target = ?").get(id);
+  assert.deepEqual(JSON.parse(audit.detail), { from: 'draft', to: 'published', version: vid, via: 'review', forced: true });
+  // Viewers now see it and can download it by the normal rules.
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { as: STAFF })).data.can.download, true);
+  // Publishing again (e.g. "Finish publishing") is harmless.
+  assert.equal((await pub(OWNER, { version: vid })).data.status, 'published');
+});

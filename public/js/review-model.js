@@ -2,15 +2,19 @@
 // check them. README "Asset review". Coordinates are 0..1 of a page image; screen positions are pixels.
 
 export const CLOSED = ['done', 'wont_do', 'later', 'rejected', 'already_fixed'];
-export const STATUS = { new: 'Open', reviewing: 'Open', agreed: 'Agreed', planned: 'Planned', done: 'Resolved', wont_do: 'Denied', later: 'Later',
+export const STATUS = { new: 'Open', reviewing: 'Open', agreed: 'Agreed', planned: 'Planned', in_progress: 'In progress', done: 'Done', wont_do: 'Won’t change', later: 'Later',
   implementing: 'Being built', rejected: 'Closed', already_fixed: 'Already fixed' };
 // What a comment is about. Stored as the feedback tool's types (design, content, question, praise, idea).
 export const KINDS = [
   ['design', 'Change'], ['content', 'Wording'], ['question', 'Question'], ['idea', 'Idea'], ['praise', 'Praise'],
 ];
 export const KIND_LABEL = { ...Object.fromEntries(KINDS), bug: 'Problem', other: 'Other' };
-export const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['questions', 'Questions'], ['resolved', 'Resolved'], ['all', 'All']];
+export const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['assigned', 'For me'], ['questions', 'Questions'], ['resolved', 'Resolved'], ['all', 'All']];
 export const REVIEW_STATES = [['in_review', 'In review'], ['changes_requested', 'Changes requested'], ['approved', 'Approved']];
+/** What Publish means (shown in the confirmation and as help; README "Asset review"). */
+export const PUBLISH_MEANS = 'Publishing makes the approved version the official asset: everyone can see it and download it by the normal rules, and feedback on it closes (comments stay as read-only history).';
+/** The comments Publish asks about: still open or in progress. Pure. */
+export const stillOpen = (items) => items.filter((it) => isOpen(it));
 export const isOpen = (it) => !CLOSED.includes(it.status);
 
 /** Twelve avatar colours on the brand's palette, all readable with white initials (WCAG AA for 13 px bold). */
@@ -33,6 +37,7 @@ export function filterItems(items, filter = 'open', person = '') {
     if (person && it.author_name !== person) return false;
     if (filter === 'open') return isOpen(it);
     if (filter === 'mine') return it.mine;
+    if (filter === 'assigned') return !!it.assigned_to_me && isOpen(it);
     if (filter === 'questions') return isOpen(it) && (it.awaiting_author || it.type === 'question');
     if (filter === 'resolved') return !isOpen(it);
     return true;
@@ -172,7 +177,7 @@ export const markerSpot = (a) => ({ x: a.x, y: a.y });
 export function markerLabel(it, n) {
   const first = String(it.message || '').replace(/\s+/g, ' ').trim();
   const short = first.length > 60 ? `${first.slice(0, 59)}…` : first;
-  const state = isOpen(it) ? (it.awaiting_author && it.mine ? 'question for you' : 'open') : (STATUS[it.status] || it.status).toLowerCase();
+  const state = isOpen(it) ? (it.assigned_to_me ? 'assigned to you' : it.awaiting_author && it.mine ? 'question for you' : it.status === 'in_progress' ? 'in progress' : 'open') : (STATUS[it.status] || it.status).toLowerCase();
   const r = it.reactions || {};
   const agree = r.agree ? `, ${r.agree} agree` : '';
   return `Comment ${n} by ${it.author_name || 'a colleague'}${it.anchor ? `, page ${it.anchor.page || 1}` : ''}, ${state}${agree}: “${short}”`;

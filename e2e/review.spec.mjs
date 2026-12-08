@@ -2,10 +2,11 @@
 // viewer, the feedback tool's twin (staging-feedback) keeps the comments. Fictional people and comments only: the demo
 // flyer `smprevdemo` (two pages, v1 and v2) and its comments (yondr-feedback REVIEW_DEMO, POST /__staging/seed-review).
 //   avatars and a stack → hover preview → click near existing comments: "Comments near here" with Agree → click to
-//   comment elsewhere (it is at that spot after a reload) → a regular user sees only their own (and a thread they were
-//   mentioned in) → reply and a question, answered by the author → resolve → filters → versions: v1, carry forward,
-//   compare → review state → the keyboard path → phones (panel and composer as bottom sheets) → the feedback tool
-//   unreachable → the layout check at 375, 768, 1280.
+//   comment elsewhere (it is at that spot after a reload) → everyone sees everyone's comments (the default visibility);
+//   "own" still filters → reply and a question, answered by the author → resolve → filters → versions: v1, carry
+//   forward, compare → Assign to…, In progress, Done, Won't change → the keyboard path → phones → Publish (owners, only
+//   when Approved, the open-comment check; then read-only) and Reopen review → the second demo in Changes requested →
+//   the feedback tool unreachable → the layout check at 375, 768, 1280.
 // Needs a CI key on BOTH twins: STAGING_TEST_SESSION_KEY (this library) and FEEDBACK_STAGING_TEST_SESSION_KEY (the
 // feedback tool; defaults to the same key). Skipped when the feedback twin doesn't accept it.
 // REVIEW_SHOTS=<dir> saves screenshots of each state (deviceScaleFactor 2).
@@ -77,12 +78,14 @@ test('a Brand admin sees avatars on the asset, a stack where comments are close,
   await open(page);
   // The site's feedback tab steps aside on asset pages; "Feedback about this site" is in the toolbar's More menu.
   await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('no-fb-tab'))).toBe(true);
-  await expect(page.locator('[data-rv-strip]')).toContainText('Changes requested');
-  await expect(page.locator('[data-rv-strip]')).toContainText('Headline spacing on page 1');
+  await expect(page.locator('[data-rv-strip]')).toContainText('Approved');
+  await expect(page.locator('[data-rv-strip]')).toContainText('Approved by Bea B.');
+  // Brand admins approve; only owners publish.
+  await expect(page.locator('[data-publish]')).toHaveCount(0);
   await expect(page.locator('[data-rv-strip] .rv-digest')).toContainText(/\d+ open: /);
   // Page 1 of v2: the three headline comments form a stack (or two), the date block and the school logo (carried from v1).
   await expect(page.locator('[data-stack]')).toHaveCount(1);
-  await expect(page.locator('[data-stack]')).toContainText('3');
+  await expect(page.locator('[data-stack]')).toContainText('2');
   await expect(page.locator('[data-stack]')).toHaveAttribute('aria-label', /comments here, by /);
   await expect(marker(page, ids.date)).toHaveAttribute('aria-label', /Comment \d+ by Colin C\., page 1, open/);
   await expect(marker(page, ids.school)).toBeVisible();
@@ -119,7 +122,7 @@ test('clicking near existing comments offers them first, with Agree; agreeing co
   await onAsset(page, 0.32, 0.215);
   await expect(pop(page)).toBeVisible();
   await expect(pop(page).getByRole('heading', { name: 'Comments near here' })).toBeVisible();
-  const oscar = pop(page).locator('.rv-near-it').filter({ hasText: 'Try the lighter weight' });
+  const oscar = pop(page).locator('.rv-near-it').filter({ hasText: 'The headline sits too close' });
   await expect(oscar).toBeVisible();
   const agree = oscar.getByRole('button', { name: /^Agree/ });
   await expect(agree).toHaveAttribute('aria-pressed', 'true'); // Bea already agreed (seed)
@@ -127,7 +130,8 @@ test('clicking near existing comments offers them first, with Agree; agreeing co
   await expect(oscar.getByRole('button', { name: /^Agree/ })).toHaveAttribute('aria-pressed', 'false');
   await oscar.getByRole('button', { name: /^Agree/ }).click();
   await expect(oscar.getByRole('button', { name: /^Agree/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(oscar).toContainText('Agree: You');
+  await expect(oscar).toContainText(/Agree: [^·]*You/);
+  await expect(pop(page).locator('.rv-near-it').filter({ hasText: 'Try the lighter weight' })).toHaveCount(0); // closed (Won't change)
   await shot(page, '04-comments-near-here-with-agree', viewer(page));
   // Escape cancels the new comment; nothing was posted.
   await page.keyboard.press('Escape');
@@ -136,16 +140,16 @@ test('clicking near existing comments offers them first, with Agree; agreeing co
 });
 
 let valId;
-test('a Viewer clicks the asset to comment; it is at that spot after a reload; others\' comments stay hidden', async ({ browser }) => {
+test('a Viewer sees everyone\'s comments, clicks the asset to comment, and it is at that spot after a reload', async ({ browser }) => {
   const page = await pageAs(browser, P.viewer);
   await open(page);
-  // Val sees her own open comment only (the resolved typo is under Resolved); no stack, no one else's markers.
-  await expect(page.locator('[data-mk]')).toHaveCount(1);
-  await expect(marker(page, ids.headline)).toBeVisible();
-  await expect(marker(page, ids.date)).toHaveCount(0);
-  await expect(page.locator('[data-rv-strip]')).toContainText('Changes requested');
-  await expect(page.locator('[data-rv-strip] .rv-digest')).toHaveCount(0);
-  await expect(panel(page)).toContainText('You see your own comments');
+  // Visibility "everyone" (owner's decision, 7 Dec 2026): Val sees everyone's comments, not only hers.
+  await expect(marker(page, ids.date)).toBeVisible();
+  await expect(page.locator('[data-stack]')).toHaveCount(1);
+  await expect(panel(page)).toContainText('Everyone signed in sees all comments on this asset.');
+  await expect(page.locator('[data-rv-strip]')).toContainText('Approved');
+  await expect(page.locator('[data-set-state]')).toHaveCount(0); // only Brand admins and owners set the review state
+  await expect(page.locator('[data-publish]')).toHaveCount(0);
   await onAsset(page, 0.62, 0.55);
   await expect(pop(page).getByRole('heading', { name: 'New comment' })).toBeVisible();
   await pop(page).getByRole('radio', { name: 'Wording' }).click();
@@ -162,20 +166,30 @@ test('a Viewer clicks the asset to comment; it is at that spot after a reload; o
   // The marker's sharp corner (bottom-left) is the spot.
   expect(Math.abs((b.x - s.x) / s.width - 0.62)).toBeLessThan(0.01);
   expect(Math.abs((b.y + b.height - s.y) / s.height - 0.55)).toBeLessThan(0.01);
-  // The API never sends someone else's thread.
-  expect((await page.context().request.get(`${FEEDBACK}/api/feedback/${ids.date}`)).status()).toBe(404);
+  expect((await page.context().request.get(`${FEEDBACK}/api/feedback/${ids.date}`)).status()).toBe(200);
+  // Approving is for Brand admins and owners, enforced by the API.
+  const r = await page.context().request.post(`${FEEDBACK}/api/reviews`, { headers: { origin: BASE, 'x-yondr-feedback': '1' }, data: { project: 'assets', asset: DEMO.id, state: 'approved' } });
+  expect(r.status()).toBe(403);
   await page.context().close();
 });
 
-test('a regular user sees their own threads and one they were @mentioned in, nothing else', async ({ browser }) => {
+test('the "own" visibility (the later hierarchy) still filters: a regular user then sees their own, mentioned and assigned threads', async ({ browser }) => {
+  const owner = await pageAs(browser, P.owner);
+  const setVis = (v) => owner.context().request.fetch(`${FEEDBACK}/api/settings`, { method: 'PATCH', headers: { origin: FEEDBACK, 'x-yondr-feedback': '1' }, data: { review_visibility_assets: v } });
+  expect((await setVis('own')).status()).toBe(200);
   const page = await pageAs(browser, P.contributor);
   await open(page);
   await panel(page).getByRole('radio', { name: 'All' }).click();
-  const ents = panel(page).locator('[data-ent]');
-  const shown = (await ents.evaluateAll((els) => els.map((e) => Number(e.dataset.ent)))).sort((a, b) => a - b);
+  const shown = (await panel(page).locator('[data-ent]').evaluateAll((els) => els.map((e) => Number(e.dataset.ent)))).sort((a, b) => a - b);
   expect(shown).toEqual([ids.date, ids.phone, ids.school].sort((a, b) => a - b));
   expect(shown).not.toContain(valId);
+  expect((await setVis('everyone')).status()).toBe(200);
+  await page.reload();
+  await open(page);
+  await panel(page).getByRole('radio', { name: 'All' }).click();
+  await expect(panel(page).locator(`[data-ent="${valId}"]`)).toBeVisible();
   await page.context().close();
+  await owner.context().close();
 });
 
 test('a Brand admin asks the author a question in the thread; the author sees "Question for you" and answers', async ({ browser }) => {
@@ -202,7 +216,7 @@ test('a Brand admin asks the author a question in the thread; the author sees "Q
   await expect(pop(page).locator('.rv-replies li').last()).toContainText('Save your place” is better');
   // The author resolves their own comment: it leaves Open and shows under Resolved.
   await pop(page).getByRole('button', { name: 'Resolve' }).click();
-  await expect(pop(page)).toContainText('Resolved');
+  await expect(pop(page).locator('.rv-pop-head .rv-st')).toHaveText('Done');
   await page.keyboard.press('Escape');
   await expect(marker(page, valId)).toHaveCount(0);
   await panel(page).getByRole('radio', { name: 'Resolved' }).click();
@@ -217,7 +231,7 @@ test('filters: Open, Mine, Questions, Resolved, All, and a person; markers follo
   const all = await (async () => { await panel(page).getByRole('radio', { name: 'All' }).click(); return count(); })();
   expect(all).toBe(12);
   await panel(page).getByRole('radio', { name: 'Resolved' }).click();
-  expect(await count()).toBe(2);
+  expect(await count()).toBe(4); // the typo, the praise, Won't change, Val's
   await panel(page).getByRole('radio', { name: 'Mine' }).click();
   await expect(panel(page).locator('[data-ent]')).toHaveCount(1); // Bea's clear-space comment
   await panel(page).getByRole('radio', { name: 'Questions' }).click();
@@ -265,8 +279,47 @@ test('versions: v1 shows what was left on v1; carry an older comment forward; co
   await page.context().close();
 });
 
-test('an owner draws an arrow to comment; an owner decision is right there; the review state turns Approved for everyone', async ({ browser }) => {
-  let page = await pageAs(browser, P.owner);
+test('Assign to…: the brand team assigns, the assignee is emailed and sees it "For me"; In progress, Done; Won\'t change needs a reason', async ({ browser }) => {
+  let page = await pageAs(browser, P.admin);
+  await open(page, `?comment=${ids.date}`);
+  await expect(pop(page)).toContainText('The date and time block');
+  await pop(page).getByLabel('Assign to').fill(P.contributor);
+  await pop(page).getByRole('button', { name: 'Assign', exact: true }).click();
+  await expect(pop(page).locator('.rv-assigned')).toContainText('Assigned to Colin C.');
+  await shot(page, 'v2-assignment', viewer(page));
+  const ctx = await pwRequest.newContext({ ...proxy });
+  await expect.poll(async () => ((await (await ctx.get(`${FEEDBACK}/__staging/outbox.json`, { headers: { 'x-staging-key': FKEY } })).json()).emails || [])
+    .filter((m) => m.to_email === P.contributor && /assigned you a comment on Sample flyer: Review demo/.test(m.subject)).length).toBe(1);
+  await ctx.dispose();
+  // Won't change: a reason is required, and the author sees it.
+  await panel(page).getByRole('radio', { name: 'All' }).click();
+  await panel(page).locator(`[data-ent="${ids.overall}"]`).click();
+  await pop(page).getByRole('button', { name: 'Won’t change…' }).click();
+  await pop(page).getByLabel('Why won’t it change?').fill('We are keeping this calmer layout for every option.');
+  await pop(page).locator('[data-wont-form]').getByRole('button', { name: 'Won’t change' }).click();
+  await expect(pop(page).locator('.rv-pop-head .rv-st')).toHaveText('Won’t change');
+  await expect(pop(page).locator('.rv-replies li').last()).toContainText('Won’t change: We are keeping this calmer layout');
+  await page.context().close();
+
+  page = await pageAs(browser, P.contributor);
+  await open(page);
+  await panel(page).getByRole('radio', { name: 'For me' }).click();
+  const mine = (await panel(page).locator('[data-ent]').evaluateAll((els) => els.map((e) => Number(e.dataset.ent)))).sort((a, b) => a - b);
+  expect(mine).toEqual([ids.date, ids.phone].sort((a, b) => a - b));
+  await expect(panel(page).locator(`[data-ent="${ids.date}"]`)).toContainText('Assigned to you');
+  await panel(page).locator(`[data-ent="${ids.date}"]`).click();
+  await expect(pop(page).locator('.rv-assigned')).toContainText('Assigned to you');
+  await expect(pop(page).getByRole('button', { name: 'Won’t change…' })).toHaveCount(0); // the brand team's call
+  await pop(page).getByRole('button', { name: 'In progress' }).click();
+  await expect(pop(page).locator('.rv-pop-head .rv-st').first()).toHaveText('In progress');
+  await shot(page, 'v2-states-in-progress', viewer(page));
+  await pop(page).getByRole('button', { name: 'Done' }).click();
+  await expect(pop(page).locator('.rv-pop-head .rv-st').first()).toHaveText('Done');
+  await page.context().close();
+});
+
+test('an owner draws an arrow to comment; the shape shows only while its thread is open', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner);
   await open(page);
   await page.keyboard.press('l');
   await expect(page.getByRole('button', { name: 'Arrow (L)' })).toHaveAttribute('aria-pressed', 'true');
@@ -275,26 +328,10 @@ test('an owner draws an arrow to comment; an owner decision is right there; the 
   await pop(page).getByLabel('Your comment').fill('Oscar: the intro paragraph could be shorter.');
   await pop(page).getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(pop(page)).toContainText('Arrow on Page 1');
-  await expect(page.locator('.rv-arrow')).toHaveCount(1); // shapes show only while the thread is open
-  await expect(pop(page).getByText('Owner decision')).toBeVisible();
-  await expect(pop(page).getByRole('button', { name: 'Implement' })).toBeVisible();
-  await pop(page).getByRole('button', { name: 'Later' }).click();
-  await pop(page).getByRole('button', { name: 'Park for later' }).click();
-  await expect(page.getByText('Parked for later.').first()).toBeVisible();
+  await expect(page.locator('.rv-arrow')).toHaveCount(1);
+  await expect(pop(page).getByText('Owner decision')).toHaveCount(0); // asset comments are handled by people
   await page.keyboard.press('Escape');
   await expect(page.locator('.rv-arrow')).toHaveCount(0);
-  // The review state.
-  await page.locator('[data-set-state]').click();
-  await page.locator('[data-stateform]').getByRole('radio', { name: 'Approved' }).click();
-  await page.locator('[data-stateform]').getByLabel('Summary').fill('Approved with the headline change; ready to publish.');
-  await page.locator('[data-stateform]').getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('[data-rv-strip]')).toHaveClass(/st-approved/);
-  await shot(page, '09-review-state-approved', page.locator('[data-rv-strip]'));
-  await page.context().close();
-  page = await pageAs(browser, P.viewer);
-  await open(page);
-  await expect(page.locator('[data-rv-strip]')).toContainText('Approved');
-  await expect(page.locator('[data-rv-strip]')).toContainText('ready to publish');
   await page.context().close();
 });
 
@@ -334,19 +371,77 @@ test('phones: the panel and the composer are bottom sheets; markers stay tappabl
   await expect(panel(page)).toBeVisible();
   await expectCleanLayout(page, 'review panel sheet at 375', NO_TAB);
   await shot(page, '11-phone-panel-sheet');
-  await panel(page).locator(`[data-ent="${ids.date}"]`).click();
+  await panel(page).locator(`[data-ent="${ids.qr}"]`).click();
   await expect(panel(page)).toBeHidden();
   await expect(pop(page)).toBeVisible();
   const sheet = await pop(page).boundingBox();
   expect(Math.round(sheet.x)).toBe(0);
   expect(Math.round(sheet.width)).toBe(375);
   // The spot stays visible above the sheet.
-  const mk = await marker(page, ids.date).boundingBox();
+  const mk = await marker(page, ids.qr).boundingBox();
   expect(mk.y + mk.height).toBeLessThan(sheet.y);
   await shot(page, '12-phone-thread-sheet');
   await page.keyboard.press('Escape');
-  const t = await marker(page, ids.date).boundingBox();
+  const t = await marker(page, ids.qr).boundingBox();
   expect(t.width).toBeGreaterThanOrEqual(30);
+  await page.context().close();
+});
+
+test('Publish: owners only, only when Approved; open comments need "Publish anyway"; then published and read-only; Reopen review', async ({ browser }) => {
+  let page = await pageAs(browser, P.owner);
+  await open(page);
+  await page.locator('[data-rv-strip] [data-publish]').click();
+  const dlg = page.getByRole('dialog', { name: /Publish Sample flyer: Review demo/ });
+  await expect(dlg).toContainText('Publishing makes the approved version the official asset');
+  await expect(dlg).toContainText(/comments? (is|are) still open or in progress/);
+  const go = dlg.getByRole('button', { name: 'Publish', exact: true });
+  await expect(go).toBeDisabled();
+  await shot(page, 'v2-publish-confirmation');
+  await dlg.getByLabel(/Publish anyway/).check();
+  await go.click();
+  await expect(page.locator('[data-rv-strip]')).toContainText(/Published by Oscar O\. on .* \(version 2\)/);
+  await expect(page.locator('[data-rv-strip]')).toContainText(/published with \d+ comments? still open/);
+  await expect(page.locator('[data-rv-notice]')).toContainText('feedback on this asset is closed');
+  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
+  const lib = await (await page.context().request.get(`/api/assets/${DEMO.id}`)).json();
+  expect(lib.asset.status).toBe('published');
+  expect(lib.asset.feedback_open).toBeFalsy();
+  await shot(page, 'v2-published-view', viewer(page));
+  await page.context().close();
+
+  // Everyone: the official asset (downloadable), its comments as read-only history.
+  page = await pageAs(browser, P.viewer);
+  await open(page);
+  await expect(page.locator('[data-rv-strip]')).toContainText('Published by Oscar O.');
+  await expect(page.locator('[data-feedback-draft]')).toHaveCount(0);
+  await expect(page.locator('[data-not-approved]')).toHaveCount(0); // downloadable by the normal rules
+  await expect(page.locator('#dl-panel [data-fdl], #dl-panel button.primary').first()).toBeVisible();
+  await panel(page).getByRole('radio', { name: 'All' }).click();
+  await panel(page).locator(`[data-ent="${ids.headline}"]`).click();
+  await expect(pop(page)).toContainText('Read-only: this asset was published');
+  await expect(pop(page).getByLabel('Your answer')).toHaveCount(0);
+  await shot(page, 'v2-published-thread-read-only', viewer(page));
+  const late = await page.context().request.post(`${FEEDBACK}/api/feedback/${ids.headline}/comments`, { headers: { origin: BASE, 'x-yondr-feedback': '1' }, data: { body: 'late' } });
+  expect(late.status()).toBe(409);
+  await page.context().close();
+
+  // Reopen review (owners): a new round; the asset stays published.
+  page = await pageAs(browser, P.owner);
+  await open(page);
+  await page.locator('[data-reopen]').click();
+  await page.getByRole('dialog', { name: 'Start a new review round?' }).getByRole('button', { name: 'Reopen review' }).click();
+  await expect(page.locator('[data-rv-strip] .rv-state')).toHaveText('In review');
+  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeEnabled();
+  await page.context().close();
+});
+
+test('the second demo is in Changes requested: the next step is a new version from a designer', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin);
+  await page.goto('/a/smprevdemob');
+  await expect(page.locator('[data-rv-strip]')).toContainText('Changes requested');
+  await expect(page.locator('[data-rv-strip]')).toContainText('a designer uploads a new version');
+  await expect(page.locator('[data-mk], [data-stack]').first()).toBeVisible();
+  await shot(page, 'v2-changes-requested', page.locator('[data-review]'));
   await page.context().close();
 });
 

@@ -671,7 +671,10 @@ html.no-fb-tab { --tab-room: 0px; }
 .st-approved .rv-state { background: var(--ok); color: var(--white); }
 .rv-sum { font-weight: 600; color: var(--ink); min-width: 0; }
 .rv-by { display: inline-flex; align-items: center; gap: 6px; color: var(--moss); }
-.rv-strip .btn { margin-left: auto; }
+.rv-strip-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.rv-flow { margin: 0; color: var(--moss); }
+.st-published { border-color: #b8dd9a; background: var(--ok-bg); }
+.st-published .rv-state { background: var(--forest); color: var(--lichen); }
 .rv-digest { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--moss); }
 .rv-ai { display: inline-flex; align-items: center; gap: 5px; color: var(--forest); font-weight: 600; }
 .rv-stateform { display: grid; gap: 8px; padding-top: 6px; border-top: 1px solid var(--mist); }
@@ -769,7 +772,21 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .rv-st { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font: 700 11px/1.6 var(--text); letter-spacing: .02em; background: var(--mist); color: var(--forest); white-space: nowrap; }
 .rv-st.st-q { background: var(--lichen); color: var(--forest); }
 .rv-st.st-done, .rv-st.st-already_fixed { background: var(--ok-bg); color: var(--ok); }
-.rv-st.st-wont_do, .rv-st.st-rejected { background: var(--danger-bg); color: var(--danger); }
+.rv-st.st-wont_do { background: #ececec; color: #4a4a4a; }
+.rv-st.st-rejected { background: var(--danger-bg); color: var(--danger); }
+.rv-st.st-in_progress { background: #dce8ff; color: #1d3f8a; }
+.rv-st.st-me { background: var(--forest); color: var(--lichen); }
+.rv-assigned { display: flex; align-items: center; gap: 6px; color: var(--forest); }
+.rv-assign { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--mist); }
+.rv-assign-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.rv-assign-row .input { flex: 1 1 160px; min-width: 0; }
+.rv-ent-as { display: inline-flex; align-items: center; gap: 4px; }
+.rv-frozen { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--paper); }
+.rv-pub-open { padding: 10px 12px; border-radius: 12px; background: var(--warn-bg); color: var(--warn); margin-bottom: 10px; }
+.rv-pub-open p { margin: 0 0 6px; }
+.rv-pub-open ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.rv-pub-open li { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; }
+.rv-pub-open li > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
 .rv-st.st-later, .rv-st.st-implementing, .rv-st.st-planned { background: var(--offwhite); color: var(--moss); }
 .rv-pop { position: absolute; z-index: 7; width: 360px; max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow: auto; overscroll-behavior: contain; padding: 14px 16px 16px;
   border-radius: 18px; background: var(--white); color: var(--ink); box-shadow: 0 24px 60px -20px rgb(28 48 11 / .6), 0 0 0 1px var(--mist); }
@@ -862,7 +879,7 @@ html.rv-noscroll { overflow: hidden; }
   .rv-panes.is-compare .rv-canvas { height: calc(var(--rv-h) / 2 + 40px); }
   .rv-pop { position: fixed; left: 0; right: 0; bottom: 0; top: auto !important; width: auto; max-width: none; max-height: 70dvh; z-index: 70; border-radius: 20px 20px 0 0; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
   .rv-peek { display: none; }
-  .rv-strip .btn { margin-left: 0; }
+  .rv-strip-acts { margin-left: 0; }
 }
 /* The toolbar fits the viewer it floats on: fewer controls as the viewer gets narrower (the rest are in More). */
 @container rvstage (max-width: 900px) {

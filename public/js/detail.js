@@ -109,7 +109,13 @@ export async function assetView(main, id) {
   const root = $('[data-view-root]', main);
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
-  const rv = reviewable ? mountReview($('[data-rv-host]', root), d, { siteFeedback: openSiteFeedback }) : null;
+  const rv = reviewable ? mountReview($('[data-rv-host]', root), d, {
+    siteFeedback: openSiteFeedback,
+    // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
+    publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
+    afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },
+    assetStatus: () => a.status,
+  }) : null;
 
   // Stage background
   const stage = $('[data-stage]', root);
@@ -213,7 +219,8 @@ export function workflowActions(d, { manage = false } = {}) {
   if (c.submit) out.push(['submit', 'Submit for review']);
   if (c.withdraw && !c.publish) out.push(['withdraw', 'Withdraw']);
   // With "Require review before publishing" on (owner setting), drafts are submitted first; only In review is approved.
-  if (c.publish && (a.status === 'review' || (a.status === 'draft' && !d.review_required))) out.push(['approve', 'Approve & publish']);
+  // Drafts open for feedback are published from the review strip (owners, once Approved; README "Asset review").
+  if (c.publish && !a.feedback_open && (a.status === 'review' || (a.status === 'draft' && !d.review_required))) out.push(['approve', 'Approve & publish']);
   if (c.publish && a.status === 'review') out.push(['return', 'Return to draft']);
   if (manage && c.archive && a.status === 'published') out.push(['unpublish', 'Unpublish']);
   if (manage && c.archive && a.status === 'archived') out.push(['restore', 'Restore to draft']);

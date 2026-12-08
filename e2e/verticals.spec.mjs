@@ -22,9 +22,9 @@ test('first visit: pick a vertical, jump to a quick type, open an asset, copy it
   await expect(page.getByRole('button', { name: 'Vertical: Education. Change' })).toBeVisible();
 
   // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there. Flyers: the parent
-  // evening, the draft for feedback and the asset review demo.
+  // evening, the draft for feedback and the two asset review demos.
   const quick = page.getByRole('navigation', { name: 'Jump to a type' });
-  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*3$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
+  await expect(quick.getByRole('link')).toHaveText([/^Logos\s*6$/, /^Decks\s*1$/, /^Flyers\s*4$/, /^Videos/, /^Photography\s*\d+$/, /^Social\s*1$/, /^Fonts\s*2$/, /^Colours\s*4$/]);
   await expect(quick.getByRole('link', { name: 'Videos (none yet)' })).toHaveClass(/is-empty/);
 
   await quick.getByRole('link', { name: /^Decks/ }).click();

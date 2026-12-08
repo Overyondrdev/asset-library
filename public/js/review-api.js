@@ -48,6 +48,11 @@ export const review = {
   react: (id, value) => fb(`feedback/${id}/reaction`, { method: 'POST', body: { value } }),
   patch: (id, body) => fb(`feedback/${id}`, { method: 'PATCH', body }),
   decide: (id, body) => fb(`feedback/${id}/decision`, { method: 'POST', body }),
+  // The human workflow for asset comments (yondr-feedback src/workflow.js).
+  state: (id, body) => fb(`feedback/${id}/state`, { method: 'POST', body }),
+  assign: (id, email) => fb(`feedback/${id}/assign`, { method: 'POST', body: { email } }),
+  publish: (asset, body) => fb('reviews/publish', { method: 'POST', body: { project: 'assets', asset, ...body } }),
+  reopen: (asset, version) => fb('reviews/reopen', { method: 'POST', body: { project: 'assets', asset, version } }),
   setState: (asset, body) => fb('reviews', { method: 'POST', body: { project: 'assets', asset, ...body } }),
   digest: (asset) => fb('reviews/digest', { method: 'POST', body: { project: 'assets', asset } }),
 };

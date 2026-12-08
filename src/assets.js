@@ -455,9 +455,40 @@ async function transition(env, user, a, action, note, { requireReview = false, o
   return t.to;
 }
 
+/**
+ * Publish from the asset review (README "Asset review"; owner's decision, 7 Dec 2026: "Only admins and owners can
+ * approve. Owners can publish"). Owners only. The feedback tool has already checked that the review is Approved and
+ * frozen it; here the approved version becomes the official asset: published (visible to viewers, downloadable by the
+ * normal rules) and no longer open for feedback. Audited with the version and whether open comments were published anyway.
+ */
+async function publishReview(env, user, a, b) {
+  if (user.role !== 'owner') throw forbidden('Only owners can publish.');
+  const version = str(b.version, 80);
+  if (!a.current_version_id || (version && version !== a.current_version_id)) throw new HttpError(409, 'A newer version was uploaded after the approval. Approve the current version first.');
+  const now = nowIso();
+  const detail = { from: a.status, to: 'published', version: a.current_version_id, via: 'review', forced: b.forced === true || undefined };
+  if (a.status === 'published') {
+    if (a.feedback_open) await env.DB.prepare('UPDATE assets SET feedback_open = NULL, updated_by = ?, updated_at = ? WHERE id = ?').bind(user.email, now, a.id).run();
+    await audit(env.DB, user.email, 'asset.publish_review', a.id, detail);
+    return 'published';
+  }
+  if (!['draft', 'review'].includes(a.status)) throw bad(`A ${a.status} asset can't be published.`);
+  await env.DB.prepare('UPDATE assets SET status = ?, published_at = ?, published_by = ?, feedback_open = NULL, updated_by = ?, updated_at = ? WHERE id = ?')
+    .bind('published', now, user.email, user.email, now, a.id).run();
+  await audit(env.DB, user.email, 'asset.publish_review', a.id, detail);
+  return 'published';
+}
+
 export async function changeStatus(env, user, id, b, ctx) {
   const a = await loadVisible(env, user, id);
   const action = str(b.action, 20);
+  if (action === 'publish_review') {
+    const status = await publishReview(env, user, a, b);
+    if (a.status !== 'published') await notifyTransitions(env, ctx, user, [{ asset: a, action: 'approve', note: '' }]);
+    return { status };
+  }
+  // A draft open for feedback is published from its review (owners; publish_review above), not by Approve & publish.
+  if (action === 'approve' && a.feedback_open && user.role !== 'owner') throw forbidden('This draft is under review: an owner publishes it once the review is Approved.');
   const pol = await policy(env);
   const status = await transition(env, user, a, action, b.note, { requireReview: pol.requireReview, ownerOnly: pol.ownerOnly });
   await notifyTransitions(env, ctx, user, [{ asset: a, action, note: str(b.note, 500) }]);
