@@ -2,7 +2,8 @@
 // ONE download panel with choices that suit the asset (logos: format, size, background, colourway; photos: format and
 // size; decks, flyers, video and other files: the file and any approved alternates; fonts: family ZIP, desktop or web
 // font, web embed code), one Download button and a plain summary of what you'll get. Also on the page: Copy link,
-// Add to my collection, Brand guidelines (a modal) and, for Brand admins and owners, a small "Manage" link. Versions,
+// Add to my collection and Brand guidelines (a modal). No Manage button (owner, 8 Dec 2026: "I don't think Manage as a
+// button is a useful option"): Brand admins and owners reach Manage asset from Review & manage, the menu, or the review's ⋯. Versions,
 // extra files and managing the asset live in Manage asset (Brand admins and owners; js/manage.js manageAssetView). Drafts and items in review keep
 // their review buttons in the status banner (the review queue). A draft open for feedback (README "Drafts open for
 // feedback") shows a banner with a Feedback button, all its pages, and "Not approved for use yet" instead of downloads
@@ -164,7 +165,6 @@ function titleActions(d) {
     <button type="button" class="btn" data-copylink="${d.share_path || assetPath(d.asset)}">${ICON.link} Copy link</button>
     <button type="button" class="btn" data-addmine>${ICON.bookmark} Add to my collection</button>
     <button type="button" class="btn" data-guidelines>${ICON.book} Brand guidelines</button>
-    ${d.can.manage ? html`<a class="btn ghost" href="/manage/asset/${d.asset.id}" data-link>${ICON.settings} Manage</a>` : ''}
   </div>`;
 }
 const guideButton = () => html`<button type="button" class="link" data-guidelines>See the brand guidelines</button>`;

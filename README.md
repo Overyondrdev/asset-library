@@ -57,8 +57,9 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection**, **Brand guidelines** and, for Brand admins and owners, a small **Manage**
-link. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
+Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
+2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
+**Review & manage** (each row's *Manage* link), the menu, or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
 Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
 "Manage this asset" are no longer on the asset page.
 
@@ -69,7 +70,7 @@ Withdraw, Approve & publish, Return to draft), so uploads and the review queue w
 (photos); a web preview for files without one; **Versions** (history, *Make current*, *Upload a new version*);
 **Extra files** (the approved alternates shown in the download panel; *Remove* archives, never deletes); this asset's
 **Brand guidelines** (shown to Brand admins; only owners add or edit them). `GET /api/manage/assets/<id>` answers 403 to
-anyone else. None of it is on the asset page, which has only the small *Manage* link.
+anyone else. None of it is on the asset page; the review's ⋯ menu links to it for Brand admins and owners.
 
 **Who manages assets** (owner's decision, Dec 2026: Brand admins and owners, off the asset page; `src/assets.js`
 `canManage` / `canEdit`). The owner setting **Who manages assets** (`asset_managers`, Settings & usage, audited) can
@@ -373,8 +374,8 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   round caps; the highlight in a soft amber. Escape, Cancel or a click outside cancel it; if text was typed it asks
   *Discard this comment?* first. The kind (Design, Wording, …) is a dropdown. After posting, the comment is selected.
 - **Tutorial**: five coach marks on the real UI (comment on the asset; see what others said; reply, ask or mention;
-  resolve, approve, publish; shortcuts) with Skip / Back / Next and the arrow keys; shown once per person (this
-  browser) and replayed from **Tutorial** in the toolbar.
+  resolve, approve, publish; the ⋯ menu for versions and shortcuts) with Skip / Back / Next and the arrow keys; shown
+  once per person (this browser) and replayed from **Tutorial** in the ⋯ menu.
 - **Markers are calm**: the author's initials on a stable colour (the directory has no photos) in a bubble whose corner
   is the exact spot, with the comment's number; a hover lift and, after a short pause, a light preview; a solid ring when
   selected. Nothing animates in a loop. Markers within 40 px merge into a **stack**; clicking it lists those comments at
@@ -401,10 +402,13 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   or *Assign*) that opens the directory picker inline. **⋯** has *Carry forward to v2*, *Place on the asset* (general
   comments), *Copy link to this comment* and, for feedback admins, *Open in the feedback dashboard*. One vocabulary
   everywhere: Open, In progress, Resolved, Won't change.
-- **Toolbar** under the asset, every option visible (no More menu; it wraps on narrow screens, two rows on phones):
-  **Comment C · Area A · Arrow L · Highlight P · Pan H** │ **− % +** │ **‹ page ›** │ **Show markup M** │ **Version ▾ ·
-  Compare** │ **Full screen F · Shortcuts ? · Tutorial** (and on narrow screens the comment count, which opens the
-  sheet). Tooltips show the shortcuts. Feedback about the site is in the site footer only, never in the review.
+- **Toolbar** under the asset (it wraps on narrow screens, two rows on phones): **Comment C · Area A · Arrow L ·
+  Highlight P · Pan H** │ **− % +** │ **‹ page ›** │ **Show markup M** │ **Full screen F** │ **⋯** (owner, 8 Dec 2026:
+  *"version selector, version compare, shortcuts and the tutorial should be in a triple dot sub menu"*): the versions
+  (v3 (current), v2, v1), **Compare versions**, **Keyboard shortcuts** (`?` still works), **Tutorial**, and for Brand
+  admins and owners **Manage this asset**. The ⋯ menu is the site's menu, keyboard operable (arrows, Escape returns to
+  ⋯). Viewing an older version shows a chip *Viewing v2 · Back to current*. On narrow screens the comment count opens
+  the sheet. Tooltips show the shortcuts. Feedback about the site is in the site footer only, never in the review.
 - **Zoom**: true scale (100 % = one image pixel per screen pixel). The % button is a menu: **Fit to screen** (default),
   **Fit width**, 50 %, 100 %, 200 %, 400 %; + and − step through them; Ctrl/⌘ + scroll and pinch zoom around the
   pointer; Space-drag or Pan moves. Markers keep their size. Published photos switch to their full-resolution web

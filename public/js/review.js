@@ -1240,6 +1240,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const pct = S.view ? Math.round(S.view.s * 100) : 100;
     const n = maxPages();
     const openCount = M.filterItems(S.items, 'open').length;
+    // The toolbar redraws as the view changes (zoom, image loads): an open menu stays open, focus stays put.
+    const keepMenu = openMenu && toolbar.contains(openMenu.m) ? (openMenu.m.dataset.ddPop || 'more') : null;
+    const keepFocus = focusKey(toolbar);
     const tb = (attrs, label, key, ic, extra = '') => html`<button type="button" class="rv-tb${extra}" ${raw(attrs)} title="${label}${key ? ` (${key})` : ''}" aria-label="${label}${key ? ` (${key})` : ''}"${key ? raw(` aria-keyshortcuts="${key}"`) : ''}>${raw(ic)}</button>`;
     render(toolbar, html`
       <div class="rv-tg rv-tools" role="group" aria-label="Tools">${TOOLS.map(([k, l, key, ic]) => html`<button type="button" class="rv-tb${S.tool === k ? ' is-on' : ''}" data-tool="${k}" aria-pressed="${String(S.tool === k)}" title="${l} (${key})" aria-label="${l} (${key})" aria-keyshortcuts="${key}"${k !== 'hand' && !writable() ? ' disabled' : ''}>${raw(ic)}</button>`)}</div>
@@ -1250,11 +1253,24 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <span class="rv-pg" aria-live="polite"><span class="rv-pgw">Page </span>${S.page} / ${n}</span>
         <button type="button" class="rv-tb" data-page="1" aria-label="Next page (])" title="Next page (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
       <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
-      ${versions.length > 1 ? html`<div class="rv-tg rv-ver" role="group" aria-label="Version">
-        ${dd('version', { label: html`v${vOf(S.version).version}${vOf(S.version).current ? html`<span class="rv-cur"> · current</span>` : ''}`, aria: `Version v${vOf(S.version).version}: choose a version`, items: versions.map((v) => [v.id, `v${v.version}${v.current ? ' · current' : ''}${v.note ? ` · ${snippet(v.note, 28)}` : ''}`]), value: S.version, onPick: chooseVersion, up: true, dark: true })}
-        ${tb(`data-compare aria-pressed="${String(S.compare)}"`, 'Compare versions side by side', '', I.compare, S.compare ? ' is-on' : '')}</div>` : ''}
-      <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}${tb('data-keys', 'Keyboard shortcuts', '?', I.keys)}${tb('data-tour', 'Tutorial', '', I.tour)}</div>
-      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open" title="Comments">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>`);
+      ${S.version !== current.id ? html`<div class="rv-tg rv-vchip-g"><span class="rv-vchip">Viewing v${vOf(S.version).version} · <button type="button" class="rv-vchip-back" data-back-current>Back to current</button></span></div>` : ''}
+      <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}</div>
+      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open" title="Comments">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>
+      <div class="rv-tg"><div class="menu rv-more">
+        <button type="button" class="rv-tb" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More: versions, compare, shortcuts, tutorial" title="More: versions, compare, shortcuts, tutorial">${raw(I.more)}</button>
+        <div class="menu-pop rv-ddpop rv-up" role="menu" aria-label="More" data-more-pop hidden>
+          ${versions.length > 1 ? html`<p class="rv-menu-h" role="presentation">Version</p>${versions.map((v) => html`<button type="button" role="menuitemradio" aria-checked="${String(v.id === S.version)}" data-setver="${v.id}"><span>v${v.version}${v.current ? ' (current)' : ''}${v.note ? html` <span class="muted small">· ${snippet(v.note, 26)}</span>` : ''}</span>${v.id === S.version ? raw(I.check) : ''}</button>`)}
+            <button type="button" role="menuitemcheckbox" aria-checked="${String(S.compare)}" data-compare><span>${raw(I.compare)} Compare versions</span>${S.compare ? raw(I.check) : ''}</button><hr />` : ''}
+          <button type="button" role="menuitem" data-keys aria-keyshortcuts="?"><span>${raw(I.keys)} Keyboard shortcuts</span><kbd>?</kbd></button>
+          <button type="button" role="menuitem" data-tour><span>${raw(I.tour)} Tutorial</span></button>
+          ${d.can && d.can.manage ? html`<hr /><a role="menuitem" href="/manage/asset/${a.id}" data-link data-manage-asset><span>${raw(SVG('<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>', 16))} Manage this asset</span></a>` : ''}
+        </div></div></div>`);
+    if (keepMenu) {
+      const m = keepMenu === 'more' ? $('[data-more-pop]', toolbar) : $(`[data-dd-pop="${keepMenu}"]`, toolbar);
+      const btn = keepMenu === 'more' ? $('[data-more]', toolbar) : $(`[data-dd-btn="${keepMenu}"]`, toolbar);
+      if (m && btn) { m.hidden = false; btn.setAttribute('aria-expanded', 'true'); openMenu = { m, btn }; } else openMenu = null;
+    }
+    refocus(toolbar, keepFocus);
   }
   toolbar.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -1264,11 +1280,14 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     else if (b.dataset.zoom) { stepZoom(b.dataset.zoom === 'in' ? 1 : -1); keep(`[data-zoom="${b.dataset.zoom}"]`); }
     else if (b.dataset.page) { goPage(S.page + +b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
     else if (b.hasAttribute('data-markup')) { setMarkup(!S.markup); keep('[data-markup]'); }
-    else if (b.hasAttribute('data-compare')) { setCompare(!S.compare); keep('[data-compare]'); }
+    else if (b.hasAttribute('data-more')) toggleMenu($('[data-more-pop]', toolbar), b);
+    else if (b.dataset.setver) { hideMenus(); chooseVersion(b.dataset.setver); keep('[data-more]'); }
+    else if (b.hasAttribute('data-back-current')) { chooseVersion(current.id); keep('[data-more]'); }
+    else if (b.hasAttribute('data-compare')) { hideMenus(); setCompare(!S.compare); keep('[data-more]'); }
     else if (b.hasAttribute('data-panel-toggle')) setPanel(!S.panel);
     else if (b.hasAttribute('data-full')) { setFull(!S.full); keep('[data-full]'); }
-    else if (b.hasAttribute('data-keys')) shortcuts();
-    else if (b.hasAttribute('data-tour')) tour(0);
+    else if (b.hasAttribute('data-keys')) { hideMenus(); shortcuts(); }
+    else if (b.hasAttribute('data-tour')) { hideMenus(); tour(0); }
   });
   function chooseVersion(id) {
     S.version = id;
@@ -1504,7 +1523,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     { at: () => (S.panel ? $('[data-rv-list]', panel) || panel : $('[data-markers]', stage)), title: 'See what others said', text: 'Avatars on the asset and the list on the right show every comment. If someone already said it, Agree instead of repeating it.' },
     { at: () => $('[data-reply]', panel) || panel, title: 'Reply, ask or mention', text: 'Open a comment to reply, ask its author a question (they are notified until they answer), or @mention a colleague.', open: true },
     { at: () => strip.hidden ? $('[data-resolve]', panel) || panel : strip, title: 'Resolve, approve, publish', text: 'Resolve a comment when it is done. Brand admins and owners approve each round here; owners publish an approved asset.' },
-    { at: () => $('[data-keys]', toolbar), title: 'Shortcuts', text: 'Press ? for keyboard shortcuts. You can replay this tutorial from the Tutorial button.' },
+    { at: () => $('[data-more]', toolbar), title: 'More: versions and shortcuts', text: 'The ⋯ menu at the end of the toolbar has the versions, Compare, Keyboard shortcuts (or press ?) and this tutorial, to replay it.' },
   ];
   let tourEl = null; let ringEl = null; let tourStep = 0; let tourReturn = null; let tourOpened = null;
   function tour(start = 0) {

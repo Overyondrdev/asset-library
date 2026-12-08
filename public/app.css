@@ -1075,3 +1075,14 @@ html.rv-noscroll { overflow: hidden; }
 .rv-tour-ring { position: fixed; z-index: 94; border-radius: 14px; box-shadow: 0 0 0 3px var(--lichen), 0 0 0 9999px rgb(20 30 10 / .35); pointer-events: none; }
 /* The panel's header rows never shrink under the list (a wrapped bulk bar stays clickable). */
 .rv-lv > :not(.rv-list) { flex: none; }
+
+/* The toolbar's ⋯ menu (owner, 8 Dec 2026: "version selector, version compare, shortcuts and the tutorial should be in a
+   triple dot sub menu"): the site's menu; a chip keeps an older version visible. */
+.rv-more .rv-ddpop { right: 0; left: auto; min-width: 300px; }
+.rv-menu-h { margin: 4px 10px 2px; font: 700 11.5px/1.4 var(--text); letter-spacing: .08em; text-transform: uppercase; color: var(--moss); }
+.rv-more .rv-ddpop button > span, .rv-more .rv-ddpop a > span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.rv-more .rv-ddpop button > span > span { margin-left: -4px; }
+.rv-more kbd { margin-left: auto; }
+.rv-vchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--lichen); color: var(--forest); font: 700 12.5px/1.2 var(--text); white-space: nowrap; }
+.rv-vchip-back { border: 0; border-radius: 999px; padding: 4px 8px; background: var(--forest); color: var(--offwhite); font: 700 12px/1 var(--text); cursor: pointer; }
+.rv-vchip-back:focus-visible { outline: 2px solid var(--offwhite); outline-offset: 1px; }

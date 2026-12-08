@@ -113,6 +113,12 @@ async function openFromCard(page, id) {
   await expect(heading(page)).toBeVisible();
   await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
 }
+/** Open the toolbar's ⋯ menu and choose an item (owner, 8 Dec 2026: versions, compare, shortcuts and the tutorial live there). */
+const MORE = 'More: versions, compare, shortcuts, tutorial';
+async function fromMore(page, item) {
+  await page.locator('[data-rv-toolbar]').getByRole('button', { name: MORE }).click();
+  await page.locator('[data-more-pop]').getByRole(item.role || 'menuitem', { name: item.name }).click();
+}
 const commentId = (page) => Number(new URL(page.url()).searchParams.get('comment'));
 const imgWidth = async (page) => (await page.locator('.rv-img').first().boundingBox()).width;
 
@@ -136,7 +142,8 @@ test('first visit: the tutorial walks through the real UI (Next, Back, Skip, key
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('dialog', { name: 'Resolve, approve, publish' })).toBeVisible();
   await page.keyboard.press('ArrowRight');
-  const last = page.getByRole('dialog', { name: 'Shortcuts' });
+  const last = page.getByRole('dialog', { name: 'More: versions and shortcuts' });
+  await expect(page.locator('[data-more]')).toBeVisible();
   await expect(last.getByRole('button', { name: 'Done' })).toBeVisible();
   await last.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('.rv-tour')).toHaveCount(0);
@@ -146,11 +153,11 @@ test('first visit: the tutorial walks through the real UI (Next, Back, Skip, key
   await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
   await page.waitForTimeout(800);
   await expect(page.locator('.rv-tour')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Tutorial' }).click();
+  await fromMore(page, { name: 'Tutorial' });
   await expect(page.getByRole('dialog', { name: 'Comment on the asset' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.rv-tour')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Tutorial' }).click();
+  await fromMore(page, { name: 'Tutorial' });
   await page.getByRole('button', { name: 'Skip tutorial' }).click();
   await expect(page.locator('.rv-tour')).toHaveCount(0);
   await noLoops(page, 'after the tutorial');
@@ -163,10 +170,27 @@ test('toolbar: every option visible (no More), shortcuts in the tooltips; no sit
   await open(page);
   const tb = page.locator('[data-rv-toolbar]');
   for (const name of ['Comment (C)', 'Area (A)', 'Arrow (L)', 'Highlight (P)', 'Pan (H)', 'Zoom out (−)', 'Zoom in (+)', 'Previous page ([)', 'Next page (])', 'Hide markup (M)',
-    'Compare versions side by side', 'Full screen (F)', 'Keyboard shortcuts (?)', 'Tutorial']) {
+    'Full screen (F)', MORE]) {
     await expect(tb.getByRole('button', { name, exact: true }), name).toBeVisible();
   }
-  await expect(tb.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+  // Versions, Compare, Keyboard shortcuts and Tutorial are in the ⋯ menu: the site's menu, keyboard operable.
+  for (const name of ['Compare versions side by side', 'Keyboard shortcuts (?)', 'Tutorial']) await expect(tb.getByRole('button', { name, exact: true })).toHaveCount(0);
+  const more = tb.getByRole('button', { name: MORE });
+  await expect(more.locator('xpath=..')).toHaveClass(/\bmenu\b/);
+  await more.focus();
+  await page.keyboard.press('Enter');
+  const pop = page.locator('[data-more-pop]');
+  await expect(pop).toBeVisible();
+  await expect(pop).toHaveClass(/menu-pop/);
+  await expect(pop.getByRole('menuitemradio')).toHaveText([/v3 \(current\)/, /v2/, /v1/]);
+  await expect(pop.getByRole('menuitemcheckbox', { name: 'Compare versions' })).toBeVisible();
+  await expect(pop.getByRole('menuitem', { name: /Keyboard shortcuts/ })).toBeVisible();
+  await expect(pop.getByRole('menuitem', { name: 'Tutorial' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await expect(more).toBeFocused();
+  await shot(page, '02-more-menu-closed');
   await expect(tb.getByRole('button', { name: 'Comment (C)' })).toHaveAttribute('title', 'Comment (C)');
   await expect(viewer(page).getByText('Feedback about this site')).toHaveCount(0);
   // Each tool button selects its tool.
@@ -182,16 +206,27 @@ test('toolbar: every option visible (no More), shortcuts in the tooltips; no sit
   await expect(page.locator('[data-mk]')).toHaveCount(0);
   await tb.getByRole('button', { name: 'Show markup (M)' }).click();
   await expect(page.locator('[data-mk]').first()).toBeVisible();
-  await tb.getByRole('button', { name: 'Compare versions side by side' }).click();
+  await fromMore(page, { role: 'menuitemcheckbox', name: 'Compare versions' });
   await expect(page.locator('[data-canvas]')).toHaveCount(2);
-  await tb.getByRole('button', { name: 'Compare versions side by side' }).click();
+  await fromMore(page, { role: 'menuitemcheckbox', name: 'Compare versions' });
+  await expect(page.locator('[data-canvas]')).toHaveCount(1);
   await tb.getByRole('button', { name: 'Full screen (F)' }).click();
   await expect(viewer(page)).toHaveClass(/is-full/);
   await tb.getByRole('button', { name: 'Exit full screen (F)' }).click();
   await expect(viewer(page)).not.toHaveClass(/is-full/);
-  await tb.getByRole('button', { name: 'Keyboard shortcuts (?)' }).click();
+  await fromMore(page, { name: /Keyboard shortcuts/ });
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Done' }).click();
+  // The ? key still opens it.
+  await page.locator('[data-canvas]').first().focus();
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Done' }).click();
+  // An older version from the menu: a chip says so, and takes you back.
+  await fromMore(page, { role: 'menuitemradio', name: /^v2/ });
+  await expect(tb.locator('.rv-vchip')).toContainText('Viewing v2');
+  await tb.getByRole('button', { name: 'Back to current' }).click();
+  await expect(tb.locator('.rv-vchip')).toHaveCount(0);
   // Area, Arrow and Highlight: a drag draws the mark and opens the composer.
   for (const tool of ['Area (A)', 'Arrow (L)', 'Highlight (P)']) {
     await tb.getByRole('button', { name: tool }).click();
@@ -281,7 +316,7 @@ test('dropdowns are the site component (menu button + .menu-pop), never a native
     await expect(el.locator('button.vbtn')).toHaveCount(1);
   }
   // Version: the asset and the round switch.
-  await ddPick(page, 'version', 'vsmprevdemo2', page.locator('[data-rv-toolbar]'));
+  await fromMore(page, { role: 'menuitemradio', name: /^v2/ });
   await expect(round(page)).toContainText('Round 2');
   await expect(round(page)).toContainText('Go to the current round');
   await round(page).getByRole('button', { name: 'Go to the current round' }).click();
@@ -344,7 +379,7 @@ test('the round header: one line, details drawer (reviewers, decisions, due date
   await expect(drawer.getByLabel(/Require these reviewers to approve/)).not.toBeChecked();
   // The rounds history switches the version.
   await drawer.locator('[data-goto-round="1"]').click();
-  await expect(page.locator('[data-dd-btn="version"]')).toContainText('v1');
+  await expect(page.locator('.rv-vchip')).toContainText('Viewing v1');
   await expect(round(page)).toContainText('Round 1');
   expect(page.errors).toEqual([]);
   await page.context().close();
@@ -559,7 +594,7 @@ test('More: Copy link and the deep link; a v2 comment switches version; Carry fo
   await expect(heading(page)).toBeVisible();
   await expect(marker(page, ids.headline)).toHaveClass(/is-sel/);
   await openFromCard(page, ids.footer);
-  await expect(page.locator('[data-dd-btn="version"]')).toContainText('v2');
+  await expect(page.locator('.rv-vchip')).toContainText('Viewing v2');
   await expect(page.locator('.rv-pg')).toContainText('2 / 2');
   await panel(page).getByRole('button', { name: 'More actions' }).click();
   await panel(page).getByRole('menuitem', { name: /Carry forward to v3/ }).click();
@@ -600,7 +635,7 @@ test('phones: a two-row toolbar with every tool; a tapped marker opens the threa
   const page = await pageAs(browser, P.contributor, { width: 375, height: 812, hasTouch: true, isMobile: true });
   await open(page);
   const tb = page.locator('[data-rv-toolbar]');
-  for (const name of ['Comment (C)', 'Area (A)', 'Arrow (L)', 'Highlight (P)', 'Pan (H)', 'Tutorial']) await expect(tb.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['Comment (C)', 'Area (A)', 'Arrow (L)', 'Highlight (P)', 'Pan (H)', MORE]) await expect(tb.getByRole('button', { name, exact: true })).toBeVisible();
   const h = (await tb.boundingBox()).height;
   expect(h).toBeLessThan(110); // at most two rows
   await shot(page, '10-phone-toolbar');
