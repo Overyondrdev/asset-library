@@ -200,7 +200,9 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
 ## Data
 
 - **D1 `yondr-asset-library`** (`4737d454-1d83-49c4-b5c9-22566efa1d2e`), schema in `src/schema.js` (applied
-  automatically; additive only): `assets` (open-ended `type`, guidance, rights, focal point, per-type `meta`,
+  automatically; additive only; `schema_meta` holds the `SCHEMA_VERSION` last applied, so a cold start reads one row
+  and runs the DDL and the guideline seed only when the database is older: bump `SCHEMA_VERSION` with any change to
+  the schema or `src/guidelines-seed.js`, `test/schema-version.test.js` pins it): `assets` (open-ended `type`, guidance, rights, focal point, per-type `meta`,
   `verticals`),
   `asset_versions`, `asset_files`, `renditions`, `collections`, `asset_collections`, `asset_tags`, `downloads`,
   `searches` (words + result count, no names), `requests`, `uploads`, `roles`, `people_seen`, `audit`, `settings`,
