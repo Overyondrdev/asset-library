@@ -16,6 +16,7 @@ import { COMMON } from './http.js';
 import { trimSlashes } from './util.js';
 import { opsRoles } from './ops-roles.js';
 import { libraryMatch } from './library-match.js';
+import { linkedAsset, recentAssets } from './linked.js';
 import { disposition, FILE_CSP } from './files.js';
 
 async function me(env, user, ctx) {
@@ -152,6 +153,10 @@ export async function handleApi(request, env, ctx, route, user) {
     // Marketing Requests asks, as the person, whether this exact file (by its contents' SHA-256) is already in the library
     // (./library-match.js): only what they may see; read-only.
     if (R('POST', /^library-match$/)) return json(await libraryMatch(env, user, await body()));
+    // Yondr Tasks shows assets linked to tasks, asked as the person over its service binding (./linked.js): only what they
+    // may see here; read-only.
+    if (R('GET', /^linked\/assets$/)) return json(await recentAssets(env, user, url));
+    if (seg[0] === 'linked' && seg[1] === 'assets' && seg.length === 3 && method === 'GET') return json(await linkedAsset(env, user, request, seg[2]));
     if (R('GET', /^people$/)) return json(await L.listPeople(env, user));
     if (R('POST', /^people$/)) return json(await L.setRole(env, user, await body()));
     if (R('POST', /^people\/remove$/)) return json(await L.removeRole(env, user, await body()));

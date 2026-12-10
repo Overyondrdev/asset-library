@@ -359,6 +359,28 @@ referencing it"). If so, the request links to the library asset instead of stori
   opens nothing (every route checks `canSee`; a stranger gets the same 404 as for a made-up id). Marketing Requests
   never shows it to the person: it stores it on the request so colleagues who do have access can open it.
 
+### Yondr Tasks: linked assets
+
+A task in Yondr Tasks (tasks.overyondrdev.com) can link to a library asset and show its thumbnail, version, review
+state (In review / Changes requested / Approved) and comment count, with **Review in Asset Library** (the asset page at
+`#review`, which scrolls to the review viewer). When the asset is approved, Tasks moves the task to Done; Changes
+requested moves it back to Doing (Tasks' README "Integrations").
+
+- `GET /api/linked/assets/<id>` (`src/linked.js`): `{ asset: { id, title, variant, type, status, published,
+  feedback_open, url, review_url, thumb_url, version: { id, number, count }, review: { state, label, version_id,
+  current, source, at } | null, comments: { total, open } | null, download_url }, review_reachable }`.
+  `GET /api/linked/assets?q=&limit=` lists recently changed assets the person may see (the task's picker).
+- Asked **as the person**: Tasks' Worker calls over its `ASSETS` service binding, forwarding only `yondr_session` (on
+  staging, its test session, accepted for Tasks' fictional people with `STAGING_TASKS_TEST_JWK`, a public key). GETs
+  only: no CSRF exception, no token. Visibility is exactly `canSee` (a draft they may not see is the same 404 as a
+  made-up id); `download_url` only when `canDownload` (never for drafts or items in review, for anyone). Read-only.
+- **Review state**: from the asset review in the feedback tool, asked as the same person over the new `FEEDBACK`
+  service binding (`yondr-feedback`; staging `yondr-feedback-staging`) with its existing `GET /api/reviews` and
+  `GET /api/annotations/counts` (nothing new in the feedback tool). A published review counts as Approved; `current`
+  says whether the state is about the asset's current version. Without a review there (or if the feedback tool can't
+  be reached within 2.5 s), the library's own workflow: submitted = In review, returned after submitting = Changes
+  requested, published = Approved. The comment count is only given to people who see everyone's comments.
+
 ## Feedback
 
 The Yondr feedback tool (`<script src="https://feedback.overyondrdev.com/widget.js" data-project="assets">` in

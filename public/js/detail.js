@@ -115,6 +115,8 @@ export async function assetView(main, id) {
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
   const rv = reviewable ? mountFor($('[data-rv-host]', root), d) : null;
+  // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
+  if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
 
   // Stage background
   const stage = $('[data-stage]', root);
