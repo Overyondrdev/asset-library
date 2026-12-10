@@ -2,6 +2,7 @@
 //   /, /c/*, /a/*, ...   the app (one page, app.js); every path needs the Yondr sign-in
 //   /api/*               the JSON API (./api.js; CSRF rule in ./http.js; roles in ./assets.js and ./library.js)
 //   /files/*             stored files of assets the person may see (./files.js)
+//   POST /api/library-match  Marketing Requests' "already in the library?" check, as the person (./library-match.js)
 //   GET /api/ops/usage   transformation usage for Yondr Ops (no personal data), with the X-Ops-Token header
 //   /robots.txt, /brand/*  public static files (wordmarks and the UI fonts)
 //   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production

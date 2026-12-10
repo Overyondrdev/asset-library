@@ -5,6 +5,10 @@
 //         (http://localhost / 127.0.0.1 also allowed while running locally with DEV_EMAIL).
 export const CSRF_HEADER = 'x-yondr-assets';
 export const OPS_ORIGIN = 'https://ops.overyondrdev.com';
+// Marketing Requests' library check (./library-match.js): its Worker asks as the person, over its service binding, with
+// Origin = the Marketing Requests site (REQUESTS_URL: requests.overyondrdev.com; its staging twin on staging).
+export const LIBRARY_MATCH_PATH = '/api/library-match';
+export const requestsOrigin = (env = {}) => { try { return new URL(env.REQUESTS_URL || 'https://requests.overyondrdev.com').origin; } catch { return null; } };
 export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/;
 
@@ -21,6 +25,8 @@ export function csrfProblem(request, env) {
   // Yondr Ops' role changes (./ops-roles.js): from Ops itself, with the person's own session, on this one path only.
   // No CORS is ever sent, so a browser page on Ops can't make this call; only the Ops Worker can.
   if (request.headers.get('origin') === OPS_ORIGIN && new URL(request.url).pathname === '/api/ops/roles') return null;
+  // Marketing Requests' library check: from its Worker, with the person's own session, on this one (read-only) path only.
+  if (request.headers.get('origin') === requestsOrigin(env) && new URL(request.url).pathname === LIBRARY_MATCH_PATH) return null;
   if (!isAllowedOrigin(request.headers.get('origin'), request, env)) return 'Origin not allowed.';
   return null;
 }

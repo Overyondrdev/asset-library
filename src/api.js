@@ -15,6 +15,7 @@ import { opsUsage, usageNow } from './usage.js';
 import { COMMON } from './http.js';
 import { trimSlashes } from './util.js';
 import { opsRoles } from './ops-roles.js';
+import { libraryMatch } from './library-match.js';
 import { disposition, FILE_CSP } from './files.js';
 
 async function me(env, user, ctx) {
@@ -148,6 +149,9 @@ export async function handleApi(request, env, ctx, route, user) {
     // here, to decide whether they see everyone's comments pinned to the library's assets (Brand admins and owners).
     // Only the role of the session that asks; nothing else.
     if (seg[0] === 'ops' && seg[1] === 'my-role' && seg.length === 2 && method === 'GET') return json({ portal: 'assets', role: user.role });
+    // Marketing Requests asks, as the person, whether this exact file (by its contents' SHA-256) is already in the library
+    // (./library-match.js): only what they may see; read-only.
+    if (R('POST', /^library-match$/)) return json(await libraryMatch(env, user, await body()));
     if (R('GET', /^people$/)) return json(await L.listPeople(env, user));
     if (R('POST', /^people$/)) return json(await L.setRole(env, user, await body()));
     if (R('POST', /^people\/remove$/)) return json(await L.removeRole(env, user, await body()));

@@ -176,7 +176,10 @@ derivative per calendar month (UTC) in `transform_usage`:
 `/upload` (Contributors and up): drag in files **or whole folders** (or choose them). In the browser, for each file:
 
 1. the real format is detected from the bytes (file names may have no extension);
-2. **SHA-256** for duplicate detection (against the library and within the batch; "Upload anyway" is possible);
+2. **SHA-256** for duplicate detection (against the library and within the batch; "Upload anyway" is possible). Matched
+   by the file's contents, not its name. The hash a version keeps is the one **the Worker works out from the stored
+   bytes** (`uploads.sha256`, `src/uploads.js`; streamed back from R2 for multipart uploads), never one the browser
+   claims, so nobody can make a false match;
 3. dimensions and EXIF (camera, date taken, lens, artist → credit) are read;
 4. a thumbnail (640 px) and preview (2,048 px) are made; when Cloudflare can't resize the original (TIFF, HEIC or
    AVIF, over 20 MB, or over 100 megapixels) a **JPEG web master** (≤ 6,000 px) is made too. TIFFs are decoded by
@@ -330,8 +333,31 @@ a link that starts a new request of the closest type (`/new/<type>?title=…`; M
 that title, at most 160 characters; photo and product shots →
 Photography, video → Video, icons → Graphic design, everything else → Brand files or templates; `marketingRequestUrl`
 in `src/library.js`). A Brand admin can note the Marketing Requests ref (`MR-1042`) on the library request
-(`forwarded_to` / `forwarded_ref`); the requester then sees the link. There is no server-to-server forwarding: Marketing
-Requests has no service binding or internal API, and its API accepts only the person's own session with its CSRF rule.
+(`forwarded_to` / `forwarded_ref`); the requester then sees the link. There is no server-to-server forwarding of
+library requests: Marketing Requests' API accepts only the person's own session with its CSRF rule.
+
+### Marketing Requests: library matches
+
+When someone adds a file to a marketing request, Marketing Requests asks the library whether it already has **exactly
+that file** (owner, 10 Dec 2026: "If we have it in the library we already have it and just need to know they are
+referencing it"). If so, the request links to the library asset instead of storing a copy.
+
+- `POST /api/library-match { sha256 }` (`src/library-match.js`). **Matched by the file's contents, not its name**: the
+  SHA-256 of the bytes against the stored hash of **every version** of every asset (current and older). Never by name,
+  type or size. Read-only.
+- Asked **as the person**: Marketing Requests' Worker calls it over its service binding, forwarding only the
+  `yondr_session` cookie (on staging, its test session). CSRF: `X-Yondr-Assets: 1` and `Origin` = the Marketing
+  Requests site (`REQUESTS_URL`; on staging its twin), accepted on this path only. No CORS, no token, no new secret.
+- Answer, as the person sees the library: `matches` (assets they may see: id, title, variant, type, status,
+  `published`, `current` (the match is the current version), `link` `/a/<id>/<slug>`, `url`, `thumb_url`, and
+  `download_url` only when `canDownload` (never for drafts or items in review, for anyone)). Visibility is exactly
+  `canSee`.
+- **Restricted**: when the file is in the library but only on assets the person may not see (someone's draft, in
+  review, archived, expired rights): `{ matches: [], exists_restricted: true, id }` and nothing else, the same for
+  every reason, with no title, status, count or thumbnail. Why that is safe: the person already holds the file (they
+  hashed it), so "the library has it" tells them nothing about its contents; the id is an opaque random string that
+  opens nothing (every route checks `canSee`; a stranger gets the same 404 as for a made-up id). Marketing Requests
+  never shows it to the person: it stores it on the request so colleagues who do have access can open it.
 
 ## Feedback
 
@@ -527,6 +553,8 @@ made it.
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
   `https://ops.overyondrdev.com`: "Roles from Yondr Ops"). No CORS.
+- `POST /api/library-match` (signed in): Marketing Requests' "already in the library?" check, as the person, from
+  `Origin` = the Marketing Requests site on this path only ("Marketing Requests: library matches").
 - `GET /api/ops/my-role` (signed in, like every API route): `{ portal: 'assets', role }` for the session that asks,
   nothing else. The feedback tool calls it as the person over its service binding to decide who sees everyone's
   comments on an asset ("Asset review"). No token.
@@ -592,6 +620,9 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
   live feedback tool. The twin asks `GET /api/ops/my-role` with its own test session, signed with ITS staging key: that
   public key is `STAGING_FEEDBACK_TEST_JWK` (staging vars only; `npm run check:staging` refuses it in production) and is
   accepted for this library's fictional people only.
+- **Marketing Requests' twin** (staging-requests.overyondrdev.com) asks `POST /api/library-match` with its own test
+  session: its public key is `STAGING_REQUESTS_TEST_JWK` (staging vars only; refused in production), accepted for its
+  fictional people only (`REQUESTS_TEST_EMAILS` in `src/test-people.js`), who are Viewers here.
 - **No email**: everything the library would send is kept in the **Outbox** (`/__staging/outbox`).
 - **Cloudflare Images**: the same account allowance as the live library, so staging's cap is **100** new sizes a month
   (`npm run check` refuses more). The end-to-end tests make one a run.
