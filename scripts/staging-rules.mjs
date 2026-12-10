@@ -1,6 +1,6 @@
 // The staging guard rails as pure functions (no Node imports), shared by scripts/check-staging.mjs and the tests.
 // `cfg` is the RAW wrangler.jsonc, parsed (production at the top level, the twin under env.staging).
-export const STAGING_ONLY = ['STAGING', 'STAGING_TEST_JWK', 'STAGING_TEST_PRIVATE_JWK', 'STAGING_FEEDBACK_TEST_JWK', 'STAGING_REQUESTS_TEST_JWK'];
+export const STAGING_ONLY = ['STAGING', 'STAGING_TEST_JWK', 'STAGING_TEST_PRIVATE_JWK', 'STAGING_FEEDBACK_TEST_JWK', 'STAGING_REQUESTS_TEST_JWK', 'STAGING_TASKS_TEST_JWK'];
 // Staging shares the account's Cloudflare Images allowance with the live library: keep its own cap this low or lower.
 export const STAGING_MAX_TRANSFORMS = 100;
 
@@ -36,6 +36,8 @@ export function stagingProblems(cfg) {
   const buckets = (c) => (c.r2_buckets || []).map((b) => b.bucket_name);
   if (!(st.r2_buckets || []).length) p.push('env.staging needs its own bucket');
   for (const b of buckets(st)) if (buckets(cfg).includes(b)) p.push(`env.staging must not use the production bucket ${b}`);
+  const svc = (c) => (c.services || []).map((x) => x.service);
+  for (const x of svc(st)) if (svc(cfg).includes(x) || !/-staging$/.test(x)) p.push(`env.staging must bind staging twins only, not ${x}`);
   if (st.triggers && (st.triggers.crons || []).length) p.push('env.staging must have no cron triggers');
   return p;
 }

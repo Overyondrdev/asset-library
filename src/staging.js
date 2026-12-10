@@ -24,7 +24,7 @@
 //     and [STAGING] in the tab title.
 // Staging-only tables (staging_test_keys, staging_outbox) are created here, never in production's database.
 import { json } from './http.js';
-import { REQUESTS_TEST_EMAILS, TEST_EMAILS, TEST_PEOPLE } from './test-people.js';
+import { REQUESTS_TEST_EMAILS, TASKS_TEST_EMAILS, TEST_EMAILS, TEST_PEOPLE } from './test-people.js';
 import { sha256Hex, trimSlashes } from './util.js';
 import { loginUrl, readCookie, SESSION_AUDIENCE, SESSION_ISSUER, verifySession, yondrUser } from './yondr-session.js';
 
@@ -52,7 +52,11 @@ export async function stagingTestUser(request, env) {
     // Marketing Requests' staging twin asks POST /api/library-match as ITS fictional person, forwarding its test session
     // (signed with its own staging key, STAGING_REQUESTS_TEST_JWK, a public key): accepted for those people only.
     const req = env.STAGING_REQUESTS_TEST_JWK ? await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_REQUESTS_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS }) : null;
-    return req && REQUESTS_TEST_EMAILS.includes(req.email) ? { email: req.email, name: null, test: true } : null;
+    if (req && REQUESTS_TEST_EMAILS.includes(req.email)) return { email: req.email, name: null, test: true };
+    // Yondr Tasks' staging twin reads GET /api/linked/assets* as ITS fictional person (its own staging key,
+    // STAGING_TASKS_TEST_JWK, a public key): accepted for those people only.
+    const tk = env.STAGING_TASKS_TEST_JWK ? await verifySession(token, { YONDR_AUTH_PUBLIC_JWK: env.STAGING_TASKS_TEST_JWK, ALLOWED_EMAIL_DOMAINS: env.ALLOWED_EMAIL_DOMAINS }) : null;
+    return tk && TASKS_TEST_EMAILS.includes(tk.email) ? { email: tk.email, name: null, test: true } : null;
   }
   if (!TEST_EMAILS.includes(user.email)) return null;
   const person = Object.values(TEST_PEOPLE).find((p) => p.email === user.email);

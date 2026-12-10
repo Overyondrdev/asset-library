@@ -87,7 +87,8 @@ const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'ada.owner
   // Marketing Requests' staging test people (src/test-people.js REQUESTS_TEST_EMAILS)
   'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com',
   'morgan.manager@overyondr.com', 'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com',
-  'kai.partnerships@overyondr.com']);
+  'kai.partnerships@overyondr.com', 'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com',
+  'mae.maker@overyondr.com', 'gil.guest@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');

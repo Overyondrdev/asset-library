@@ -24,3 +24,10 @@ export const REQUESTS_TEST_EMAILS = [
   'morgan.manager@overyondr.com', 'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com',
   'kai.partnerships@overyondr.com',
 ];
+
+// Yondr Tasks' staging twin's fictional people (its src/test-people.js). Its linked assets (src/linked.js) ask here as
+// the person, forwarding ITS test session (signed with its staging key, STAGING_TASKS_TEST_JWK), so the staging twin
+// accepts that session for these people only. They have no role here: Viewers. Staging only.
+export const TASKS_TEST_EMAILS = [
+  'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com', 'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
+];

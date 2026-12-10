@@ -39,6 +39,10 @@
     // Secrets (npx wrangler secret put NAME; README "Secrets"): OWNER_EMAILS (comma-separated owner addresses),
     // OPS_READ_TOKEN (optional: lets Yondr Ops read GET /api/ops/usage), RESEND_API_KEY (email; sending access only).
   },
+  // The feedback tool (Overyondrdev/yondr-feedback), where the asset review lives: Yondr Tasks' linked assets
+  // (src/linked.js) read an asset's review state and comment count from it AS THE PERSON (only their yondr_session is
+  // forwarded; its existing GET /api/reviews and /api/annotations/counts). No token.
+  "services": [{ "binding": "FEEDBACK", "service": "yondr-feedback" }],
   // Platform rule: no public *.workers.dev or preview URLs; the library lives only on its custom domain.
   "workers_dev": false,
   "preview_urls": false,
@@ -83,6 +87,9 @@
         // Public key of Marketing Requests' staging test sign-in: its staging twin asks POST /api/library-match as its
         // fictional people (src/staging.js stagingTestUser; Viewers here). Staging only (scripts/staging-rules.mjs).
         "STAGING_REQUESTS_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"QPQ6gEevk6UiRjCw-YpJu7fcmQQPNCnF_EtH396gjFg\",\"y\":\"Aj_vjK38LsAMKGxfcA-lTxu6P8EN0jhX2rMfG_-QG-M\",\"kid\":\"yondr-staging-test-2026-12-03-ecdd49\"}",
+        // Public key of Yondr Tasks' staging test sign-in: its staging twin reads GET /api/linked/assets* as its fictional
+        // people (src/staging.js stagingTestUser; Viewers here). Staging only (scripts/staging-rules.mjs).
+        "STAGING_TASKS_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"S7zoANNWoAsMkwmaAyKjwtlN1UzGVVq_00rKmQpSDgs\",\"y\":\"lZKc-HAlueVGOHRyAIIMglqCkpqk8zX9RhFU3oJSE_E\",\"kid\":\"yondr-staging-test-2026-12-10-b728fb\"}",
         "ALLOWED_EMAIL_DOMAINS": "overyondr.com",
         // Staging shares the account's Cloudflare Images allowance with the live library: at most 100 new sizes a month
         // (the end-to-end tests make one a run; scripts/staging-rules.mjs refuses more than 100).
@@ -93,7 +100,9 @@
         "EMAIL_ENABLED": "off",
         "MAIL_FROM": "assets@overyondrdev.com",
         "MAIL_FROM_NAME": "Yondr Asset Library (staging)"
-      }
+      },
+      // The feedback tool's staging twin, never the live one (scripts/staging-rules.mjs).
+      "services": [{ "binding": "FEEDBACK", "service": "yondr-feedback-staging" }]
     }
   }
 }
