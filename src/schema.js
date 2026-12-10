@@ -12,7 +12,7 @@ import { sleep } from './util.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -322,6 +322,9 @@ export const ADDED_COLUMNS = [
   // with the Feedback button, but only Brand admins, owners and its uploader may download (src/assets.js canDownload).
   // NULL = an ordinary draft (or any other status). Cleared when the asset leaves draft.
   ['assets', 'feedback_open', 'INTEGER'],
+  // SHA-256 of a finished upload, worked out by the Worker from the stored bytes (src/uploads.js, 10 Dec 2026). A new
+  // version keeps this one, never a hash the browser claims. NULL for uploads before then.
+  ['uploads', 'sha256', 'TEXT'],
 ];
 
 async function addMissingColumns(db) {

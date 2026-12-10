@@ -378,7 +378,8 @@ async function addVersion(env, user, a, b, versionNo, claimed) {
     id: newId(), asset_id: a.id, version: versionNo, original_key: original.key, original_name: original.name, original_type: original.type,
     original_size: original.size, master_key: master ? master.key : null, master_type: master ? master.type : null, master_size: master ? master.size : null,
     preview_key: preview ? preview.key : isSvg ? original.key : null, thumb_key: thumb ? thumb.key : isSvg ? original.key : null,
-    width: w, height: h, sha256: /^[0-9a-f]{64}$/.test(b.sha256 || '') ? b.sha256 : null, note: str(b.note, 500), created_by: user.email, created_at: nowIso(),
+    // The hash the Worker worked out from the stored bytes (src/uploads.js), never the one the browser sends.
+    width: w, height: h, sha256: /^[0-9a-f]{64}$/.test(original.sha256 || '') ? original.sha256 : null, note: str(b.note, 500), created_by: user.email, created_at: nowIso(),
   };
   await env.DB.prepare(`INSERT INTO asset_versions (${Object.keys(v).join(', ')}) VALUES (${Object.keys(v).map(() => '?').join(', ')})`).bind(...Object.values(v)).run();
   await env.DB.prepare('UPDATE assets SET current_version_id = ?, width = ?, height = ?, format = ?, orientation = ?, sha256 = ?, is_vector = ?, has_alpha = ?, updated_by = ?, updated_at = ? WHERE id = ?')

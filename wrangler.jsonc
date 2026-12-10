@@ -80,6 +80,9 @@
         // Public key of the feedback tool's staging test sign-in: its staging twin asks GET /api/ops/my-role as the test
         // person (pinned comments; src/staging.js stagingTestUser). Staging only (scripts/staging-rules.mjs).
         "STAGING_FEEDBACK_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"y2rmttZK7ixdk7Kcn72dJJxOF1MUQ2r01_ysBzvJ7sg\",\"y\":\"WA6JhXpgbAJeaYs6_bqvUZgGLeEx9HzPzb69mIxIVHo\",\"kid\":\"yondr-staging-test-2026-12-03-3497a7\"}",
+        // Public key of Marketing Requests' staging test sign-in: its staging twin asks POST /api/library-match as its
+        // fictional people (src/staging.js stagingTestUser; Viewers here). Staging only (scripts/staging-rules.mjs).
+        "STAGING_REQUESTS_TEST_JWK": "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"QPQ6gEevk6UiRjCw-YpJu7fcmQQPNCnF_EtH396gjFg\",\"y\":\"Aj_vjK38LsAMKGxfcA-lTxu6P8EN0jhX2rMfG_-QG-M\",\"kid\":\"yondr-staging-test-2026-12-03-ecdd49\"}",
         "ALLOWED_EMAIL_DOMAINS": "overyondr.com",
         // Staging shares the account's Cloudflare Images allowance with the live library: at most 100 new sizes a month
         // (the end-to-end tests make one a run; scripts/staging-rules.mjs refuses more than 100).

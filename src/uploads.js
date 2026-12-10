@@ -6,8 +6,11 @@
 //   POST /api/uploads/:id/abort
 // A part that fails is simply sent again (resumable within a session); completed parts are kept in D1.
 // Completed uploads are then attached to an asset version or file (status 'used'); only their creator can use them.
+// The Worker works out each finished upload's SHA-256 itself (uploads.sha256), from the bytes it stored: that, never a
+// hash the browser claims, is what a version keeps, so duplicate checks (POST /api/uploads/check, the Marketing
+// Requests library check in ./library-match.js) match by the file's contents and can't be told a false match.
 import { bad, forbidden, HttpError, notFound } from './http.js';
-import { newId, nowIso, parseJson, str } from './util.js';
+import { newId, nowIso, parseJson, sha256Hex, str } from './util.js';
 
 export const MAX_FILE = 200 * 1024 * 1024; // 200 MB per file
 export const SINGLE_MAX = 20 * 1024 * 1024; // larger files use multipart
@@ -58,7 +61,8 @@ export async function putSingle(env, user, id, request) {
   const buf = await request.arrayBuffer();
   if (buf.byteLength !== u.size) throw bad(`Expected ${u.size} bytes, got ${buf.byteLength}. Please try again.`);
   await env.FILES.put(u.key, buf, { httpMetadata: { contentType: u.type } });
-  await env.DB.prepare("UPDATE uploads SET status = 'complete', completed_at = ? WHERE id = ?").bind(nowIso(), id).run();
+  const sha = await sha256Hex(buf);
+  await env.DB.prepare("UPDATE uploads SET status = 'complete', completed_at = ?, sha256 = ? WHERE id = ?").bind(nowIso(), sha, id).run();
   return { id, key: u.key, size: u.size };
 }
 
@@ -94,8 +98,28 @@ export async function completeUpload(env, user, id, body = {}) {
   if (parts.length !== total) throw new HttpError(409, `Only ${parts.length} of ${total} parts arrived. Resume the upload.`, { missing: Array.from({ length: total }, (_, i) => i + 1).filter((n) => !map.has(n)) });
   const mp = env.FILES.resumeMultipartUpload(u.key, u.r2_upload_id);
   await mp.complete(parts);
-  await env.DB.prepare("UPDATE uploads SET status = 'complete', parts = ?, completed_at = ? WHERE id = ?").bind(JSON.stringify(parts), nowIso(), id).run();
+  const sha = await storedSha256(env, u.key);
+  await env.DB.prepare("UPDATE uploads SET status = 'complete', parts = ?, completed_at = ?, sha256 = ? WHERE id = ?").bind(JSON.stringify(parts), nowIso(), sha, id).run();
   return { id, key: u.key, size: u.size };
+}
+
+/**
+ * SHA-256 (hex) of a stored object, read back from R2 in a stream (multipart uploads: up to 200 MB, never held in
+ * memory). Workers' crypto.DigestStream; where it isn't available (Node tests) or the read fails: null, which never
+ * matches anything. Nothing is guessed.
+ */
+export async function storedSha256(env, key) {
+  try {
+    if (typeof crypto.DigestStream !== 'function') return null;
+    const obj = await env.FILES.get(key);
+    if (!obj) return null;
+    const ds = new crypto.DigestStream('SHA-256');
+    await obj.body.pipeTo(ds);
+    return Array.from(new Uint8Array(await ds.digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    console.error('upload hash failed', e && e.message);
+    return null;
+  }
 }
 
 export async function abortUpload(env, user, id) {

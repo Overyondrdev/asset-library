@@ -15,3 +15,12 @@ export const TEST_PEOPLE = {
 };
 
 export const TEST_EMAILS = Object.values(TEST_PEOPLE).map((p) => p.email);
+
+// Marketing Requests' staging twin's fictional people (its src/lib/test-people.js). Its library check asks here as the
+// person, forwarding ITS test session (signed with its staging key, STAGING_REQUESTS_TEST_JWK), so the staging twin
+// accepts that session for these people only. They have no role here: Viewers. Staging only.
+export const REQUESTS_TEST_EMAILS = [
+  'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com',
+  'morgan.manager@overyondr.com', 'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com',
+  'kai.partnerships@overyondr.com',
+];
