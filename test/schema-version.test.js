@@ -5,7 +5,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import worker from '../src/index.js';
-import { RETIRED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from '../src/guidelines-seed.js';
+import { RETIRED_GUIDELINES, REWORDED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from '../src/guidelines-seed.js';
 import { ADDED_COLUMNS, SCHEMA, SCHEMA_VERSION, applySchema, ensureSchema, resetSchemaCache, storedVersion, upgradeIfNeeded } from '../src/schema.js';
 import { fakeD1 } from './helpers.js';
 
@@ -55,11 +55,11 @@ const rows = (db, sql) => db.sqlite.prepare(sql).all().map((r) => ({ ...r }));
 beforeEach(() => resetSchemaCache());
 
 test('SCHEMA_VERSION moves with the schema: changing SCHEMA, ADDED_COLUMNS or the seeded guidelines needs a bump', () => {
-  const fp = createHash('sha256').update(JSON.stringify({ SCHEMA, ADDED_COLUMNS, SEEDED_GUIDELINES, RETIRED_GUIDELINES })).digest('hex').slice(0, 16);
+  const fp = createHash('sha256').update(JSON.stringify({ SCHEMA, ADDED_COLUMNS, SEEDED_GUIDELINES, RETIRED_GUIDELINES, REWORDED_GUIDELINES })).digest('hex').slice(0, 16);
   // If this fails you changed the schema or the seed: bump SCHEMA_VERSION in src/schema.js, then put the new pair here.
-  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 3, fp: FINGERPRINT });
+  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 4, fp: FINGERPRINT });
 });
-const FINGERPRINT = '6ac7ba3d1242bcbe';
+const FINGERPRINT = 'a555e80aeab026d2';
 
 test('a retired seed (the Fraunces typeface guideline) is archived once, only while it is still exactly the seed', async () => {
   const db = fakeD1();
@@ -80,6 +80,30 @@ test('a retired seed (the Fraunces typeface guideline) is archived once, only wh
     VALUES ('gltypefont', 'type', 'font', 'Our fonts', 'Owner text', 'system (seed)', ?, 'ada.owner@overyondr.com', '2026-12-06T00:00:00Z')`).run(SEED_AT);
   await applySchema(db2);
   assert.equal(rows(db2, "SELECT archived_at FROM guidelines WHERE id = 'gltypefont'")[0].archived_at, null);
+});
+
+test('a reworded seed (the typefaces guideline: "-20"/"-50" name styles) gets the new text, only while unedited', async () => {
+  const typefaces = SEEDED_GUIDELINES.find((g) => g.id === 'gltypefont205');
+  const old = REWORDED_GUIDELINES.find((r) => r.id === 'gltypefont205').from;
+  assert.match(old, /tracking -20/);
+  assert.doesNotMatch(typefaces.body, /tracking/);
+  const seeded = (updatedBy, updatedAt, body = old) => {
+    const db = fakeD1();
+    for (const s of SCHEMA) db.sqlite.exec(s);
+    db.sqlite.prepare(`INSERT INTO guidelines (id, scope, scope_key, title, body, created_by, created_at, updated_by, updated_at)
+      VALUES ('gltypefont205', 'type', 'font', 'Yondr typefaces', ?, 'system (seed)', ?, ?, ?)`).run(body, SEED_AT, updatedBy, updatedAt);
+    return db;
+  };
+  const body = (db) => rows(db, "SELECT body FROM guidelines WHERE id = 'gltypefont205'")[0].body;
+  const untouched = seeded('system (seed)', SEED_AT);
+  await applySchema(untouched);
+  assert.equal(body(untouched), typefaces.body);
+  const edited = seeded('ada.owner@overyondr.com', '2026-12-11T09:00:00Z');
+  await applySchema(edited);
+  assert.equal(body(edited), old, 'an owner\'s edit wins');
+  const changed = seeded('system (seed)', SEED_AT, 'Other text');
+  await applySchema(changed);
+  assert.equal(body(changed), 'Other text', 'only the exact old seed text is replaced');
 });
 
 test('a new database: the first check applies schema and seed and records the version; the next isolate only reads it', async () => {

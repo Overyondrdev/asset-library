@@ -13,6 +13,7 @@ export const LOGO_GUIDE = 'https://drive.google.com/file/d/1um0iD7Xb15Z3caI0hH_K
 // them since seeding (an owner's edit wins). gltypefont named Fraunces and Inter Tight; replaced by gltypefont205.
 export const RETIRED_GUIDELINES = ['gltypefont'];
 
+
 export const SEEDED_GUIDELINES = [
   {
     id: 'gltypelogo', scope: 'type', scope_key: 'logo', title: 'Using the Yondr wordmark', sort: 0,
@@ -36,9 +37,9 @@ export const SEEDED_GUIDELINES = [
       'Our typography pairs Exposure and Milling from 205TF to balance expression with clarity.',
       '## Type hierarchy',
       '- 00 Logo: always the official logo files, never typeset',
-      '- 01 H1: Exposure [-20], tracking -20',
+      '- 01 H1: Exposure [-20]',
       '- 02 H2: Milling, Triplex 1.5mm',
-      '- 03 Sub head, eyebrow: Exposure [-50], tracking -50',
+      '- 03 Sub head, eyebrow: Exposure [-50]',
       '- 04 Body copy: Milling, Triplex 1mm',
       '- Buttons: Exposure',
       '## Headlines',
@@ -68,5 +69,18 @@ export const SEEDED_GUIDELINES = [
       'Choose a preset (social, slide, email) or type your own size. You get the right pixels and format, no resizing afterwards.',
     ].join('\n'),
     links: [],
+  },
+];
+
+// Seeded guidelines whose seed text was corrected: the stored body becomes today's seed body once, and only while it
+// is still exactly the old seed text and no owner has edited it since seeding (an owner's edit wins).
+// gltypefont205 (11 Dec 2026): "-20" and "-50" name the Exposure styles, not tracking (overyondr-website-v1 #126).
+const typefaces = SEEDED_GUIDELINES.find((g) => g.id === 'gltypefont205').body;
+export const REWORDED_GUIDELINES = [
+  {
+    id: 'gltypefont205',
+    from: typefaces
+      .replace('- 01 H1: Exposure [-20]\n', '- 01 H1: Exposure [-20], tracking -20\n')
+      .replace('- 03 Sub head, eyebrow: Exposure [-50]\n', '- 03 Sub head, eyebrow: Exposure [-50], tracking -50\n'),
   },
 ];
