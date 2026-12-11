@@ -6,9 +6,9 @@
 
    The hierarchy                         Token / class
    00 Logo     the official logo files, never typeset
-   01 H1       Exposure [-20], tracking -20         --font-display, --weight-h1, --track-h1         .yt-h1
+   01 H1       Exposure [-20]                      --font-display, --weight-h1, --track-h1         .yt-h1
    02 H2       Milling Triplex 1.5mm                 --font-h2, --weight-h2                          .yt-h2
-   03 Eyebrow  Exposure [-50], tracking -50, caps    --font-display, --weight-eyebrow, --track-eyebrow  .yt-eyebrow
+   03 Eyebrow  Exposure [-50], caps                   --font-display, --weight-eyebrow, --track-eyebrow  .yt-eyebrow
    04 Body     Milling Triplex 1mm                   --font-text, --weight-body                      .yt-body
    Buttons     Exposure [-50]                        --font-button, --weight-button                  .yt-button
 
@@ -48,8 +48,8 @@
   --weight-button: 700;  /* Exposure [-50] */
   --weight-body: 400;    /* Milling Triplex 1mm */
   --weight-strong: 700;  /* Milling Triplex 1.5mm (bold in body text) */
-  --track-h1: -0.02em;      /* tracking -20 */
-  --track-eyebrow: -0.05em; /* tracking -50 */
+  --track-h1: 0;            /* "-20" names the Exposure style, not tracking */
+  --track-eyebrow: 0;       /* "-50" names the Exposure style, not tracking */
 }
 
 .yt-h1 { font-family: var(--font-display); font-weight: var(--weight-h1); letter-spacing: var(--track-h1); line-height: 1.1; }

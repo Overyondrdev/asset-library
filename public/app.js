@@ -580,9 +580,9 @@ async function categoryView(path) {
 // shown here, never offered for download (owner's decision, 11 Dec 2026; overyondr-website-v1 handbook 10 and 13).
 const TYPE_LEVELS = [
   ['00', 'Logo', 'The official logo files, never typeset', null],
-  ['01', 'H1', 'Exposure [-20], tracking -20', ['yt-h1 bt-h1', 'Off We Go']],
+  ['01', 'H1', 'Exposure [-20]', ['yt-h1 bt-h1', 'Off We Go']],
   ['02', 'H2', 'Milling Triplex 1.5mm', ['yt-h2 bt-h2', 'The good stuff happens when you stop planning for it.']],
-  ['03', 'Sub head, eyebrow', 'Exposure [-50], tracking -50', ['yt-eyebrow bt-eyebrow', 'Turn off']],
+  ['03', 'Sub head, eyebrow', 'Exposure [-50]', ['yt-eyebrow bt-eyebrow', 'Turn off']],
   ['04', 'Body copy', 'Milling Triplex 1mm', ['yt-body bt-body', 'Putting your phone in a pouch is like coming-to. You tuck the digital chaos away and step into a sanctuary where nothing comes between you and everything else.']],
   ['', 'Buttons', 'Exposure [-50]', ['btn lichen bt-button', 'Learn More']],
 ];

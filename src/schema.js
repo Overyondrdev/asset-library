@@ -1,4 +1,4 @@
-import { RETIRED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from './guidelines-seed.js';
+import { RETIRED_GUIDELINES, REWORDED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from './guidelines-seed.js';
 import { sleep } from './util.js';
 
 // D1 schema for the Yondr Asset Library (its OWN database `yondr-asset-library`, binding DB). Applied idempotently when
@@ -12,7 +12,7 @@ import { sleep } from './util.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 3; // 3: the Exposure and Milling typeface guideline (11 Dec 2026)
+export const SCHEMA_VERSION = 4; // 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -352,6 +352,9 @@ const RECORD_VERSION = `INSERT INTO schema_meta (key, value, updated_at) VALUES 
 // A retired seed is archived (kept, like every guideline), only if it still is exactly the seed: an owner's edit wins.
 const RETIRE_GUIDELINE = `UPDATE guidelines SET archived_at = ?, updated_by = 'system (seed)', updated_at = ?
   WHERE id = ? AND archived_at IS NULL AND created_by = 'system (seed)' AND updated_by = 'system (seed)' AND updated_at = ?`;
+// A reworded seed gets today's seed text, only if it still is exactly the old seed text and unedited: an owner's edit wins.
+const REWORD_GUIDELINE = `UPDATE guidelines SET body = ?
+  WHERE id = ? AND body = ? AND created_by = 'system (seed)' AND updated_by = 'system (seed)' AND updated_at = ?`;
 const SEED_GUIDELINE = 'INSERT OR IGNORE INTO guidelines (id, scope, scope_key, title, body, links, images, source, sort, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 
 /** The whole schema, every time it is called: tables, missing columns, the guideline seed, then the version. */
@@ -363,6 +366,8 @@ export async function applySchema(db, version = SCHEMA_VERSION) {
   await db.batch([
     ...SEEDED_GUIDELINES.map((g) => db.prepare(SEED_GUIDELINE)
       .bind(g.id, g.scope, g.scope_key, g.title, g.body, JSON.stringify(g.links || []), '[]', g.source || '', g.sort || 0, 'system (seed)', SEED_AT, 'system (seed)', SEED_AT)),
+    ...REWORDED_GUIDELINES.map((r) => db.prepare(REWORD_GUIDELINE)
+      .bind(SEEDED_GUIDELINES.find((g) => g.id === r.id).body, r.id, r.from, SEED_AT)),
     ...RETIRED_GUIDELINES.map((id) => db.prepare(RETIRE_GUIDELINE).bind(new Date().toISOString(), new Date().toISOString(), id, SEED_AT)),
     db.prepare(RECORD_VERSION).bind(String(version), new Date().toISOString()),
   ]);
