@@ -9,6 +9,10 @@ import { BRAND_COLOURS } from '../public/js/verticals.js';
 export const SEED_AT = '2026-12-03T00:00:00.000Z';
 export const LOGO_GUIDE = 'https://drive.google.com/file/d/1um0iD7Xb15Z3caI0hH_Kn5oba7IWQ7IP/view';
 
+// Seeded guidelines that a newer seed replaces: archived once (never deleted), and only while no owner has edited
+// them since seeding (an owner's edit wins). gltypefont named Fraunces and Inter Tight; replaced by gltypefont205.
+export const RETIRED_GUIDELINES = ['gltypefont'];
+
 export const SEEDED_GUIDELINES = [
   {
     id: 'gltypelogo', scope: 'type', scope_key: 'logo', title: 'Using the Yondr wordmark', sort: 0,
@@ -25,19 +29,22 @@ export const SEEDED_GUIDELINES = [
     links: [{ label: 'Logo guidelines', url: LOGO_GUIDE }],
   },
   {
-    id: 'gltypefont', scope: 'type', scope_key: 'font', title: 'Yondr typefaces', sort: 0,
-    source: 'Yondr Brand Guidelines v1.0 (Fraunces + Inter Tight), as on the typeface pages',
+    // 11 Dec 2026: the brand typefaces are Exposure and Milling (205TF). Replaces gltypefont (RETIRED_GUIDELINES).
+    id: 'gltypefont205', scope: 'type', scope_key: 'font', title: 'Yondr typefaces', sort: 0,
+    source: 'Yondr Brand Guidelines, Typography (Typefaces; Type Hierarchy; Headlines)',
     body: [
-      'Fraunces for display and headlines, Inter Tight for text.',
-      '## Fraunces',
-      '- Headlines and large display text',
-      '- Fraunces 500 is the display weight used across Yondr\'s sites and portals',
-      '- Not for body text, small interface text or long paragraphs: use Inter Tight',
-      '## Inter Tight',
-      '- Body text and interface text: Inter Tight 400',
-      '- Labels, buttons and emphasis: Inter Tight 600 and 700',
+      'Our typography pairs Exposure and Milling from 205TF to balance expression with clarity.',
+      '## Type hierarchy',
+      '- 00 Logo: always the official logo files, never typeset',
+      '- 01 H1: Exposure [-20], tracking -20',
+      '- 02 H2: Milling, Triplex 1.5mm',
+      '- 03 Sub head, eyebrow: Exposure [-50], tracking -50',
+      '- 04 Body copy: Milling, Triplex 1mm',
+      '- Buttons: Exposure',
+      '## Headlines',
+      'H1 is set in Exposure, for impact in short, high-visibility moments: main messaging, in bold 3-6 word headlines.',
       '## Licence',
-      'SIL Open Font License 1.1 (OFL). You may use these fonts freely, including commercially, in print, on the web and embedded in documents and apps; they may not be sold on their own.',
+      'Exposure and Milling are licensed from 205TF, so their font files are not offered for download here. Fraunces and Inter Tight are open-licence fonts (SIL Open Font License 1.1): you may download and use them freely, including commercially, in print, on the web and embedded in documents and apps; they may not be sold on their own.',
     ].join('\n'),
     links: [],
   },

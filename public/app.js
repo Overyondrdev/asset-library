@@ -429,12 +429,13 @@ function facetCounts(list, key) {
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
 
-async function browse({ fixedType = null, fixedCol = null, fixedIds = null, title, intro, crumbs, eyebrow, actions = '' }) {
+async function browse({ fixedType = null, fixedCol = null, fixedIds = null, title, intro, crumbs, eyebrow, actions = '', lead = '' }) {
   await loadCatalog();
   render(main, html`<div class="wrap">
     ${crumbs ? html`<ol class="crumbs" aria-label="Breadcrumb">${crumbs.map(([h, l]) => html`<li>${h ? html`<a href="${h}" data-link>${l}</a>` : l}</li>`)}</ol>` : ''}
     <div class="page-head"><div>${eyebrow || state.vertical ? html`<p class="eyebrow">${eyebrow || (fixedType && ['logo', 'font', 'colour'].includes(fixedType) ? 'Every vertical' : verticalLabel(state.vertical))}</p>` : ''}<h1>${title}</h1>${intro ? html`<p>${intro}</p>` : ''}</div>${actions}</div>
     ${usageBanner()}
+    ${lead}
     <div data-browse></div>
   </div>`);
   await browseInto($('[data-browse]', main), { fixedType, fixedCol, fixedIds, title });
@@ -570,8 +571,31 @@ async function categoryView(path) {
     $('[data-req]', main).addEventListener('click', () => openRequestDialog({ type: key }));
     return;
   }
-  const intro = { logo: 'Every approved colourway of the Yondr wordmark. Open one to see which backgrounds it suits, its colour codes and how to use it.', font: 'Yondr\'s two typefaces. Try them with your own words, see how they\'re used, and download them for your computer or the web.', photo: 'Approved photography. Each photo shows its credit, where it may be used and any consent notes. Download it at exactly the size you need.' }[key] || t.blurb;
-  await browse({ fixedType: key, title: t.label, intro, crumbs: [['/', 'Library'], [null, t.label]] });
+  const intro = { logo: 'Every approved colourway of the Yondr wordmark. Open one to see which backgrounds it suits, its colour codes and how to use it.', font: 'Yondr\'s brand typefaces, Exposure and Milling, and how we use them. Below them, the open-licence fonts you can try and download.', photo: 'Approved photography. Each photo shows its credit, where it may be used and any consent notes. Download it at exactly the size you need.' }[key] || t.blurb;
+  await browse({ fixedType: key, title: t.label, intro, crumbs: [['/', 'Library'], [null, t.label]], lead: key === 'font' ? brandType() : '' });
+}
+
+// ---------- the brand type hierarchy (Yondr Brand Guidelines, Typography: Type Hierarchy) ----------
+// Drawn in the brand fonts themselves (/yondr-type.css, served after the sign-in). Exposure and Milling (205TF) are licensed:
+// shown here, never offered for download (owner's decision, 11 Dec 2026; overyondr-website-v1 handbook 10 and 13).
+const TYPE_LEVELS = [
+  ['00', 'Logo', 'The official logo files, never typeset', null],
+  ['01', 'H1', 'Exposure [-20], tracking -20', ['yt-h1 bt-h1', 'Off We Go']],
+  ['02', 'H2', 'Milling Triplex 1.5mm', ['yt-h2 bt-h2', 'The good stuff happens when you stop planning for it.']],
+  ['03', 'Sub head, eyebrow', 'Exposure [-50], tracking -50', ['yt-eyebrow bt-eyebrow', 'Turn off']],
+  ['04', 'Body copy', 'Milling Triplex 1mm', ['yt-body bt-body', 'Putting your phone in a pouch is like coming-to. You tuck the digital chaos away and step into a sanctuary where nothing comes between you and everything else.']],
+  ['', 'Buttons', 'Exposure [-50]', ['btn lichen bt-button', 'Learn More']],
+];
+function brandType() {
+  return html`<section class="section brand-type" aria-labelledby="bt-h">
+    <h2 id="bt-h">Brand type: Exposure and Milling</h2>
+    <p class="muted">Our typography pairs Exposure and Milling from 205TF. The font files are licensed, so they aren't offered for download here.</p>
+    <ol class="bt-levels">${TYPE_LEVELS.map(([n, name, spec, sample]) => html`<li class="card bt-level">
+      <p class="bt-spec"><b>${n ? `${n} ` : ''}${name}</b><span>${spec}</span></p>
+      ${sample && sample[0].startsWith('btn') ? html`<span class="${sample[0]}">${sample[1]}</span>` : sample ? html`<p class="${sample[0]}">${sample[1]}</p>` : html`<p class="bt-logo"><a href="/c/logos" data-link>See the logos</a></p>`}
+    </li>`)}</ol>
+  </section>
+  <h2 class="section">Open-licence fonts to download</h2>`;
 }
 async function searchView() {
   const q = new URLSearchParams(location.search).get('q') || '';

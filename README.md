@@ -16,7 +16,7 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 | Everyone (Viewer) | **Home** (below): exactly three sections, **Featured assets**, **Your collections**, **Browse assets** (search, quick types, filters, sort incl. **Recently added**); **verticals** (below): pick Education, Entertainment or Commercial first; **quick types** (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours, with counts); **links to one asset** with *Copy link* (below); category pages; filters (recently added, works on light/dark, colour, orientation, collection, tags, format, "no students"), sort (Most used, Recently added, A–Z), grid/list, keyboard-navigable grid; search across names, tags, descriptions, colours and collections |
 | | **Asset pages** (below): big preview on Paper / Dark Green / Off-White / Black / White / Lichen / checkerboard; *Copy link*, **Add to my collection**, **Brand guidelines** (a modal); **Use this when… / Don't use it for…**; **Best on**; clear space and minimum size (logos); colour codes with copy buttons; credit, rights holder, allowed uses, rights expiry, students/consent note; details (verticals read-only); other colours of the logo / same collection |
 | | **One download panel** per asset, with choices that suit it and one Download button with a plain summary (e.g. "PNG · 2,000 × 472 px · transparent"); below |
-| | Typography: live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence; the download panel offers the family ZIP, a desktop font, a web font (WOFF2) and the web embed code |
+| | Typography: the **brand type hierarchy** (Exposure and Milling from 205TF: H1, H2, sub head / eyebrow, body, buttons, drawn in the fonts themselves; licensed, so never downloadable), then the open-licence fonts (Fraunces, Inter Tight) with the live type tester (your text, size, weights, italic, dark background, all weights), characters, guidance, licence; their download panel offers the family ZIP, a desktop font, a web font (WOFF2) and the web embed code |
 | | **My collections** (personal, private), My downloads; "Can't find it?" requests (and My requests, with a link to create a Marketing Request when something has to be made); the Feedback tab |
 | Contributor | Bulk import (files and whole folders), edit own **drafts**, submit for review / withdraw |
 | Brand admin | The review queue: review & approve (bulk edit titles, tags, rights of drafts and items in review; bulk approve), return to draft with a note; **feature assets on the home page**; **Manage asset** (versions, extra files, editing published and archived assets, verticals, focal point, unpublish, archive, restore; bulk Archive); curated collections, requests inbox, **Insights**, People & roles (Contributors only; admin access is read-only), usage |
@@ -106,7 +106,9 @@ the asset's name) with the guidelines for that asset: its **own** guidelines if 
   `PATCH /api/guidelines/<id>` (incl. `{ archive: true }`) answer 403 to anyone else.
 - **Seeded only from existing material** (`src/guidelines-seed.js`, applied once by the schema code, never overwriting
   an owner's edit): logos (the colourway and photo rules on the logo pages, clear space and minimum size → the Logo
-  guidelines PDF), fonts (Fraunces for display, Inter Tight for text, the OFL licence), colours (the palette), photos
+  guidelines PDF), fonts (Exposure and Milling from 205TF and the type hierarchy, from the brand guidelines' Typography
+  pages, `gltypefont205`; the earlier Fraunces / Inter Tight guideline `gltypefont` is archived once, only if no owner
+  edited it, `RETIRED_GUIDELINES`), colours (the palette), photos
   (the "Check photo rights" and "Download the size you need" tips). Decks, flyers, social, video and the rest show
   "Coming soon" until owners add guidelines from the brand guidelines or the brand team. Never invent rules.
 
@@ -587,6 +589,24 @@ made it.
   Stored files are served with a sandboxing CSP and `nosniff`; anything not an image/PDF/video/audio/font is an
   attachment; SVGs with scripts are refused at import; HTML/XML uploads are stored as `application/octet-stream`.
 - `workers_dev` and `preview_urls` are `false`. `DEV_EMAIL` is honoured on localhost only.
+
+## Brand type (Exposure and Milling)
+
+The whole app is set in the Yondr brand fonts, **Exposure and Milling from 205TF** (owner's decision, 11 Dec 2026;
+overyondr-website-v1 handbook 10 and 13 "Brand type"): H1 Exposure [-20], H2 Milling Triplex 1.5mm, eyebrows and
+buttons Exposure [-50], body Milling Triplex 1mm.
+- `public/yondr-type.css` (the `@font-face` rules, metric-matched fallbacks, tokens `--font-display`, `--font-text`,
+  `--font-h2`, `--weight-*`, `--track-*` and the `.yt-*` classes) and `src/yondr-fonts.js` (serves `/fonts/*`) are
+  **unchanged copies** of overyondr-website-v1 `scripts/shared/`; CI compares them byte for byte. `public/app.css`
+  maps its `--display` / `--text` to those tokens.
+- The font files are licensed and this repository is public: they are **never committed** (`npm run check` fails on
+  any 205TF font file). They live in the private R2 bucket `yondr-v1-licensed-fonts`, bound read only as
+  `YONDR_FONTS` in production and staging (the one bucket staging may share; `scripts/staging-rules.mjs`).
+- `/fonts/*` is served **only after the sign-in**, only the known files, same-origin (`font-src 'self'`,
+  `Cross-Origin-Resource-Policy: same-origin`, no CORS), cached `private, immutable` (hashed names). Never a
+  download, never on a public page; emails keep Fraunces / Inter Tight names with system fallbacks.
+- Locally: put the woff2 files into the local bucket (`npx wrangler r2 object put yondr-v1-licensed-fonts/fonts/<name>
+  --local --file …`, git-ignored `.wrangler/`); without them the metric-matched fallbacks show.
 
 ## Secrets
 

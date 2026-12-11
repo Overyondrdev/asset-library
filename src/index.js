@@ -4,7 +4,8 @@
 //   /files/*             stored files of assets the person may see (./files.js)
 //   POST /api/library-match  Marketing Requests' "already in the library?" check, as the person (./library-match.js)
 //   GET /api/ops/usage   transformation usage for Yondr Ops (no personal data), with the X-Ops-Token header
-//   /robots.txt, /brand/*  public static files (wordmarks and the UI fonts)
+//   /robots.txt, /brand/*  public static files (wordmarks, and the OFL fonts the type assets' staging seed uses)
+//   /fonts/*             the licensed brand fonts (Exposure, Milling) from R2, signed in only (./yondr-fonts.js)
 //   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
 import { handleApi } from './api.js';
@@ -15,6 +16,7 @@ import { COMMON, csrfProblem, json } from './http.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
+import { serveFont } from './yondr-fonts.js';
 import { opsUsage } from './usage.js';
 import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
@@ -28,18 +30,18 @@ const PEOPLE = 'https://auth.overyondrdev.com';
 const FEEDBACK = 'https://feedback.overyondrdev.com';
 // The staging twin loads the feedback tool's staging twin instead (src/staging.js withRibbon), so nothing from staging
 // reaches the live feedback tool.
-export const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
+const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
 export function csp(staging = false) {
   const fb = staging ? STAGING_FEEDBACK : FEEDBACK;
   return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb}; ` +
     `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
-const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-type\.css|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
   if (path.startsWith('/brand/')) return 'public, max-age=2592000';
   if (path === '/index.html') return 'private, no-cache';
-  // app.js/app.css are referenced with ?v=<hash> (immutable); modules under /js/ are revalidated (ETag → 304).
+  // app.js/app.css/yondr-type.css are referenced with ?v=<hash> (immutable); modules under /js/ are revalidated (ETag → 304).
   if (APP_FILE.test(path)) return versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache';
   return 'public, max-age=86400';
 }
@@ -111,6 +113,8 @@ export default {
       }
       if (method !== 'GET' && method !== 'HEAD') return json({ error: 'Method not allowed' }, 405);
       if (path.startsWith('/files/')) return await once(() => serveFiles(request, env, user, path, ctx));
+      // The brand fonts: only here, after the sign-in; never public, never a download (handbook 13 "Brand type").
+      if (path.startsWith('/fonts/')) return (await once(() => serveFont(request, env, { signedIn: !!user }))) || notFound();
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html', env);
