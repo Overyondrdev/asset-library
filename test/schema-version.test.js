@@ -5,7 +5,7 @@ import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import worker from '../src/index.js';
-import { SEEDED_GUIDELINES } from '../src/guidelines-seed.js';
+import { RETIRED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from '../src/guidelines-seed.js';
 import { ADDED_COLUMNS, SCHEMA, SCHEMA_VERSION, applySchema, ensureSchema, resetSchemaCache, storedVersion, upgradeIfNeeded } from '../src/schema.js';
 import { fakeD1 } from './helpers.js';
 
@@ -55,11 +55,32 @@ const rows = (db, sql) => db.sqlite.prepare(sql).all().map((r) => ({ ...r }));
 beforeEach(() => resetSchemaCache());
 
 test('SCHEMA_VERSION moves with the schema: changing SCHEMA, ADDED_COLUMNS or the seeded guidelines needs a bump', () => {
-  const fp = createHash('sha256').update(JSON.stringify({ SCHEMA, ADDED_COLUMNS, SEEDED_GUIDELINES })).digest('hex').slice(0, 16);
+  const fp = createHash('sha256').update(JSON.stringify({ SCHEMA, ADDED_COLUMNS, SEEDED_GUIDELINES, RETIRED_GUIDELINES })).digest('hex').slice(0, 16);
   // If this fails you changed the schema or the seed: bump SCHEMA_VERSION in src/schema.js, then put the new pair here.
-  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 2, fp: FINGERPRINT });
+  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 3, fp: FINGERPRINT });
 });
-const FINGERPRINT = '18c0844e3f35ad67';
+const FINGERPRINT = '6ac7ba3d1242bcbe';
+
+test('a retired seed (the Fraunces typeface guideline) is archived once, only while it is still exactly the seed', async () => {
+  const db = fakeD1();
+  for (const s of SCHEMA) db.sqlite.exec(s);
+  const g = db.sqlite.prepare(`INSERT INTO guidelines (id, scope, scope_key, title, body, created_by, created_at, updated_by, updated_at)
+    VALUES (?, 'type', 'font', 'Yondr typefaces', ?, 'system (seed)', ?, ?, ?)`);
+  g.run('gltypefont', 'Fraunces for display and headlines, Inter Tight for text.', SEED_AT, 'system (seed)', SEED_AT);
+  g.run('ownerkept', 'Owner text', SEED_AT, 'ada.owner@overyondr.com', '2026-12-06T00:00:00Z');
+  await applySchema(db);
+  const got = Object.fromEntries(rows(db, 'SELECT id, archived_at FROM guidelines').map((r) => [r.id, r.archived_at]));
+  assert.ok(got.gltypefont, 'the untouched seed is archived (kept, not deleted)');
+  assert.equal(got.gltypefont205, null, 'its replacement is seeded and shown');
+  assert.equal(got.ownerkept, null);
+  // An owner's edit wins: an edited copy of a retired seed stays.
+  const db2 = fakeD1();
+  for (const s of SCHEMA) db2.sqlite.exec(s);
+  db2.sqlite.prepare(`INSERT INTO guidelines (id, scope, scope_key, title, body, created_by, created_at, updated_by, updated_at)
+    VALUES ('gltypefont', 'type', 'font', 'Our fonts', 'Owner text', 'system (seed)', ?, 'ada.owner@overyondr.com', '2026-12-06T00:00:00Z')`).run(SEED_AT);
+  await applySchema(db2);
+  assert.equal(rows(db2, "SELECT archived_at FROM guidelines WHERE id = 'gltypefont'")[0].archived_at, null);
+});
 
 test('a new database: the first check applies schema and seed and records the version; the next isolate only reads it', async () => {
   const db = counting(fakeD1());

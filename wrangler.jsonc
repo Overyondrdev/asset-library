@@ -16,7 +16,10 @@
   ],
   "r2_buckets": [
     // Private bucket: originals, web masters, previews, thumbnails, extra files and cached renditions. Never public.
-    { "binding": "FILES", "bucket_name": "yondr-asset-library" }
+    { "binding": "FILES", "bucket_name": "yondr-asset-library" },
+    // The licensed brand fonts (Exposure, Milling; 205TF), shared by every signed-in tool and read only here
+    // (src/yondr-fonts.js serves /fonts/* after the sign-in). Never in the repository (public); handbook 13 "Brand type".
+    { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
   ],
   // Cloudflare Images: resizing and format conversion for downloads (src/render.js). Every NEW derivative is counted
   // in D1 (transform_usage) and capped by TRANSFORM_MONTHLY_CAP; derivatives are cached in R2, so each is paid once.
@@ -71,7 +74,9 @@
         { "binding": "DB", "database_name": "yondr-asset-library-staging", "database_id": "b6fde3af-0ad4-4b70-a6c4-040d2de8b8fa" }
       ],
       "r2_buckets": [
-        { "binding": "FILES", "bucket_name": "yondr-asset-library-staging" }
+        { "binding": "FILES", "bucket_name": "yondr-asset-library-staging" },
+        // The same read-only brand fonts as production (no data in it; scripts/staging-rules.mjs allows only this one).
+        { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
       ],
       // The same Images binding (it can't be split per environment), so staging's cap is kept very low (below).
       "images": { "binding": "IMAGES" },

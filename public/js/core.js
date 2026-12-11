@@ -164,7 +164,7 @@ export const ROLE_LABEL = { viewer: 'Viewer', contributor: 'Contributor', admin:
 // already takes any type).
 export const TYPES = {
   logo: { label: 'Logos', one: 'Logo', path: 'logos', live: true, blurb: 'The Yondr wordmark in every approved colour, with the backgrounds each one suits.' },
-  font: { label: 'Typography', one: 'Font', path: 'typography', live: true, blurb: 'Fraunces and Inter Tight: try them, see how we use them, download them.' },
+  font: { label: 'Typography', one: 'Font', path: 'typography', live: true, blurb: 'Exposure and Milling, how we use them, and open-licence fonts to download.' },
   photo: { label: 'Photography', one: 'Photo', path: 'photography', live: true, blurb: 'Approved photos of schools, events, venues and products.' },
   icon: { label: 'Icons & graphics', one: 'Icon', path: 'icons', live: false, blurb: 'Icons, illustrations and graphic devices.' },
   template: { label: 'Templates', one: 'Template', path: 'templates', live: false, blurb: 'Slides, documents and social templates.' },

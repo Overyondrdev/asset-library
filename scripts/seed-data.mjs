@@ -14,7 +14,7 @@ export const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 // ---------- collections (the photo folders map onto these on import) ----------
 export const COLLECTIONS = [
   ['colwordmark', 'yondr-wordmark', 'Yondr wordmark', 'Every approved colourway of the Yondr wordmark, with the backgrounds each one suits.', 'logo', 1, [], '', '', 0, 1],
-  ['coltypefaces', 'brand-typefaces', 'Brand typefaces', 'Fraunces for display and headlines, Inter Tight for text.', 'font', 0, [], '', '', 0, 2],
+  ['coltypefaces', 'brand-typefaces', 'Brand typefaces', 'Open-licence fonts to download: Fraunces and Inter Tight. The brand typefaces, Exposure and Milling (205TF), are on the Typography page.', 'font', 0, [], '', '', 0, 2],
   ['colravselects', 'ravenscroft-approved-selects', 'Ravenscroft — approved selects', 'Approved selects from the Ravenscroft school shoot.', 'photo', 1, ['Ravenscroft Approved Selects'], RIGHTS, STUDENTS, 1, 10],
   ['colravimages', 'ravenscroft-approved-images', 'Ravenscroft — approved images', 'Approved images from the Ravenscroft school shoot.', 'photo', 0, ['Ravenscroft Approved Images'], RIGHTS, STUDENTS, 1, 11],
   ['coledu', 'curated-stock-education', 'Curated stock — Education', 'Curated stock photography: education.', 'photo', 1, ['Education/Curated Stock'], RIGHTS, '', 0, 20],
@@ -86,8 +86,8 @@ export const FONTS = [
     id: 'fntfraunces', title: 'Fraunces', slug: 'fraunces', pkg: '@fontsource/fraunces', fs: 'fraunces', ofl: 'OFL-Fraunces.txt',
     ttf: [['Fraunces[SOFT,WONK,opsz,wght].ttf', 'https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/Fraunces%5BSOFT,WONK,opsz,wght%5D.ttf'],
       ['Fraunces-Italic[SOFT,WONK,opsz,wght].ttf', 'https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/Fraunces-Italic%5BSOFT,WONK,opsz,wght%5D.ttf']],
-    description: 'Yondr\'s display typeface: a serif used for headlines and large display text across Yondr\'s sites and portals.',
-    use_when: 'Headlines and large display text\nFraunces 500 is the display weight used across Yondr\'s sites and portals\nPairing with Inter Tight for the text around it',
+    description: 'An open-licence serif (SIL OFL) for headlines and large display text, free to download. The brand\'s display typeface is Exposure (205TF; Typography page).',
+    use_when: 'Headlines and large display text\nPairing with Inter Tight for the text around it',
     dont_use: 'Body text and small interface text: use Inter Tight\nLong paragraphs',
     meta: { css_family: 'Fraunces', css_stack: '\'Fraunces\', Georgia, serif', display_weight: 500, google_css: 'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&display=swap', role: 'display' },
     tags: ['font', 'typeface', 'serif', 'display', 'headlines', 'fraunces'],
@@ -96,7 +96,7 @@ export const FONTS = [
     id: 'fntintertight', title: 'Inter Tight', slug: 'inter-tight', pkg: '@fontsource/inter-tight', fs: 'inter-tight', ofl: 'OFL-InterTight.txt',
     ttf: [['InterTight[wght].ttf', 'https://raw.githubusercontent.com/google/fonts/main/ofl/intertight/InterTight%5Bwght%5D.ttf'],
       ['InterTight-Italic[wght].ttf', 'https://raw.githubusercontent.com/google/fonts/main/ofl/intertight/InterTight-Italic%5Bwght%5D.ttf']],
-    description: 'Yondr\'s text typeface: a sans serif used for body text, labels and interfaces across Yondr\'s sites and portals.',
+    description: 'An open-licence sans serif (SIL OFL) for body text, labels and interfaces, free to download. The brand\'s text typeface is Milling (205TF; Typography page).',
     use_when: 'Body text and interface text: Inter Tight 400\nLabels, buttons and emphasis: Inter Tight 600 and 700\nPairing with Fraunces headlines',
     dont_use: 'Headlines where the design calls for Fraunces (display)',
     meta: { css_family: 'Inter Tight', css_stack: '\'Inter Tight\', Arial, sans-serif', display_weight: 400, google_css: 'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;600;700&display=swap', role: 'text' },

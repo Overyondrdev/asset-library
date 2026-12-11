@@ -1,16 +1,13 @@
-/* Yondr Asset Library. Yondr Brand Guidelines v1.0: Paper page, Dark Green panels, Lichen accents;
-   Fraunces (display, 500) + Inter Tight (text 400/600/700). Tokens as in the Dev Portal layout. */
-@font-face { font-family: 'Fraunces'; src: url(/brand/fonts/fraunces-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Fraunces'; src: url(/brand/fonts/fraunces-latin-500-normal.woff2) format('woff2'); font-weight: 500; font-display: swap; }
-@font-face { font-family: 'Inter Tight'; src: url(/brand/fonts/inter-tight-latin-400-normal.woff2) format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Inter Tight'; src: url(/brand/fonts/inter-tight-latin-600-normal.woff2) format('woff2'); font-weight: 600; font-display: swap; }
-@font-face { font-family: 'Inter Tight'; src: url(/brand/fonts/inter-tight-latin-700-normal.woff2) format('woff2'); font-weight: 700; font-display: swap; }
+/* Yondr Asset Library. Yondr Brand Guidelines v1.0: Paper page, Dark Green panels, Lichen accents.
+   Type: Exposure and Milling from 205TF, from /yondr-type.css (loaded first; a byte-identical copy of
+   overyondr-website-v1 scripts/shared/yondr-type.css; handbook 13 "Brand type"): H1 Exposure [-20], H2 Milling
+   Triplex 1.5mm, eyebrows and buttons Exposure [-50], body Milling Triplex 1mm. Tokens as in the Dev Portal layout. */
 
 :root {
   --forest: #1C300B; --forest-deep: #2A4216; --ink: #1E1E1E; --lichen: #DAFF6B; --offwhite: #F4F9D1;
   --paper: #FAFBF7; --mist: #E7ECDF; --stone: #D3D6C8; --sage: #9DAE7E; --moss: #4F6B35; --white: #fff;
   --danger: #a3311f; --danger-bg: #fbe4df; --warn-bg: #fff2c2; --warn: #5a4300; --ok-bg: #dff5c9; --ok: #245a10;
-  --display: 'Fraunces', Georgia, serif; --text: 'Inter Tight', Arial, sans-serif;
+  --display: var(--font-display); --text: var(--font-text); /* yondr-type.css */
   --r: 16px; --r-sm: 10px; --ease: cubic-bezier(.2, .7, .2, 1);
   /* Yondr UI (overyondr-website-v1 docs/handbook/13-design-system.md): one set for every portal. */
   --control-h: 40px;
@@ -40,9 +37,11 @@ img { max-width: 100%; }
 .muted { color: var(--moss); }
 .small { font-size: 13px; }
 .nowrap { white-space: nowrap; }
-.eyebrow { margin: 0 0 10px; font: 600 12px/1.4 var(--text); letter-spacing: .14em; text-transform: uppercase; color: var(--moss); }
+.eyebrow { margin: 0 0 10px; font: var(--weight-eyebrow) 13px/1.4 var(--font-display); letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--moss); }
 .hero .eyebrow, .dark .eyebrow { color: var(--lichen); }
-h1, h2, h3 { font-family: var(--display); font-weight: 500; color: var(--forest); letter-spacing: -.01em; }
+h1, h2, h3 { color: var(--forest); }
+h1 { font-family: var(--font-display); font-weight: var(--weight-h1); letter-spacing: var(--track-h1); }
+h2, h3 { font-family: var(--font-h2); font-weight: var(--weight-h2); letter-spacing: 0; }
 h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.05; margin: 0 0 10px; }
 h2 { font-size: clamp(1.35rem, 2.2vw, 1.75rem); line-height: 1.15; margin: 0 0 14px; }
 h3 { font-size: 1.15rem; line-height: 1.2; margin: 0 0 8px; }
@@ -55,7 +54,7 @@ p { margin: 0 0 12px; }
 .brand { display: inline-flex; align-items: center; gap: 14px; flex: none; }
 .brand-logo { display: inline-flex; border-radius: 6px; }
 .brand-logo img { width: 104px; height: auto; display: block; }
-.brand-app { font: 600 12px/1.4 var(--text); letter-spacing: .14em; text-transform: uppercase; color: var(--moss); text-decoration: none; padding-left: 14px; border-left: 1px solid var(--stone); white-space: nowrap; }
+.brand-app { font: var(--weight-eyebrow) 13px/1.4 var(--font-display); letter-spacing: var(--track-eyebrow); text-transform: uppercase; color: var(--moss); text-decoration: none; padding-left: 14px; border-left: 1px solid var(--stone); white-space: nowrap; }
 .brand-app:hover { color: var(--forest); text-decoration: underline; text-underline-offset: 4px; }
 .top-search { flex: 1 1 160px; min-width: 0; max-width: 460px; display: flex; align-items: center; gap: 8px; background: var(--white); border: 1.5px solid var(--stone); border-radius: 999px; padding: 0 14px; min-height: var(--control-h); }
 .top-search:focus-within { border-color: var(--forest); box-shadow: 0 0 0 3px rgb(218 255 107 / .7); }
@@ -92,7 +91,7 @@ main { flex: 1; padding: 8px 0 56px; outline: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Buttons and fields */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-h); padding: 0 18px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); font: 700 15px/1.2 var(--text); text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s, transform .15s; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--control-h); padding: 0 18px; border-radius: 999px; border: 1.5px solid var(--stone); background: var(--white); color: var(--forest); font: var(--weight-button) 15px/1.2 var(--font-button); text-decoration: none; white-space: nowrap; transition: border-color .15s, background .15s, transform .15s; }
 .btn:hover { border-color: var(--forest); }
 .btn.primary { background: var(--forest); border-color: var(--forest); color: var(--offwhite); }
 .btn.primary:hover { background: var(--forest-deep); }
@@ -190,9 +189,9 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .cat.logos { background: var(--forest); border-color: var(--forest); color: var(--offwhite); }
 .cat.logos h3 { color: var(--offwhite); }
 .cat.logos .art { background: var(--forest); padding: 12% 18%; border-bottom: 1px solid rgb(244 249 209 / .14); }
-.cat.type .art { display: flex; justify-content: center; align-items: center; gap: .12em; font: 500 min(88px, 24cqi)/1 var(--display); color: var(--forest); letter-spacing: -.03em; white-space: nowrap; }
+.cat.type .art { display: flex; justify-content: center; align-items: center; gap: .12em; font: var(--weight-h1) min(88px, 24cqi)/1 var(--display); color: var(--forest); letter-spacing: var(--track-h1); white-space: nowrap; }
 .cat.type .art span { font-family: var(--text); font-weight: 700; color: var(--sage); }
-.cat.type .art span.ser { font-family: var(--display); font-weight: 500; color: var(--forest); }
+.cat.type .art span.ser { font-family: var(--display); font-weight: var(--weight-h1); color: var(--forest); }
 .cat.photo { background: var(--forest-deep); border-color: var(--forest-deep); color: var(--offwhite); }
 .cat.photo h3 { color: var(--white); }
 .cat.photo .art { padding: 0; background: var(--forest); }
@@ -202,7 +201,7 @@ fieldset { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .soon-tile b { color: var(--forest); font-weight: 600; }
 .tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .tip { background: var(--offwhite); border-radius: var(--r); padding: 18px; }
-.tip b { display: block; font: 500 1.1rem/1.2 var(--display); color: var(--forest); margin-bottom: 6px; }
+.tip b { display: block; font: var(--weight-h2) 1.1rem/1.2 var(--font-h2); color: var(--forest); margin-bottom: 6px; }
 .tip p { margin: 0; font-size: 14.5px; }
 
 /* Asset grid */
@@ -362,7 +361,7 @@ td .th.contain { object-fit: contain; padding: 6px; }
 /* Insights */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .kpi { background: var(--white); border: 1px solid var(--stone); border-radius: var(--r); padding: 16px 18px; }
-.kpi .v { font: 500 2.2rem/1 var(--display); color: var(--forest); }
+.kpi .v { font: var(--weight-h1) 2.2rem/1 var(--display); letter-spacing: var(--track-h1); color: var(--forest); }
 .kpi .k { margin-top: 8px; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--moss); }
 .kpi.accent { background: var(--forest); border-color: var(--forest); }
 .kpi.accent .v { color: var(--lichen); } .kpi.accent .k { color: rgb(244 249 209 / .75); }
@@ -423,7 +422,7 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 /* Footer */
 .site-foot { padding: 0 0 28px; color: var(--moss); font-size: 14px; }
 .foot-row { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; align-items: center; border-top: 2px solid var(--stone); padding-top: 22px; }
-.tagline { font: 500 22px/1 var(--display); color: var(--forest); margin: 0; }
+.tagline { font: var(--weight-h1) 22px/1 var(--display); letter-spacing: var(--track-h1); color: var(--forest); margin: 0; }
 .foot-nav { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
 .foot-nav a { color: var(--forest); font-weight: 600; text-decoration: none; }
 .foot-nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
@@ -440,7 +439,7 @@ dialog.wide { width: min(920px, calc(100vw - 24px)); }
 .vcards { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .vcard { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 180px; padding: 22px; border-radius: 20px; background: var(--white); border: 1.5px solid var(--stone); color: var(--forest); text-decoration: none; transition: border-color .15s, box-shadow .2s var(--ease), transform .2s var(--ease); }
 .vcard:hover { border-color: var(--forest); box-shadow: var(--shadow); transform: translateY(-2px); }
-.vcard .vname { font: 500 clamp(1.6rem, 3vw, 2.1rem)/1.1 var(--display); }
+.vcard .vname { font: var(--weight-h1) clamp(1.6rem, 3vw, 2.1rem)/1.1 var(--display); letter-spacing: var(--track-h1); }
 .vcard .vcount { font-size: 14px; color: var(--moss); }
 .vcard .varrow { position: absolute; top: 22px; right: 22px; color: var(--moss); }
 .vcard:hover .varrow { color: var(--forest); }
@@ -586,7 +585,7 @@ dialog.guide { width: min(720px, calc(100vw - 24px)); }
 .guide-links { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
 .guide-links a { font-weight: 600; }
 .soon { text-align: center; padding: 28px 16px; border: 2px dashed var(--stone); border-radius: 16px; color: var(--moss); }
-.soon .soon-title { font: 500 24px/1.2 var(--display); color: var(--forest); margin: 0 0 6px; }
+.soon .soon-title { font: var(--weight-h2) 24px/1.2 var(--font-h2); color: var(--forest); margin: 0 0 6px; }
 .soon p { margin: 0 0 8px; }
 /* Add to my collection */
 .mine-list { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 4px; }
@@ -1094,3 +1093,17 @@ html.rv-noscroll { overflow: hidden; }
 
 /* Fonts: the specimen to comment on, above the type tester. */
 .rv-font { margin-top: 12px; }
+
+/* Typography page: the brand type hierarchy (app.js brandType), drawn in Exposure and Milling. Specs beside samples. */
+.brand-type > p { max-width: 62ch; }
+.bt-levels { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.bt-level { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 8px 24px; align-items: center; padding: 18px 20px; }
+.bt-spec { margin: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--moss); }
+.bt-spec b { color: var(--forest); font-weight: var(--weight-strong); }
+.bt-level > p:last-child { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--forest); }
+.bt-h1 { font-size: clamp(2.25rem, 6vw, 4rem); }
+.bt-h2 { font-size: clamp(1.35rem, 3vw, 2rem); }
+.bt-eyebrow { font-size: 18px; }
+.bt-body { max-width: 52ch; color: var(--ink) !important; }
+.bt-button { justify-self: start; pointer-events: none; }
+@media (max-width: 640px) { .bt-level { grid-template-columns: minmax(0, 1fr); } }
