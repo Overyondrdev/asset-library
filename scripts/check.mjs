@@ -88,7 +88,9 @@ const FICTIONAL = new Set(['you@overyondr.com', 'name@overyondr.com', 'ada.owner
   'alex.owner@overyondr.com', 'lee.lead@overyondr.com', 'dana.designer@overyondr.com', 'casey.copy@overyondr.com',
   'morgan.manager@overyondr.com', 'riley.director@overyondr.com', 'sam.requester@overyondr.com', 'jo.sales@overyondr.com',
   'kai.partnerships@overyondr.com', 'olive.owner@overyondr.com', 'ari.admin@overyondr.com', 'mo.member@overyondr.com',
-  'mae.maker@overyondr.com', 'gil.guest@overyondr.com']);
+  'mae.maker@overyondr.com', 'gil.guest@overyondr.com',
+  // the UI kit's examples (public/yondr-avatar.js, an unchanged copy of overyondr-website-v1 scripts/shared)
+  'sam.rivers@overyondr.com']);
 const SQUARESPACE = /(squarespace-cdn\.com|static1\.squarespace\.com|assets\.squarespace\.com|sqspcdn\.com)/;
 for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml|txt|toml)$|^CODEOWNERS$|\/CODEOWNERS$/.test(f))) {
   const text = readFileSync(join(ROOT, f), 'utf8');
@@ -103,7 +105,7 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
 // no 205TF font file anywhere in the repository or public/ (the repository is public). Both shared copies must be
 // unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
 for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
-for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css']]) {
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-ui.css', 'yondr-ui.css'], ['public/yondr-shell.js', 'yondr-shell.js'], ['public/yondr-avatar.js', 'yondr-avatar.js']]) {
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 

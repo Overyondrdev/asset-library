@@ -19,7 +19,7 @@ test('viewer searches, opens a photo and downloads it in a custom size', async (
   const browse = page.locator('[data-home-browse]');
   await page.getByRole('combobox', { name: 'Search the library' }).fill('lichen field');
   await expect(page).toHaveURL(/[?&]q=lichen/);
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.locator('[data-hero-form]').getByRole('button', { name: 'Search', exact: true }).click();
   await browse.getByRole('link', { name: /Sample photo: Lichen field/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sample photo: Lichen field' })).toBeVisible();
   const panel = page.locator('[data-dl]');

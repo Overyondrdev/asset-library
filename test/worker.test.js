@@ -41,6 +41,28 @@ test('pages get a strict CSP that allows the people picker and the feedback widg
   assert.equal(r.res.headers.get('x-robots-tag'), 'noindex, nofollow');
 });
 
+test('the UI kit (handbook 13 "UI kit"): its three files are served signed in, cached by hash; the CSP allows Google photos', async () => {
+  const env = await makeEnv();
+  const r = await call(env, worker, '/');
+  const page = new TextDecoder().decode(r.bytes);
+  const csp = r.res.headers.get('content-security-policy');
+  assert.match(csp, /img-src [^;]*https:\/\/lh3\.googleusercontent\.com/);
+  assert.match(csp, /connect-src [^;]*https:\/\/auth\.overyondrdev\.com/);
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe/);
+  // Load order: type, kit, app; the kit's scripts before the app module; light pinned until the app's CSS has dark mode.
+  const at = (s) => page.indexOf(s);
+  assert.ok(at('/yondr-type.css?v=') < at('/yondr-ui.css?v=') && at('/yondr-ui.css?v=') < at('/app.css?v='));
+  assert.ok(at('/yondr-shell.js?v=') > 0 && at('/yondr-avatar.js?v=') > 0 && at('/yondr-shell.js?v=') < at('<script type="module" src="/app.js'));
+  assert.match(page, /<html lang="en" data-theme="light">/);
+  assert.match(page, /<aside class="y-sb" id="y-sidebar" aria-label="Main"><\/aside>/);
+  for (const f of ['/yondr-ui.css', '/yondr-shell.js', '/yondr-avatar.js']) {
+    const res = await call(env, worker, `${f}?v=x`);
+    assert.equal(res.status, 200, f);
+    assert.match(res.res.headers.get('cache-control'), /immutable/, f);
+    assert.equal((await call(env, worker, f, { as: null })).status, 302, `${f} signed out`);
+  }
+});
+
 test('CSRF: changes need the header and our own origin', async () => {
   const env = await makeEnv();
   assert.equal((await call(env, worker, '/api/requests', { method: 'POST', body: { what: 'A logo' }, csrf: false })).status, 403);

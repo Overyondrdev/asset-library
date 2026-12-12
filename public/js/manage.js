@@ -3,7 +3,7 @@
 import {
   $, $$, api, BACKGROUNDS, can, closeX, confirmDialog, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, hooks, html, ICON,
   invalidate, openDialog, plural, render, ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeLabel,
-  TYPES, debounce, badges, loadCatalog,
+  TYPES, debounce, badges, loadCatalog, person,
 } from './core.js';
 import { UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
@@ -27,8 +27,8 @@ export async function manageView(main) {
   const editable = (a) => manager || (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft');
   const canArchive = manager;
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Check new uploads, fix titles, tags and rights in one go, then approve them. Only published assets are visible to everyone. Feature assets to show them on everyone's home page.${manager ? ' Open one with Manage to change it (versions, extra files, archive).' : ''}` : 'Your drafts and submissions. Submit them for review when they\'re ready; a Brand admin approves them.'}</p></div>
-      <a class="btn primary" href="/upload" data-link>${ICON.upload} Upload</a></div>
+    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Approve uploads, fix their details, feature them on home.${manager ? ' Manage opens versions, extra files and archive.' : ''}` : 'Your drafts and submissions. A Brand admin approves them.'}</p></div>
+      <a class="btn" href="/upload" data-link>${ICON.upload} Upload</a></div>
     ${hooks.usageBanner ? hooks.usageBanner() : ''}
     <div data-batch></div>
     <div class="toolbar">
@@ -50,7 +50,7 @@ export async function manageView(main) {
   };
   const draw = () => {
     const c = counts();
-    render($('[data-statuses]', root), html`${[['all', 'All'], ['draft', 'Drafts'], ['review', 'In review'], ['published', 'Published'], ...(admin ? [['archived', 'Archived']] : [])].map(([k, l]) => html`<button type="button" role="radio" aria-checked="${f.status === k}" data-status="${k}">${l} <span class="count">${c[k]}</span></button>`)}`);
+    render($('[data-statuses]', root), html`${[['all', 'All'], ['draft', 'Drafts'], ['review', 'In review'], ['published', 'Published'], ...(admin ? [['archived', 'Archived']] : [])].map(([k, l]) => html`<button type="button" role="radio" aria-checked="${String(f.status === k)}" data-status="${k}">${l} <span class="count">${c[k]}</span></button>`)}`);
     render($('[data-batch]', root), f.ids.length ? html`<div class="banner green">${ICON.info}<p>Showing the <b>${plural(f.ids.length, 'asset')}</b> you just uploaded. Fix titles and tags, set rights for all of them, then ${admin ? 'approve' : 'submit'} them. <a href="/manage" data-link>Show everything</a></p></div>` : '');
     const list = shown();
     render($('[data-table]', root), list.length ? html`<div class="tablewrap" tabindex="0" role="region" aria-label="Assets to manage"><table><caption class="sr">Assets to manage</caption><thead><tr>
@@ -62,7 +62,7 @@ export async function manageView(main) {
         <td><label class="sr" for="t-${a.id}">Title</label><input id="t-${a.id}" class="input" data-title="${a.id}" value="${e.title ?? a.title}" ${editable(a) ? '' : 'disabled'} /><span class="small muted">${typeLabel(a.type)} · ${fmtLabel(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${a.folder_path ? ` · ${a.folder_path}` : ''}</span>${manager ? html` <a class="small" href="/manage/asset/${a.id}" data-link>Manage<span class="sr"> ${a.title}</span></a>` : ''}</td>
         <td><label class="sr" for="g-${a.id}">Tags, separated by commas</label><input id="g-${a.id}" class="input" data-tags="${a.id}" value="${e.tags ?? (a.tags || []).join(', ')}" ${editable(a) ? '' : 'disabled'} /></td>
         <td class="small">${(a.collections || []).map(colName).filter(Boolean).join(', ') || html`<span class="muted">No collection</span>`}${a.contains_minors ? html`<br /><span class="pill warn">Students</span>` : ''}${a.expired ? html` <span class="pill danger">Expired</span>` : ''}</td>
-        <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br /><span class="small muted">${a.created_by}</span>` : ''}</td>
+        <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br />${person(a.created_by, '', { size: 'xs' })}` : ''}</td>
       </tr>`; })}
     </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}</p></div>`);
     drawBulk();
@@ -311,7 +311,7 @@ export async function insightsView(main) {
   const u = s.usage;
   const t = d.totals;
   render(main, html`<div class="wrap"><div class="page-head"><div><h1>Insights</h1><p>What people download and search for, and what they couldn't find. Counts only: no names.</p></div>
-    <div class="seg" role="group" aria-label="Period">${[7, 30, 90, 365].map((n) => html`<a class="chip" href="/insights?days=${n}" data-link aria-pressed="${days === n}">${n === 365 ? '12 months' : `${n} days`}</a>`)}</div></div>
+    <div class="seg" role="group" aria-label="Period">${[7, 30, 90, 365].map((n) => html`<a class="chip" href="/insights?days=${n}" data-link aria-pressed="${String(days === n)}">${n === 365 ? '12 months' : `${n} days`}</a>`)}</div></div>
     <div class="kpis">
       <div class="kpi accent"><div class="v">${fmtNum(t.downloads)}</div><div class="k">Downloads</div></div>
       <div class="kpi"><div class="v">${fmtNum(t.people)}</div><div class="k">People downloading</div></div>
@@ -371,7 +371,7 @@ export async function peopleView(main) {
         <dt>Owner</dt><dd>Everything, plus who is a Brand admin or owner, brand guidelines and settings (like the monthly transformation cap).</dd></dl></div>
     </div>
     <div class="tablewrap section" tabindex="0" role="region" aria-label="People with a role"><table><caption class="sr">People with a role</caption><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Last seen</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
-      ${d.people.map((p) => html`<tr><td><b>${p.name || p.email}</b>${p.name ? html`<br /><span class="small muted">${p.email}</span>` : ''}</td>
+      ${d.people.map((p) => html`<tr><td>${person(p.email, p.name, { sub: p.name ? p.email : '' })}</td>
         <td>${roleCell(p)}</td>
         <td class="nowrap">${fmtAgo(p.last_seen)}</td>
         <td>${removable(p) ? html`<button type="button" class="btn sm danger" data-remove="${p.email}">Remove role</button>` : ''}</td></tr>`)}
@@ -468,21 +468,21 @@ export async function manageAssetView(main, id) {
   render(main, html`<div class="wrap" data-view-root>
     <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/manage" data-link>Review &amp; manage</a></li><li>${a.title}</li></ol>
     <div class="page-head"><div><p class="eyebrow">Manage asset</p><h1>${a.title}${a.variant ? ` · ${a.variant}` : ''}</h1>
-      <p>${badges({ ...a }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''} <span class="small muted">${typeLabel(a.type)} · last changed ${fmtDate(a.updated_at)}${a.created_by ? ` · uploaded by ${a.created_by}` : ''}</span></p></div>
+      <p>${badges({ ...a }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''} <span class="small muted">${typeLabel(a.type)} · last changed ${fmtDate(a.updated_at)}</span>${a.created_by ? html` <span class="small muted">· uploaded by</span> ${person(a.created_by, '', { size: 'xs' })}` : ''}</p></div>
       <a class="btn" href="${assetPath(a)}" data-link>Open the asset page</a></div>
     <div class="manage-grid">
       <section class="card" aria-labelledby="ma-st"><h2 id="ma-st" class="h3">Status</h2>
         <p class="small muted">${a.feedback_open ? 'Draft: open for feedback. Every member of staff can see it and comment with the Feedback button; only Brand admins, owners and the uploader can download it.' : { draft: 'Draft: only the uploader and Brand admins see it.', review: 'In review: waiting for a Brand admin.', published: 'Published: everyone can see and download it.', archived: 'Archived: hidden from everyone but Brand admins. Nothing is deleted.' }[a.status]}</p>
         <div class="chips" data-acts>${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}
-          ${d.can.feedback ? html`<button type="button" class="btn sm" data-feedbackopen="${a.feedback_open ? '0' : '1'}" aria-pressed="${a.feedback_open}">${a.feedback_open ? 'Close for feedback' : 'Open for feedback'}</button>` : ''}
-          ${a.feedback_open ? '' : html`<button type="button" class="btn sm" data-feature="${a.featured ? '0' : '1'}" aria-pressed="${a.featured}">${a.featured ? 'Stop featuring on home' : 'Feature on home'}</button>`}</div>
+          ${d.can.feedback ? html`<button type="button" class="btn sm" data-feedbackopen="${a.feedback_open ? '0' : '1'}" aria-pressed="${String(a.feedback_open)}">${a.feedback_open ? 'Close for feedback' : 'Open for feedback'}</button>` : ''}
+          ${a.feedback_open ? '' : html`<button type="button" class="btn sm" data-feature="${a.featured ? '0' : '1'}" aria-pressed="${String(a.featured)}">${a.featured ? 'Stop featuring on home' : 'Feature on home'}</button>`}</div>
       </section>
       <section class="card" aria-labelledby="ma-dt"><h2 id="ma-dt" class="h3">Details and guidance</h2>
         <p class="small muted">Title, description, “Use this when…”, best backgrounds, colours, rights, tags and collections.</p>
         <p><button type="button" class="btn sm" data-edit>Edit details &amp; guidance</button></p>
         <div class="field"><span class="label" id="vt-l">Verticals</span>
           ${UT.includes(a.type) ? html`<p class="small muted">Logos, fonts and colours are in every vertical.</p>`
-            : html`<div class="vchips" role="group" aria-labelledby="vt-l">${VK.map((k) => html`<button type="button" class="chip" aria-pressed="${a.verticals.includes(k)}" data-vt="${k}">${VS[k].label}</button>`)}
+            : html`<div class="vchips" role="group" aria-labelledby="vt-l">${VK.map((k) => html`<button type="button" class="chip" aria-pressed="${String(a.verticals.includes(k))}" data-vt="${k}">${VS[k].label}</button>`)}
               <span class="small muted" data-vt-note>${a.verticals.length ? '' : 'None picked: shown in every vertical'}</span></div>`}</div>
       </section>
     </div>

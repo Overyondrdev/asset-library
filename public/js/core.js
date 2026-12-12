@@ -70,12 +70,14 @@ export function debounce(fn, ms) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 export const plural = (n, one, many = `${one}s`) => `${fmtNum(n)} ${n === 1 ? one : many}`;
-export function initials(email, name) {
-  const s = (name || email.split('@')[0]).replace(/[._-]+/g, ' ').trim();
-  const p = s.split(/\s+/);
-  return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
-}
 export const today = () => new Date().toISOString().slice(0, 10);
+/** A person as the UI kit draws them (public/yondr-avatar.js; handbook 13 "UI kit"): their Google photo, else first and
+ *  last initials on a brand tint, then their name (or address). `sub`: a second, quieter line (e.g. their address). */
+export function person(email, name, { sub = '', size = 'sm' } = {}) {
+  const A = globalThis.YondrAvatar;
+  const av = A ? raw(A.html(email, { name: name || '', size })) : '';
+  return html`<span class="y-person al-person">${av}<span class="al-person-t"><span>${name || email}</span>${sub ? html`<small>${sub}</small>` : ''}</span></span>`;
+}
 
 // ---------- local development: act as someone else (localhost only) ----------
 export const IS_LOCAL = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);

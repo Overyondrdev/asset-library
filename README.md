@@ -24,10 +24,11 @@ and [docs/PLATFORM.md](https://github.com/Overyondrdev/overyondr-website-v1/blob
 
 ## Home page
 
-**The header** (back by the owner's request, Dec 2026): the big Dark Green header with the vertical, the search (quick
-matches as you type; *Search* shows the results in Browse assets, which the same search filters, `?q=`) and the
-**quick types** with counts for the vertical (Logos, Decks, Flyers, Videos, Photography, Social, Fonts, Colours). Then
-exactly three sections, in this order (owner's request, Dec 2026):
+**The header** (the UI kit's light Mist band since 12 Dec 2026; [Look and navigation](#look-and-navigation-the-ui-kit)):
+*Find brand assets*, the search (quick matches as you type; Enter or the arrow shows the results in Browse assets, which
+the same search filters, `?q=`; `/` focuses it), the verticals as chips with counts (Everything, Education,
+Entertainment, Commercial) and the **quick types** with counts for the vertical (Logos, Decks, Flyers, Videos,
+Photography, Social, Fonts, Colours). Then exactly three sections, in this order (owner's request, Dec 2026):
 
 1. **Featured assets**: published assets a Brand admin or owner flagged (`assets.featured`, with `featured_at` /
    `featured_by`), most recently featured first. Set in **Review & manage** (select → *Feature on home* / *Stop
@@ -59,7 +60,7 @@ add and remove them in Manage asset); the font weights are offered by the font p
 
 Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
 2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
-**Review & manage** (each row's *Manage* link), the menu, or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
+**Review & manage** (each row's *Manage* link; *Manage* in the sidebar), or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
 Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
 "Manage this asset" are no longer on the asset page.
 
@@ -101,7 +102,7 @@ the asset's name) with the guidelines for that asset: its **own** guidelines if 
   source, updated_by/at; archived, never deleted). The body is plain text ("## " heading, "- " bullet) rendered escaped:
   no HTML from the database. Links must be `https://`; example images are library assets, shown only to people who
   can see them.
-- **Owners edit them**: **Brand guidelines** in the menu (`/manage/guidelines`, all of them; add for a type, a
+- **Owners edit them**: **Brand guidelines** in the sidebar (`/manage/guidelines`, all of them; add for a type, a
   collection or one asset) and the Brand guidelines card in Manage asset. `POST /api/guidelines`,
   `PATCH /api/guidelines/<id>` (incl. `{ archive: true }`) answer 403 to anyone else.
 - **Seeded only from existing material** (`src/guidelines-seed.js`, applied once by the schema code, never overwriting
@@ -129,8 +130,9 @@ and `/collections` and `/collections/<slug>` still work (linked from My collecti
   Each asset has zero or more (`assets.verticals`, a JSON array, NULL = none). An asset with **no vertical** is
   **universal** (shown in every vertical), and so are all **logos, fonts and colours**, whatever is stored.
 - **Picking one**: on the first visit the home page asks (three cards, plus *Browse everything*). The choice is kept in
-  the browser (`localStorage`) and in the address of browse pages (`?v=education`, `?v=all`), and shown in the header
-  as a switcher. Home, search, categories, collections (counts; empty ones hidden) and the quick types show that
+  the browser (`localStorage`) and in the address of browse pages (`?v=education`, `?v=all`), and shown in the
+  sidebar (its coloured square under **Verticals** is selected; `color` in `public/js/verticals.js`: Education Moss,
+  Entertainment Sage, Commercial Lichen) and in the home page's vertical chips, which also switch it. Home, search, categories, collections (counts; empty ones hidden) and the quick types show that
   vertical plus everything universal. API: `GET /api/catalog?vertical=education`.
 - **Setting them**: owners in **Manage asset** (Verticals, saved at once); whoever may edit a draft or item in review
   (the uploader on their own draft, Brand admins) in *Edit details* and bulk edit (Review & manage); on upload
@@ -302,7 +304,7 @@ Commercial) for `e2e/compare.spec.mjs`.
 
 Sent by `src/notify.js` through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6),
 from **"Yondr Asset Library" <assets@overyondrdev.com>**, one email per person, replies going to the person who acted.
-The library has no in-app inbox: the counts in the menu (Review & manage, Asset requests) are the in-app side.
+The library has no in-app inbox: the counts in the sidebar (Manage, Requests) are the in-app side.
 
 | When | Who is told |
 | --- | --- |
@@ -437,7 +439,9 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Tutorial**: five coach marks on the real UI (comment on the asset; see what others said; reply, ask or mention;
   resolve, approve, publish; the ⋯ menu for versions and shortcuts) with Skip / Back / Next and the arrow keys; shown
   once per person (this browser) and replayed from **Tutorial** in the ⋯ menu.
-- **Markers are calm**: the author's initials on a stable colour (the directory has no photos) in a bubble whose corner
+- **Markers are calm**: the author's avatar (the UI kit's, `public/yondr-avatar.js`: first and last initials on one of
+  the six brand tints, picked from the feedback tool's stable colour; the feedback tool never sends anyone's address or
+  photo, so others show initials; your own avatar and comments show your Google photo where you have one) in a bubble whose corner
   is the exact spot, with the comment's number; a hover lift and, after a short pause, a light preview; a solid ring when
   selected. Nothing animates in a loop. Markers within 40 px merge into a **stack**; clicking it lists those comments at
   the top of the panel. Resolved comments are hidden by the Open filter; the eye button (`M`) hides all markers.
@@ -583,18 +587,48 @@ made it.
   nothing else. The feedback tool calls it as the person over its service binding to decide who sees everyone's
   comments on an asset ("Asset review"). No token.
 - CSP: `script-src 'self' https://auth.overyondrdev.com https://feedback.overyondrdev.com`, `connect-src` likewise
-  (staging: `https://staging-feedback.overyondrdev.com` instead),
+  (staging: `https://staging-feedback.overyondrdev.com` instead), `img-src 'self' data: blob:` plus the feedback tool and
+  `https://lh3.googleusercontent.com` (Google photos for the UI kit's avatars, loaded with no referrer),
   `style-src 'self' 'unsafe-inline'` (for the feedback widget only); no inline scripts, and no inline styles in this
   app's markup (`npm run check`).
   Stored files are served with a sandboxing CSP and `nosniff`; anything not an image/PDF/video/audio/font is an
   attachment; SVGs with scripts are refused at import; HTML/XML uploads are stored as `application/octet-stream`.
 - `workers_dev` and `preview_urls` are `false`. `DEV_EMAIL` is honoured on localhost only.
 
+## Look and navigation (the UI kit)
+
+The library uses the platform's **UI kit** (owner's decision, 12 Dec 2026: the warm "A" look, the light collapsible
+sidebar and Google avatars; overyondr-website-v1 handbook 13 "UI kit"). `public/yondr-ui.css`, `public/yondr-shell.js`
+and `public/yondr-avatar.js` are **unchanged copies** of overyondr-website-v1 `scripts/shared/` (CI compares them byte
+for byte, `npm run check` checks their source line); change them there first. `public/app.css` maps its own names
+(`--paper`, `--ink`, `--forest`…) onto the kit's tokens and restyles the app's components (cards, tiles, chips,
+buttons, fields) in the kit's look: page `#FCFDF8`, sidebar `#F7F9F1`, Milling regular, Exposure [-20] for H1 only,
+at most two weights (600 only for tiny counts and initials).
+
+- **The sidebar** (`renderShell()` in `public/app.js`, `YondrShell.mount`): Search (`/`), **Upload** (the one Dark
+  Green button; Contributors and up), **Browse**, **Verticals** (Education, Entertainment, Commercial as coloured
+  squares), **Library** (Collections → My collections, Brand guidelines → owners' `/manage/guidelines`, everyone
+  else the logo guidelines PDF in a new tab, Requests → My requests, or everyone's for Brand admins with the open count;
+  Contributors also My uploads with their drafts' count), **Brand admin** (Insights, Manage with the count to review,
+  People & roles, Settings). At the bottom: **Tour** (a few short steps), **you** (`/me`: your downloads, requests,
+  collections, uploads and **Sign out**) and **Collapse** (`[`; a 64 px rail with tooltips and count dots, remembered
+  per person, starting collapsed below 1024 px). Phones (≤ 720 px): a slim top bar with the menu, the logo and your
+  avatar, and the sidebar as a drawer. The sidebar only hides; the Worker enforces every role as before.
+- **Avatars**: every person is drawn by `YondrAvatar` (their Google photo, else first and last initials on a brand
+  tint): you in the sidebar and the phone bar, People & roles, the uploader in Review & manage and Manage asset,
+  *Everyone's* requests, and the asset review (above). The photos come from `https://auth.overyondrdev.com` (CSP
+  `img-src https://lh3.googleusercontent.com`, `connect-src https://auth.overyondrdev.com`); on staging the test sign-in
+  gets none, so everyone shows initials. Insights shows counts only, never people.
+- **The footer** under every page: *Can't find it?*, the logo guidelines, the marketing address and *Feedback about
+  this site*.
+- **Dark mode**: not yet. `index.html` pins `<html data-theme="light">` until the app's own CSS is converted to the
+  kit's `light-dark()` tokens (asset previews, the download panel and the review keep their own colours).
+
 ## Brand type (Exposure and Milling)
 
 The whole app is set in the Yondr brand fonts, **Exposure and Milling from 205TF** (owner's decision, 11 Dec 2026;
-overyondr-website-v1 handbook 10 and 13 "Brand type"): H1 Exposure [-20], H2 Milling Triplex 1.5mm, eyebrows and
-buttons Exposure [-50], body Milling Triplex 1mm.
+overyondr-website-v1 handbook 10 and 13 "Brand type"): H1 Exposure [-20], everything else Milling Triplex 1mm regular
+(the UI kit's soft type, 12 Dec 2026: `public/app.css` sets the H2, eyebrow and button tokens to Milling regular).
 - `public/yondr-type.css` (the `@font-face` rules, metric-matched fallbacks, tokens `--font-display`, `--font-text`,
   `--font-h2`, `--weight-*`, `--track-*` and the `.yt-*` classes) and `src/yondr-fonts.js` (serves `/fonts/*`) are
   **unchanged copies** of overyondr-website-v1 `scripts/shared/`; CI compares them byte for byte. `public/app.css`
@@ -628,7 +662,7 @@ npm run dev                      # http://localhost:8787 (local D1, R2 and a loc
 node scripts/seed.mjs --local --logos <folder with the 6 wordmark SVGs>
 ```
 
-Locally, the footer has an "Act as" switcher (localhost only) to try the roles with fictional people. The local
+Locally, the footer under each page has an "Act as" switcher (localhost only) to try the roles with fictional people. The local
 Images simulation supports resizing and format changes; fit/gravity/background are exact only on Cloudflare.
 
 Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP rules, no personal emails, secret scan,

@@ -47,12 +47,12 @@ export async function assetView(main, id) {
   const drawn = !!(d.review.versions[0] && d.review.versions[0].drawn);
   const reviewable = true;
   siteFeedbackTab(false);
-  const head = html`<div class="title-row"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
-        ${titleActions(d)}
+  const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
+        ${titleActions(d)}</div>
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
-            ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${view.bg === k}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
+            ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
           </div>
           <span class="swatch-label" data-bglabel></span>
         </div>`;
@@ -163,10 +163,11 @@ function pagesView(d) {
     <figcaption class="small muted">${p.label || `Page ${i + 1}`} of ${n}</figcaption></figure>`)}</div>`;
 }
 function titleActions(d) {
+  // Round icon buttons beside the title (UI kit: little text); each keeps its name for screen readers and as a tooltip.
   return html`<div class="title-actions">
-    <button type="button" class="btn" data-copylink="${d.share_path || assetPath(d.asset)}">${ICON.link} Copy link</button>
-    <button type="button" class="btn" data-addmine>${ICON.bookmark} Add to my collection</button>
-    <button type="button" class="btn" data-guidelines>${ICON.book} Brand guidelines</button>
+    <button type="button" class="btn icon-only" data-copylink="${d.share_path || assetPath(d.asset)}" aria-label="Copy link" title="Copy link">${ICON.link}</button>
+    <button type="button" class="btn icon-only" data-addmine aria-label="Add to my collection" title="Add to my collection">${ICON.bookmark}</button>
+    <button type="button" class="btn icon-only" data-guidelines aria-label="Brand guidelines" title="Brand guidelines">${ICON.book}</button>
   </div>`;
 }
 const guideButton = () => html`<button type="button" class="link" data-guidelines>See the brand guidelines</button>`;
@@ -424,7 +425,7 @@ function downloadPanel(el, d) {
     } catch { /* the summary shows the estimate */ }
   }, 300);
 
-  const radio = (group, value, label, sub, on, cls = 'opt') => html`<button type="button" class="${cls}" role="radio" aria-checked="${on}" tabindex="${on ? '0' : '-1'}" data-${group}="${value}">${sub != null ? html`<b>${label}</b><span>${sub}</span>` : label}</button>`;
+  const radio = (group, value, label, sub, on, cls = 'opt') => html`<button type="button" class="${cls}" role="radio" aria-checked="${String(on)}" tabindex="${on ? '0' : '-1'}" data-${group}="${value}">${sub != null ? html`<b>${label}</b><span>${sub}</span>` : label}</button>`;
 
   const renderPanel = () => {
     const t = target();
@@ -446,7 +447,7 @@ function downloadPanel(el, d) {
         <div class="seg" role="radiogroup" aria-label="Units">${Object.entries(UNITS).map(([k, l]) => radio('unit', k, l, null, s.unit === k, ''))}</div>
         <div class="dims">
           <div class="field"><label for="dl-w">Width (${s.unit})</label><input id="dl-w" class="input" type="number" inputmode="decimal" min="1" step="${s.unit === 'px' ? 1 : 0.01}" value="${s.w}" data-dim="w" /></div>
-          <button type="button" class="lock" data-lock aria-pressed="${s.lock}" aria-label="Keep the original proportions" title="Keep the original proportions">${s.lock ? ICON.lock : ICON.unlock}</button>
+          <button type="button" class="lock" data-lock aria-pressed="${String(s.lock)}" aria-label="Keep the original proportions" title="Keep the original proportions">${s.lock ? ICON.lock : ICON.unlock}</button>
           <div class="field"><label for="dl-h">Height (${s.unit})</label><input id="dl-h" class="input" type="number" inputmode="decimal" min="1" step="${s.unit === 'px' ? 1 : 0.01}" value="${s.h}" data-dim="h" /></div>
         </div>
         ${s.unit !== 'px' ? html`<div class="field"><label for="dl-dpi">Print resolution (dpi)</label><input id="dl-dpi" class="input" type="number" min="72" max="1200" value="${s.dpi}" data-dpi /><p class="hint">300 dpi is standard for print.${t.w ? ` That's ${t.w}${t.h ? ` × ${t.h}` : ''} pixels.` : ''}</p></div>` : html`<p class="hint">Leave one side empty to keep the proportions. Up to ${MAX_SIDE.toLocaleString('en-US')} px a side.</p>`}
@@ -454,7 +455,7 @@ function downloadPanel(el, d) {
       ${showBg ? html`<div class="field"><span class="label" id="dl-bg">Background</span><div class="swatches" role="radiogroup" aria-labelledby="dl-bg">
         ${BG_CHOICES.filter((k) => k !== 'transparent' || ALPHA.has(s.fmt)).map((k) => {
           const val = k === 'transparent' ? 'transparent' : BACKGROUNDS[k].hex.toLowerCase();
-          return html`<button type="button" class="swatch ${k === 'transparent' ? 'bg-checker' : ''}" role="radio" aria-checked="${s.bg === val}" tabindex="${s.bg === val ? '0' : '-1'}" data-dlbg="${val}" ${k !== 'transparent' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${k === 'transparent' ? 'Transparent' : BACKGROUNDS[k].label}" title="${k === 'transparent' ? 'Transparent' : BACKGROUNDS[k].label}"></button>`;
+          return html`<button type="button" class="swatch ${k === 'transparent' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(s.bg === val)}" tabindex="${s.bg === val ? '0' : '-1'}" data-dlbg="${val}" ${k !== 'transparent' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${k === 'transparent' ? 'Transparent' : BACKGROUNDS[k].label}" title="${k === 'transparent' ? 'Transparent' : BACKGROUNDS[k].label}"></button>`;
         })}</div></div>` : ''}
       ${resizable() ? html`<details class="finetune"><summary>Fine-tune</summary>
         ${both ? html`<div class="field"><span class="label" id="fit-l">Fit</span><div class="seg" role="radiogroup" aria-labelledby="fit-l">
@@ -636,7 +637,7 @@ async function typeView(main, d) {
           <div class="field"><label for="tt-text">Your text</label><input id="tt-text" class="input tester-input" value="${t.text}" maxlength="300" data-tt-text /></div>
           <div class="tester-controls">
             <div class="range"><label for="tt-size" class="small">Size</label><input id="tt-size" type="range" min="12" max="200" value="${t.size}" data-tt-size /><output for="tt-size">${t.size}px</output></div>
-            <div class="seg" role="radiogroup" aria-label="Weight">${uniqueW.map((w) => html`<button type="button" role="radio" aria-checked="${t.weight === w}" data-tt-weight="${w}">${w}</button>`)}</div>
+            <div class="seg" role="radiogroup" aria-label="Weight">${uniqueW.map((w) => html`<button type="button" role="radio" aria-checked="${String(t.weight === w)}" data-tt-weight="${w}">${w}</button>`)}</div>
             ${hasItalic ? html`<button type="button" class="chip" aria-pressed="false" data-tt-italic>Italic</button>` : ''}
             <button type="button" class="chip" aria-pressed="false" data-tt-dark>Dark background</button>
             <button type="button" class="chip" aria-pressed="false" data-tt-all>All weights</button>
@@ -715,10 +716,10 @@ function fontPanel(el, d, { weights, cssFamily }) {
     render(el, html`<div class="card dl-card">
       <h2>Download</h2>
       <div class="field"><span class="label" id="fc-l">What do you need?</span><div class="choices" role="radiogroup" aria-labelledby="fc-l">
-        ${choices.map(([k, l, sub]) => html`<button type="button" class="preset wide" role="radio" aria-checked="${s.choice === k}" tabindex="${s.choice === k ? '0' : '-1'}" data-fchoice="${k}"><b>${l}</b><span>${sub}</span></button>`)}</div></div>
+        ${choices.map(([k, l, sub]) => html`<button type="button" class="preset wide" role="radio" aria-checked="${String(s.choice === k)}" tabindex="${s.choice === k ? '0' : '-1'}" data-fchoice="${k}"><b>${l}</b><span>${sub}</span></button>`)}</div></div>
       ${s.choice === 'desktop' ? html`<div class="field"><label for="fc-desk">File</label><select id="fc-desk" class="input" data-fdesk>${desktop.map((f) => html`<option value="${f.id}" ${s.desktop === f.id ? 'selected' : ''}>${f.label}</option>`)}</select></div>` : ''}
       ${s.choice === 'web' ? html`<div class="field"><label for="fc-web">Weight</label><select id="fc-web" class="input" data-fweb>${weights.map((f) => html`<option value="${f.id}" ${s.web === f.id ? 'selected' : ''}>${f.meta.weight}${f.meta.style === 'italic' ? ' italic' : ''}</option>`)}</select></div>` : ''}
-      ${s.choice === 'embed' ? html`<div class="field"><span class="label" id="fe-l">Embed with</span><div class="seg" role="radiogroup" aria-labelledby="fe-l">${EMBED.map(([k, l]) => html`<button type="button" role="radio" aria-checked="${s.embed === k}" tabindex="${s.embed === k ? '0' : '-1'}" data-fembed="${k}">${l}</button>`)}</div>
+      ${s.choice === 'embed' ? html`<div class="field"><span class="label" id="fe-l">Embed with</span><div class="seg" role="radiogroup" aria-labelledby="fe-l">${EMBED.map(([k, l]) => html`<button type="button" role="radio" aria-checked="${String(s.embed === k)}" tabindex="${s.embed === k ? '0' : '-1'}" data-fembed="${k}">${l}</button>`)}</div>
         <pre class="snippet-code" tabindex="0" aria-label="Embed code"><code>${snippets[s.embed]}</code></pre></div>` : ''}
       <div class="summary" aria-live="polite" data-summary>${summary()}</div>
       <button type="button" class="btn primary block" data-fdl>${s.choice === 'embed' ? html`${ICON.copy} Copy code` : html`${ICON.download} ${label()}`}</button>
