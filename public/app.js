@@ -2,7 +2,7 @@
 // collections, my downloads, requests). Asset pages: js/detail.js. Management: js/manage.js. Upload: js/import.js.
 import {
   $, $$, api, applyStyles, can, closeX, debounce, devAs, esc, fmtAgo, fmtBytes, fmtDate, fmtLabel, fmtNum, grid, html,
-  ICON, initials, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
+  ICON, raw, person, invalidate, IS_LOCAL, keyboardGrid, loadCatalog, loadMe, logSearch, logSearchNow, openDialog, plural, render,
   ROLE_LABEL, search, showError, state, STATUS_LABEL, thumbUrl, toast, typeByPath, typeLabel, TYPES, BACKGROUNDS, hooks, bgClass,
   copyText, feedbackAsset, siteFeedbackTab, openSiteFeedback, inView, setVertical, shareUrl, loadMine, addToMyCollection, thumbHtml, confirmDialog, isDocument,
 } from './js/core.js';
@@ -26,6 +26,7 @@ const ROUTES = [
   // One asset: /a/<id>/<slug> (the shareable link) or the older /a/<id>; only the id matters.
   [/^\/a\/([a-z0-9]+)(?:\/[a-z0-9-]*)?$/, async (m) => (await import('./js/detail.js')).assetView(main, m[1])],
   [/^\/downloads$/, () => downloadsView()],
+  [/^\/me$/, () => meView()],
   [/^\/requests$/, () => requestsView()],
   [/^\/upload$/, async () => (await import('./js/import.js')).importView(main)],
   [/^\/manage$/, async () => (await import('./js/manage.js')).manageView(main)],
@@ -46,10 +47,8 @@ async function route() {
   if (v && v !== state.vertical && (v === ALL || VERTICALS[v])) setVertical(v);
   // Asset pages have their own review tools (js/review.js): the feedback tab is about the site and stays out of the way there.
   if (!assetIdFromPath(path)) { feedbackAsset(null); siteFeedbackTab(true); }
-  closeDrawer();
-  updateNav(path);
-  renderSwitch();
-  $('[data-top-search]').hidden = path === '/';
+  endTour(false);
+  if (shell) { shell.closeDrawer(); shell.setActive(activeFor(path)); }
   const hit = ROUTES.find(([re]) => re.test(path));
   try {
     if (!hit) return notFoundView();
@@ -134,53 +133,98 @@ document.addEventListener('click', (e) => {
   });
 });
 
-// ---------- header ----------
-const NAV = [['/c/logos', 'Logos'], ['/c/typography', 'Typography'], ['/c/photography', 'Photography'], ['/my-collections', 'My collections']];
-function navLinks(path) {
-  return NAV.map(([href, label]) => html`<a href="${href}" data-link ${path === href || path.startsWith(`${href}/`) ? html`aria-current="page"` : ''}>${label}</a>`);
-}
-function menuItems() {
+// ---------- the sidebar (UI kit shell: public/yondr-shell.js; handbook 13 "UI kit") ----------
+// Every destination of the old top bar and its menus, with the same role rules (the Worker still enforces them; the
+// sidebar only hides). Verticals are coloured squares; Upload is the one Dark Green button (Contributors and up).
+let shell = null;
+const SIGN_OUT = () => `https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin + '/')}`;
+function shellGroups() {
   const me = state.me; const c = me.counts || {};
-  return html`
-    <a href="/downloads" data-link>My downloads</a>
-    <a href="/requests" data-link>My requests</a>
-    ${can('contributor') ? html`<hr /><a href="/upload" data-link>Upload assets</a>
-      <a href="/manage" data-link>${can('admin') ? 'Review & manage' : 'My uploads'} ${(can('admin') ? c.review : c.my_drafts) ? html`<span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a>` : ''}
-    ${can('admin') ? html`<a href="/requests?all=1" data-link>Asset requests ${c.open_requests ? html`<span class="count">${c.open_requests}</span>` : ''}</a>
-      <a href="/insights" data-link>Insights</a><a href="/people" data-link>People &amp; roles</a><a href="/settings" data-link>Settings &amp; usage</a>` : ''}
-    ${me.role === 'owner' ? html`<a href="/manage/guidelines" data-link>Brand guidelines</a>` : ''}
-    <hr /><a href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(location.origin + '/')}">Sign out</a>`;
+  const admin = can('admin');
+  const library = [
+    { id: 'collections', label: 'Collections', icon: 'bookmark', href: '/my-collections' },
+    // Owners edit the guidelines (/manage/guidelines); everyone else sees them on each asset, and the logo guidelines here.
+    me.role === 'owner' ? { id: 'guidelines', label: 'Brand guidelines', icon: 'book', href: '/manage/guidelines' }
+      : { id: 'guidelines', label: 'Brand guidelines', icon: 'book', href: LOGO_GUIDE, onClick: (e) => { e.preventDefault(); window.open(LOGO_GUIDE, '_blank', 'noopener'); } },
+    { id: 'requests', label: 'Requests', icon: 'chat', href: admin ? '/requests?all=1' : '/requests', count: admin ? c.open_requests || 0 : 0, countLabel: `${c.open_requests || 0} open` },
+  ];
+  if (can('contributor') && !admin) library.push({ id: 'manage', label: 'My uploads', icon: 'file', href: '/manage', count: c.my_drafts || 0, countLabel: `${c.my_drafts || 0} drafts` });
+  const groups = [
+    { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' }] },
+    { label: 'Verticals', items: VERTICAL_KEYS.map((k) => ({ id: `v-${k}`, label: VERTICALS[k].label, color: VERTICALS[k].color, href: `/?v=${k}` })) },
+    { label: 'Library', items: library },
+  ];
+  if (admin) groups.push({ label: 'Brand admin', items: [
+    { id: 'insights', label: 'Insights', icon: 'chart', href: '/insights' },
+    { id: 'manage', label: 'Manage', icon: 'sliders', href: '/manage', count: c.review || 0, countLabel: `${c.review || 0} to review` },
+    { id: 'people', label: 'People & roles', icon: 'users', href: '/people' },
+    { id: 'settings', label: 'Settings', icon: 'gear', href: '/settings' },
+  ] });
+  return groups;
 }
-function renderHeader() {
+/** The sidebar item for a page: a vertical's square on browse and asset pages (when one is chosen), else its section. */
+function activeFor(path) {
+  if (/^\/($|c\/|search$|a\/)/.test(path)) return VERTICALS[state.vertical] ? `v-${state.vertical}` : 'browse';
+  if (/^\/(my-)?collections/.test(path)) return 'collections';
+  if (path === '/manage/guidelines') return 'guidelines';
+  if (path.startsWith('/manage')) return 'manage';
+  if (path === '/me' || path === '/downloads') return 'me';
+  const m = path.match(/^\/(requests|insights|people|settings)$/);
+  return m ? m[1] : null;
+}
+/** Search: the home page's big search, or the search page's own box. "/" opens it from anywhere. */
+async function openSearch() {
+  const home = $('#hero-q');
+  if (home) { home.focus(); return; }
+  if (location.pathname !== '/search') { history.pushState(null, '', '/search'); window.scrollTo(0, 0); await route(); }
+  const box = $('#in-q'); if (box) box.focus();
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) || document.querySelector('dialog[open]')) return;
+  e.preventDefault(); openSearch();
+});
+function renderShell() {
   const me = state.me;
-  render($('[data-nav]'), html`${navLinks(location.pathname)}`);
-  render($('[data-actions]'), html`
-    <button type="button" class="btn ghost sm hide-sm" data-request>Can't find it?</button>
-    ${can('contributor') ? html`<a class="btn primary sm hide-sm" href="/upload" data-link>${ICON.upload} Upload</a>` : ''}
-    <div class="menu hide-sm">
-      <button type="button" class="avatar" data-usermenu aria-expanded="false" aria-haspopup="true" aria-label="Your menu (${me.email})">${initials(me.email, me.name)}</button>
-      <div class="menu-pop" data-userpop hidden>
-        <div class="who"><b>${me.name || me.email}</b>${ROLE_LABEL[me.role]}</div>
-        ${menuItems()}
-      </div>
-    </div>`);
-  const btn = $('[data-usermenu]'); const pop = $('[data-userpop]');
-  const setOpen = (open) => { pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) { const f = $('a, button', pop); if (f) f.focus(); } };
-  btn.addEventListener('click', () => setOpen(pop.hidden));
-  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setOpen(false); btn.focus(); } });
-  document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) setOpen(false); });
-  pop.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
-  $('[data-request]').addEventListener('click', () => openRequestDialog({}));
-  // Footer
+  if (shell) shell.destroy();
+  shell = window.YondrShell.mount({
+    tool: 'Assets', home: '/', user: me.email,
+    logo: { light: '/brand/yondr-dark-green.svg', dark: '/brand/yondr-off-white.svg' },
+    search: { label: 'Search', kbd: '/', onClick: (e) => { e.preventDefault(); openSearch(); } },
+    action: can('contributor') ? { label: 'Upload', icon: 'upload', href: '/upload' } : null,
+    groups: shellGroups(),
+    foot: [{ id: 'tour', label: 'Tour', icon: 'help', onClick: () => startTour() }],
+    // You: your downloads, requests and collections, and Sign out (/me).
+    me: { email: me.email, name: displayName(me), role: ROLE_LABEL[me.role], href: '/me' },
+    active: activeFor(location.pathname),
+  });
+  // Phones: the signed-in person at the end of the slim top bar.
+  const end = $('.y-mbar-end');
+  if (end && window.YondrAvatar) end.innerHTML = `<a class="al-mbar-me" href="/me" data-link title="${esc(displayName(me))}">${window.YondrAvatar.html(me.email, { name: displayName(me), size: 'md' })}<span class="sr">You: ${esc(displayName(me))}</span></a>`;
+  if (window.YondrAvatar) window.YondrAvatar.load().catch(() => {});
+  renderFoot();
+}
+/** A person's name: the one the sign-in gave, else their email's name part ("sam.rivers" → "Sam Rivers"). */
+const displayName = (p) => p.name || String(p.email || '').split('@')[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+/** After the counts change (approve, submit, answer a request): repaint them without rebuilding the sidebar. */
+function refreshShell() {
+  if (!shell) return;
+  const c = state.me.counts || {};
+  if (can('admin')) { shell.setCount('manage', c.review || 0); shell.setCount('requests', c.open_requests || 0); }
+  else if (can('contributor')) shell.setCount('manage', c.my_drafts || 0);
+}
+function renderFoot() {
   render($('[data-foot]'), html`
+    <button type="button" class="link" data-request>Can't find it?</button>
     <a href="${LOGO_GUIDE}" target="_blank" rel="noopener">Logo guidelines ${ICON.ext}</a>
-    <a href="/requests" data-link>Request an asset</a>
-    <a href="mailto:marketing@overyondr.com">Questions? marketing@overyondr.com</a>
+    <a href="mailto:marketing@overyondr.com">marketing@overyondr.com</a>
     <button type="button" class="link" data-site-feedback>Feedback about this site</button>
     ${IS_LOCAL ? html`<label class="small">Act as (local only) <select data-devas>
-      ${['', 'cy.staff@overyondr.com', 'cora.contrib@overyondr.com', 'ben.admin@overyondr.com', 'ada.owner@overyondr.com'].map((e) => html`<option value="${e}" ${devAs() === e ? 'selected' : ''}>${e || 'DEV_EMAIL'}</option>`)}
+      ${['', 'cy.staff@overyondr.com', 'cora.contrib@overyondr.com', 'ben.admin@overyondr.com', 'ada.owner@overyondr.com', 'val.viewer@overyondr.com', 'colin.contrib@overyondr.com', 'bea.brand@overyondr.com', 'oscar.owner@overyondr.com'].map((e) => html`<option value="${e}" ${devAs() === e ? 'selected' : ''}>${e || 'DEV_EMAIL'}</option>`)}
     </select></label>` : ''}`);
   $('[data-site-feedback]').addEventListener('click', openSiteFeedback);
+  $('[data-foot] [data-request]').addEventListener('click', () => openRequestDialog({}));
   const sel = $('[data-devas]');
   if (sel) sel.addEventListener('change', () => {
     try { localStorage.setItem('devAs', sel.value); } catch { /* ignore */ }
@@ -188,76 +232,53 @@ function renderHeader() {
     location.reload();
   });
 }
-// The vertical switcher in the header: the current vertical, and a short menu to change it.
-function renderSwitch() {
-  const box = $('[data-vswitch]');
-  if (!box || !state.me) return;
-  box.hidden = !state.vertical;
-  if (!state.vertical) { box.innerHTML = ''; return; }
-  const opts = [...VERTICAL_KEYS, ALL];
-  render(box, html`<button type="button" class="vbtn" data-vbtn aria-expanded="false" aria-haspopup="true" aria-label="Vertical: ${verticalLabel(state.vertical)}. Change">
-      <span>${verticalLabel(state.vertical)}</span>${ICON.chevron}</button>
-    <div class="menu-pop vpop" data-vpop hidden>
-      ${opts.map((k) => html`<button type="button" data-setv="${k}" ${k === state.vertical ? html`aria-current="true"` : ''}>${k === ALL ? 'Everything' : VERTICALS[k].label}${k === state.vertical ? ICON.check : ''}</button>`)}
-    </div>`);
-  const btn = $('[data-vbtn]', box); const pop = $('[data-vpop]', box);
-  const setOpen = (open) => { pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); if (open) $('[aria-current]', pop).focus(); };
-  btn.addEventListener('click', () => setOpen(pop.hidden));
-  pop.addEventListener('keydown', (e) => {
-    const items = $$('button', pop); const i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') { setOpen(false); btn.focus(); }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
-  });
-  pop.addEventListener('click', (e) => { const b = e.target.closest('[data-setv]'); if (b) { setOpen(false); chooseVertical(b.dataset.setv); } });
-  box.addEventListener('focusout', (e) => { if (!box.contains(e.relatedTarget)) setOpen(false); });
-}
 function chooseVertical(v) {
   setVertical(v);
   const path = location.pathname.replace(/\/+$/, '') || '/';
   if (BROWSE.test(path)) { const p = new URLSearchParams(location.search); p.set('v', v); history.replaceState(null, '', `${location.pathname}?${p}`); }
   route();
 }
-function updateNav(path) {
-  const nav = $('[data-nav]');
-  if (nav && state.me) render(nav, html`${navLinks(path)}`);
+
+// ---------- the tour (the "?" in the sidebar): a few short steps, a Dark Green card next to what it points at ----------
+const TOUR = [
+  ['.y-sb-search', 'Search', 'Find any logo, font or photo. Press / from anywhere.'],
+  ['[data-y-id^="v-"]', 'Verticals', 'Pick your market. Logos, fonts and colours are in every one.'],
+  ['[data-y-id="collections"]', 'Collections', 'Keep the assets you use most.'],
+  ['.y-sb-action', 'Upload', 'Add new assets. A Brand admin approves them.'],
+  ['[data-y-id="tour"]', 'Any time', 'Open this tour again here.'],
+];
+let tourEl = null;
+function endTour(focusBack = true) {
+  if (!tourEl) return;
+  tourEl.remove(); tourEl = null;
+  try { localStorage.setItem('yondr-ui.tour.assets', '1'); } catch { /* ignore */ }
+  if (focusBack) { const t = $('[data-y-id="tour"]'); if (t) t.focus(); }
 }
-// Drawer (phones and tablets)
-function openDrawer() {
-  const d = $('[data-drawer]');
-  render(d, html`<div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Menu">
-    <div class="drawer-head"><b>${state.me.name || state.me.email}</b>${closeX}</div>
-    <form role="search" data-drawer-search class="top-search show-sm"><label class="sr" for="drawer-q">Search</label>${ICON.search}<input id="drawer-q" type="search" placeholder="Find a logo, font or photo…" /></form>
-    <span class="group">Vertical</span>
-    ${[...VERTICAL_KEYS, ALL].map((k) => html`<a href="/?v=${k}" data-link ${k === state.vertical ? html`aria-current="true"` : ''}>${k === ALL ? 'Everything' : VERTICALS[k].label}</a>`)}
-    <span class="group">Browse</span>
-    <a href="/" data-link>Home</a>${navLinks(location.pathname)}
-    <button type="button" class="link" data-request>Can't find it? Request an asset</button>
-    <span class="group">You</span>${menuItems()}
-  </div>`);
-  d.hidden = false;
-  $('[data-menu]').setAttribute('aria-expanded', 'true');
-  d.querySelector('[data-close]').addEventListener('click', closeDrawer);
-  d.querySelector('[data-request]').addEventListener('click', () => { closeDrawer(); openRequestDialog({}); });
-  d.querySelector('[data-drawer-search]').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#drawer-q').value.trim(); go(`/search?q=${encodeURIComponent(q)}`); });
-  d.addEventListener('click', (e) => { if (e.target === d) closeDrawer(); });
-  d.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeDrawer();
-    if (e.key === 'Tab') { // keep focus inside
-      const f = $$('a, button, input', d); const first = f[0]; const last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-    }
-  });
-  $('#drawer-q').focus();
+function startTour(step = 0) {
+  const steps = TOUR.filter(([sel]) => { const el = $(sel); return el && el.getClientRects().length; });
+  if (!steps.length) return;
+  if (matchMedia('(max-width: 720px)').matches && shell) shell.openDrawer();
+  const i = Math.max(0, Math.min(step, steps.length - 1));
+  const [sel, title, text] = steps[i];
+  if (!tourEl) { tourEl = document.createElement('div'); document.body.append(tourEl); }
+  tourEl.className = 'y-tour al-tour';
+  tourEl.setAttribute('role', 'dialog'); tourEl.setAttribute('aria-labelledby', 'al-tour-h');
+  render(tourEl, html`<p class="y-tour-title" id="al-tour-h">${title}</p><p>${text}</p>
+    <div class="y-tour-foot"><span class="y-tour-step">${i + 1} of ${steps.length}</span>
+      <button type="button" class="y-btn" data-tour-end>${i === steps.length - 1 ? 'Close' : 'Skip'}</button>
+      ${i < steps.length - 1 ? html`<button type="button" class="y-btn y-btn--primary" data-tour-next>Next</button>` : ''}</div>`);
+  const r = $(sel).getBoundingClientRect();
+  const phone = matchMedia('(max-width: 720px)').matches;
+  tourEl.dataset.arrow = phone ? 'none' : 'left';
+  const h = tourEl.offsetHeight;
+  tourEl.style.left = phone ? '16px' : `${Math.round(r.right + 14)}px`;
+  tourEl.style.top = `${Math.round(Math.max(12, Math.min(phone ? r.bottom + 12 : r.top + r.height / 2 - 28, innerHeight - h - 12)))}px`;
+  $('[data-tour-end]', tourEl).addEventListener('click', () => endTour());
+  const next = $('[data-tour-next]', tourEl);
+  if (next) next.addEventListener('click', () => startTour(i + 1));
+  tourEl.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); endTour(); } };
+  (next || $('[data-tour-end]', tourEl)).focus();
 }
-function closeDrawer() {
-  const d = $('[data-drawer]');
-  if (!d || d.hidden) return;
-  d.hidden = true; d.innerHTML = '';
-  const b = $('[data-menu]'); b.setAttribute('aria-expanded', 'false'); b.focus();
-}
-$('[data-menu]').addEventListener('click', openDrawer);
-$('[data-top-search]').addEventListener('submit', (e) => { e.preventDefault(); const q = $('#top-q').value.trim(); go(`/search?q=${encodeURIComponent(q)}`); });
-(() => { const top = $('#top'); const on = () => top.classList.toggle('scrolled', window.scrollY > 8); on(); window.addEventListener('scroll', on, { passive: true }); })();
 
 // ---------- banners ----------
 function usageBanner() {
@@ -272,13 +293,15 @@ function usageBanner() {
 // The vertical picker: on the first visit (nothing chosen yet), three calm cards and a quiet "Browse everything".
 async function pickerView() {
   const all = await loadCatalog();
-  render(main, html`<div class="wrap"><section class="picker" aria-labelledby="pick-h">
-    <p class="eyebrow">Yondr Asset Library</p>
-    <h1 id="pick-h">Which vertical are you working on?</h1>
-    <p class="lead">Logos, fonts and colours are in every one.</p>
-    <ul class="vcards">${VERTICAL_KEYS.map((k) => html`<li><a class="vcard" href="/?v=${k}" data-link>
+  render(main, html`<section class="y-band al-band" aria-labelledby="pick-h"><div class="y-band-in">
+    <p class="y-eyebrow">Asset library</p>
+    <h1 class="y-h1 y-h1--hero" id="pick-h">Which vertical are you working on?</h1>
+  </div></section>
+  <div class="wrap"><section class="picker">
+    <ul class="vcards">${VERTICAL_KEYS.map((k) => html`<li><a class="vcard y-card y-card--link" href="/?v=${k}" data-link>
+      <span class="y-sq y-sq--lg" data-c="${VERTICALS[k].color}" aria-hidden="true"></span>
       <span class="vname">${VERTICALS[k].label}</span><span class="vcount">${plural(all.filter((a) => inVertical(a, k)).length, 'asset')}</span>
-      <svg class="i varrow" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></a></li>`)}</ul>
+      <svg class="i varrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></a></li>`)}</ul>
     <p class="vall"><a href="/?v=${ALL}" data-link>Browse everything</a></p>
   </section></div>`);
 }
@@ -303,24 +326,28 @@ async function homeView() {
   // assets below, and the quick types with counts for the vertical. Then exactly three sections, in this order:
   // Featured assets, Your collections, Browse assets (no second search or quick types there).
   const q = new URLSearchParams(location.search).get('q') || '';
-  render(main, html`<div class="wrap home">
-    ${usageBanner()}
-    <section class="hero" aria-labelledby="hero-h" data-home-hero>
-      <img class="hero-mark" src="/brand/yondr-lichen.svg" alt="" />
-      <p class="eyebrow">Yondr Asset Library${state.vertical !== ALL ? ` · ${verticalLabel(state.vertical)}` : ''}</p>
-      <h1 id="hero-h">Every approved Yondr asset, ready to use.</h1>
-      <p class="lead">Find the right logo, font or photo, see how to use it, and download it in the size and format you need.</p>
+  const counts = Object.fromEntries(VERTICAL_KEYS.map((k) => [k, all.filter((a) => inVertical(a, k)).length]));
+  render(main, html`<section class="y-band al-band" aria-labelledby="hero-h" data-home-hero><div class="y-band-in">
+      <p class="y-eyebrow">Asset library</p>
+      <h1 class="y-h1 y-h1--hero" id="hero-h">Find brand assets</h1>
       <div class="search-wrap" data-hero-search>
-        <form class="hero-search" role="search" data-hero-form>
+        <form class="y-search y-search--lg hero-search" role="search" data-hero-form>
           ${ICON.search}
           <label class="sr" for="hero-q">Search the library</label>
-          <input id="hero-q" type="search" value="${q}" placeholder="Find a logo, font or photo…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hero-suggest" aria-autocomplete="list" />
-          <button class="btn lichen" type="submit">Search</button>
+          <input id="hero-q" type="search" value="${q}" placeholder="Logos, flyers, decks, photos…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hero-suggest" aria-autocomplete="list" />
+          <span class="y-kbd" aria-hidden="true">/</span>
+          <button class="y-btn y-btn--icon y-btn--sm y-btn--quiet hero-go" type="submit" aria-label="Search" title="Search"><svg class="y-i y-i--sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
         </form>
         <div class="suggest" id="hero-suggest" role="listbox" aria-label="Suggestions" hidden></div>
       </div>
+      <nav class="vchips" aria-label="Verticals">
+        <a class="vchip" href="/?v=${ALL}" data-link ${state.vertical === ALL ? html`aria-current="true"` : ''}>Everything</a>
+        ${VERTICAL_KEYS.map((k) => html`<a class="vchip" href="/?v=${k}" data-link data-c="${VERTICALS[k].color}" ${state.vertical === k ? html`aria-current="true"` : ''}><span class="y-sq" data-c="${VERTICALS[k].color}" aria-hidden="true"></span>${VERTICALS[k].label} <span class="n">${fmtNum(counts[k])}</span></a>`)}
+      </nav>
       ${quickTypes()}
-    </section>
+    </div></section>
+    <div class="wrap home">
+    ${usageBanner()}
     ${featured.length || admin ? html`<section class="section" aria-labelledby="fa-h" data-home-featured>
       <div class="section-head"><h2 id="fa-h">Featured assets</h2></div>
       ${featured.length ? grid(featured, { label: 'Featured assets', compact: true })
@@ -461,8 +488,8 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
             ${SORTS.map(([k, l]) => html`<option value="${k}">${l}</option>`)}
           </select>
           <div class="seg" role="group" aria-label="Layout">
-            <button type="button" data-view="grid" aria-pressed="${f.view !== 'list'}" aria-label="Grid">${ICON.grid}</button>
-            <button type="button" data-view="list" aria-pressed="${f.view === 'list'}" aria-label="List">${ICON.list}</button>
+            <button type="button" data-view="grid" aria-pressed="${String(f.view !== 'list')}" aria-label="Grid">${ICON.grid}</button>
+            <button type="button" data-view="list" aria-pressed="${String(f.view === 'list')}" aria-label="List">${ICON.list}</button>
           </div>
         </div>
         <div class="active-filters" data-active></div>
@@ -599,7 +626,6 @@ function brandType() {
 }
 async function searchView() {
   const q = new URLSearchParams(location.search).get('q') || '';
-  $('#top-q').value = q;
   await browse({ title: q ? 'Search results' : 'All assets', crumbs: [['/', 'Library'], [null, q ? 'Search' : 'All assets']] });
 }
 
@@ -716,6 +742,21 @@ async function downloadsView() {
     </tbody></table></div>` : html`<div class="empty"><h2>Nothing downloaded yet</h2><p>Find a logo, font or photo and download it: it'll be listed here.</p><a class="btn primary" href="/" data-link>Browse the library</a></div>`}</div>`);
 }
 
+// ---------- you: the signed-in person's own pages, and Sign out ----------
+function meView() {
+  const me = state.me; const c = me.counts || {};
+  render(main, html`<div class="wrap"><div class="page-head me-head">
+      ${raw(window.YondrAvatar ? window.YondrAvatar.html(me.email, { name: displayName(me), size: 'lg' }) : '')}
+      <div><h1>${displayName(me)}</h1><p>${ROLE_LABEL[me.role]} · ${me.email}</p></div></div>
+    <ul class="me-links" aria-label="Your pages">
+      <li><a class="y-card y-card--link" href="/downloads" data-link>${ICON.download} My downloads</a></li>
+      <li><a class="y-card y-card--link" href="/requests" data-link>${ICON.chat} My requests</a></li>
+      <li><a class="y-card y-card--link" href="/my-collections" data-link>${ICON.bookmark} My collections</a></li>
+      ${can('contributor') ? html`<li><a class="y-card y-card--link" href="/manage" data-link>${ICON.upload} ${can('admin') ? 'Review & manage' : 'My uploads'}${(can('admin') ? c.review : c.my_drafts) ? html` <span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a></li>` : ''}
+    </ul>
+    <p><a class="btn" href="${SIGN_OUT()}">Sign out</a></p></div>`);
+}
+
 // ---------- requests ----------
 function openRequestDialog({ q = '', type = null } = {}) {
   const { dlg, close } = openDialog(html`<form class="dlg" data-req-form novalidate>
@@ -752,10 +793,10 @@ async function requestsView() {
   const all = new URLSearchParams(location.search).get('all') === '1' && can('admin');
   const { requests } = await api(`requests${all ? '?scope=all' : ''}`);
   render(main, html`<div class="wrap"><div class="page-head"><div><h1>${all ? 'Asset requests' : 'My requests'}</h1><p>${all ? 'What colleagues asked for. Answer them, mark progress, and link the asset when it\'s in the library.' : 'Assets you asked the brand team for, and their answers.'}</p></div>
-    <div class="chips">${can('admin') ? html`<a class="chip" href="/requests" data-link aria-pressed="${!all}">Mine</a><a class="chip" href="/requests?all=1" data-link aria-pressed="${all}">Everyone's</a>` : ''}<button type="button" class="btn primary" data-new>${ICON.plus} New request</button></div></div>
+    <div class="chips">${can('admin') ? html`<a class="chip" href="/requests" data-link aria-pressed="${String(!all)}">Mine</a><a class="chip" href="/requests?all=1" data-link aria-pressed="${String(all)}">Everyone's</a>` : ''}<button type="button" class="btn primary" data-new>${ICON.plus} New request</button></div></div>
     ${requests.length ? html`<div class="list" role="list">${requests.map((r) => html`<div class="card" role="listitem" data-rid="${r.id}">
       <div class="title-row"><h2 class="h3">${r.what}</h2><span class="pill ${REQ_STATUS[r.status][1]}">${REQ_STATUS[r.status][0]}</span></div>
-      <p class="small muted">${all ? html`${r.name || r.email} · ` : ''}${fmtDate(r.created_at)}${r.asset_type ? ` · ${typeLabel(r.asset_type)}` : ''}${r.needed_by ? html` · <b>needed by ${fmtDate(r.needed_by)}</b>` : ''}${r.search_q ? ` · searched “${r.search_q}”` : ''}</p>
+      <p class="small muted">${all ? html`${person(r.email, r.name, { size: 'xs' })} · ` : ''}${fmtDate(r.created_at)}${r.asset_type ? ` · ${typeLabel(r.asset_type)}` : ''}${r.needed_by ? html` · <b>needed by ${fmtDate(r.needed_by)}</b>` : ''}${r.search_q ? ` · searched “${r.search_q}”` : ''}</p>
       ${r.details ? html`<p>${r.details}</p>` : ''}
       ${r.response ? html`<div class="banner green"><p><b>Brand team:</b> ${r.response}</p></div>` : ''}
       ${r.asset_id ? html`<p><a class="btn sm" href="/a/${r.asset_id}" data-link>Open the asset</a></p>` : ''}
@@ -772,7 +813,7 @@ async function requestsView() {
   $$('[data-answer]', main).forEach((form) => form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(form).entries());
-    try { await api(`requests/${form.dataset.answer}`, { method: 'PATCH', body }); toast('Saved.'); await loadMe(); renderHeader(); route(); } catch (err) { showError(err); }
+    try { await api(`requests/${form.dataset.answer}`, { method: 'PATCH', body }); toast('Saved.'); await loadMe(); refreshShell(); route(); } catch (err) { showError(err); }
   }));
 }
 
@@ -781,11 +822,11 @@ function notFoundView() {
 }
 
 // ---------- start ----------
-Object.assign(hooks, { go, route, request: openRequestDialog, refreshHeader: async () => { await loadMe(); renderHeader(); }, usageBanner });
+Object.assign(hooks, { go, route, request: openRequestDialog, refreshHeader: async () => { await loadMe(); refreshShell(); }, usageBanner });
 (async () => {
   try {
     await loadMe();
-    renderHeader();
+    renderShell();
     await route();
   } catch (e) {
     showError(e);

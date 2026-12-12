@@ -9,7 +9,7 @@
 // number; the status of a comment is one chip with a menu, and Resolve is the one primary action. Data lives in the
 // feedback tool (the master archive), through js/review-api.js; who sees and may do what is decided there.
 // CSP-clean: no inline styles in markup (positions are set through the CSSOM), no inline scripts. No animation loops.
-import { $, $$, closeX, confirmDialog, html, openDialog, raw, render, toast } from './core.js';
+import { $, $$, closeX, confirmDialog, html, openDialog, raw, render, state, toast } from './core.js';
 import { review as API } from './review-api.js';
 import * as M from './review-model.js';
 
@@ -57,7 +57,15 @@ const phone = () => matchMedia('(max-width: 640px)').matches;
 const narrow = () => matchMedia('(max-width: 999px)').matches;
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const nameOf = (s) => s || 'A colleague';
-const avatar = (p, cls = '') => html`<span class="rv-av ${cls}" data-bg="${M.hueColor(p && p.hue)}" aria-hidden="true">${(p && p.initials) || '?'}</span>`;
+// People in the review are drawn with the UI kit's avatar (public/yondr-avatar.js; handbook 13 "UI kit"): brand tints,
+// first and last initials. The feedback tool never sends anyone's email address or photo (its privacy rule), so others
+// show the initials and stable colour it sends (mapped onto the kit's six tints); the signed-in person (S.me, and their
+// own comments) is drawn from their own address, so they see their Google photo where they have one.
+const myEmail = () => (state.me && state.me.email) || '';
+const kitTint = (h) => (((Number(h) || 0) % 6) + 6) % 6;
+const avatar = (p, cls = '', email = '') => (email && globalThis.YondrAvatar
+  ? raw(globalThis.YondrAvatar.html(email, { name: (p && p.name) || '', cls: `rv-av ${cls}`.trim() }))
+  : html`<span class="y-av rv-av ${cls}" data-tint="${kitTint(p && p.hue)}" aria-hidden="true"><span class="y-av-ini">${(p && p.initials) || '?'}</span></span>`);
 const snippet = (s, n = 140) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const setXY = (el, x, y) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -263,10 +271,10 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         if (its.length === 1) return marker(its[0], p, g.sx, g.sy);
         const names = [...new Set(its.map((it) => nameOf(it.author_name)))];
         return html`<button type="button" class="rv-mk rv-stack" data-stack="${g.ids.join(',')}" data-x="${g.sx}" data-y="${g.sy}"
-          aria-label="${its.length} comments here, by ${names.join(', ')}. Show them in the list.">${its.slice(0, 3).map((it) => avatar(it.author))}<span class="rv-count">${its.length}</span></button>`;
+          aria-label="${its.length} comments here, by ${names.join(', ')}. Show them in the list.">${its.slice(0, 3).map((it) => avatar(it.author, '', it.mine ? myEmail() : ''))}<span class="rv-count">${its.length}</span></button>`;
       })}${S.sel && list.some((it) => it.id === S.sel) && !groups.some((g) => g.ids.length === 1 && g.ids[0] === S.sel)
         ? marker(byId.get(S.sel), p, byId.get(S.sel).anchor.x * w, byId.get(S.sel).anchor.y * h) : ''}${S.draft && S.draft.pane === p.i
-        ? html`<span class="rv-mk is-draft" data-draft data-x="${S.draft.anchor.x * w}" data-y="${S.draft.anchor.y * h}" aria-hidden="true">${avatar(S.me || {})}</span>` : ''}`);
+        ? html`<span class="rv-mk is-draft" data-draft data-x="${S.draft.anchor.x * w}" data-y="${S.draft.anchor.y * h}" aria-hidden="true">${avatar(S.me || {}, '', myEmail())}</span>` : ''}`);
       $$('[data-x]', p.marks).forEach((el) => setXY(el, +el.dataset.x, +el.dataset.y));
       drawShapes(p, w, h);
       if (S.cross && S.cross.pane === p.i) { p.cross.hidden = false; setXY(p.cross, S.cross.x * w, S.cross.y * h); } else p.cross.hidden = true;
@@ -276,7 +284,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const n = S.numbers.get(it.id) || '';
     const cls = ['rv-mk', `st-${stateOf(it)}`, M.isOpen(it) ? '' : 'is-done', it.id === S.sel ? 'is-sel' : '', it.awaiting_author && it.mine ? 'is-q' : '',
       it.anchor.version && it.anchor.version !== p.vid ? 'is-carried' : ''].filter(Boolean).join(' ');
-    return html`<button type="button" class="${cls}" data-mk="${it.id}" data-x="${sx}" data-y="${sy}" aria-pressed="${String(it.id === S.sel)}" aria-label="${M.markerLabel({ ...it, author_name: nameOf(it.author_name) }, n)}">${avatar(it.author)}<span class="rv-n">${n}</span></button>`;
+    return html`<button type="button" class="${cls}" data-mk="${it.id}" data-x="${sx}" data-y="${sy}" aria-pressed="${String(it.id === S.sel)}" aria-label="${M.markerLabel({ ...it, author_name: nameOf(it.author_name) }, n)}">${avatar(it.author, '', it.mine ? myEmail() : '')}<span class="rv-n">${n}</span></button>`;
   }
   function shapeSvg(anchor, w, h, cls = '') {
     if (!anchor) return '';
@@ -435,7 +443,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (!it || S.sel === id || S.draft || !mk.isConnected) return;
     S.hover = id;
     const r = it.reactions || {};
-    render(peek, html`<div class="rv-peek-head">${avatar(it.author)}<b>${nameOf(it.author_name)}</b><span class="muted small">${M.ago(it.created_at)}</span></div>
+    render(peek, html`<div class="rv-peek-head">${avatar(it.author, '', it.mine ? myEmail() : '')}<b>${nameOf(it.author_name)}</b><span class="muted small">${M.ago(it.created_at)}</span></div>
       <p>${snippet(it.message, 120)}</p>
       <p class="rv-peek-meta small">${chip(it)}${r.agree ? html`<span>${raw(I.up)} ${r.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}<span class="muted">Click to open</span></p>`);
     peek.hidden = false;
@@ -504,7 +512,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <ul role="list">${near.slice(0, 3).map((it) => html`<li class="rv-near-it">${avatar(it.author, 'xs')}<span class="rv-near-msg"><b>${nameOf(it.author_name)}</b> ${snippet(it.message, 70)}</span>
           <button type="button" class="rv-mini${it.reactions && it.reactions.mine === 1 ? ' is-on' : ''}" data-react="${it.id}" data-v="1" aria-pressed="${String(!!(it.reactions && it.reactions.mine === 1))}" aria-label="Agree with ${nameOf(it.author_name)}: ${snippet(it.message, 40)}">${raw(I.up)}<span>${(it.reactions && it.reactions.agree) || ''}</span></button>
           <button type="button" class="rv-mini" data-view="${it.id}" aria-label="View ${nameOf(it.author_name)}’s comment">View</button></li>`)}</ul></div>` : ''}
-      <div class="rv-cform-row">${avatar(S.me || {}, 'sm')}<label class="sr" for="rv-text">Your comment</label>
+      <div class="rv-cform-row">${avatar(S.me || {}, 'sm', myEmail())}<label class="sr" for="rv-text">Your comment</label>
         <textarea id="rv-text" class="input" name="message" rows="2" maxlength="5000" placeholder="${S.draft.anchor.w ? 'Comment on this area…' : 'Add a comment…'}" required></textarea></div>
       ${mentionField('rv-m-new')}
       <p class="rv-err small" role="alert" data-err hidden></p>
@@ -760,7 +768,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const n = S.numbers.get(it.id);
     const ver = (id) => (versions.find((v) => v.id === id) || {}).version || '?';
     return html`<button type="button" class="rv-card${M.isOpen(it) ? '' : ' is-done'}" data-card="${it.id}" aria-label="Comment ${n} by ${nameOf(it.author_name)}: ${snippet(it.message, 80)}. ${stateLabel(it)}${M.isOpen(it) && it.awaiting_author ? `. ${waitingText(it)}` : ''}${it.replies ? `, ${plural(it.replies, 'reply', 'replies')}` : ''}. Open the conversation.">
-      <span class="rv-card-top">${avatar(it.author)}<b class="rv-card-name">${nameOf(it.author_name)}</b><span class="muted small">${M.ago(it.created_at)}</span><span class="rv-card-n">#${n}</span></span>
+      <span class="rv-card-top">${avatar(it.author, '', it.mine ? myEmail() : '')}<b class="rv-card-name">${nameOf(it.author_name)}</b><span class="muted small">${M.ago(it.created_at)}</span><span class="rv-card-n">#${n}</span></span>
       <span class="rv-card-msg">${snippet(it.message, 160)}</span>
       <span class="rv-card-meta small">${cardChip(it)}${it.assignee_person ? html`<span class="rv-card-as">${avatar(it.assignee_person, 'xs')} ${it.assigned_to_me ? 'You' : nameOf(it.assignee_person.name)}</span>` : ''}${it.reactions && it.reactions.agree ? html`<span>${raw(I.up)} ${it.reactions.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}${gkey === 'earlier' && it.anchor.version ? html`<span>v${ver(it.anchor.version)}</span>` : ''}${(it.carried || []).includes(S.version) ? html`<span>from v${ver(it.anchor.version)}</span>` : ''}</span>
     </button>`;
@@ -883,7 +891,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const ver = item.anchor && item.anchor.version ? versions.find((v) => v.id === item.anchor.version) : null;
     const keep = focusKey(body);
     render(body, html`<article class="rv-msg">
-        <div class="rv-msg-top">${avatar(item.author)}<b>${nameOf(item.author_name)}</b><span class="muted small">${M.ago(item.created_at)} · ${M.KIND_LABEL[item.type] || item.type}</span></div>
+        <div class="rv-msg-top">${avatar(item.author, '', item.mine ? myEmail() : '')}<b>${nameOf(item.author_name)}</b><span class="muted small">${M.ago(item.created_at)} · ${M.KIND_LABEL[item.type] || item.type}</span></div>
         ${M.isOpen(item) && item.awaiting_author ? html`<p class="rv-waiting small" data-waiting>${waitingText(item)}</p>` : ''}
         <p class="rv-msg-text">${item.message}</p>
         <p class="rv-where small">${describe(item.anchor)}${ver && versions.length > 1 ? ` · v${ver.version}` : ''}${(item.carried || []).length ? ' · carried forward' : ''}${item.anchor ? html` · <button type="button" class="link" data-show-spot>Show on the asset</button>` : ''}</p>

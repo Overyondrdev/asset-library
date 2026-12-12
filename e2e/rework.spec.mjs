@@ -22,7 +22,7 @@ test('a viewer sees one download panel with choices that suit the asset, and dow
   await expect(page.locator('[data-dl]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Download/ }).and(page.locator('.btn.primary'))).toHaveCount(1);
   for (const gone of ['Versions', 'Manage this asset', 'Extra files', 'Other formats']) await expect(page.getByRole('heading', { name: gone })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
+  await expect(page.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
   await expect(panel.getByRole('radio', { name: 'JPG' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel.locator('[data-summary-line]')).toHaveText('JPG · 1,600 × 1,000 px');
   const [photoDl] = await Promise.all([page.waitForEvent('download'), panel.locator('[data-download]').click()]);
@@ -158,7 +158,7 @@ test('a Brand admin manages an asset: "Manage this asset" in the ⋯ menu (no Ma
   // the asset page itself has no management section
   for (const gone of ['Versions', 'Extra files', 'Manage this asset']) await expect(owner.getByRole('heading', { name: gone })).toHaveCount(0);
   // No Manage button on the asset page (owner, 8 Dec 2026); Brand admins and owners have it in the review's ⋯ menu.
-  await expect(owner.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
+  await expect(owner.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
   await owner.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
   await owner.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' }).click();
   await expect(owner).toHaveURL(new RegExp(`/manage/asset/${PHOTO.id}$`));
@@ -183,7 +183,7 @@ test('contributors and viewers can’t reach management', async ({ browser }) =>
     await expect(page.getByRole('heading', { level: 1, name: 'Brand admins and owners only' })).toBeVisible();
     await page.goto(`/a/${PHOTO.id}`);
     await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0);
+    await expect(page.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
     await page.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
     await expect(page.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' })).toHaveCount(0);
     await page.goto('/manage/guidelines');

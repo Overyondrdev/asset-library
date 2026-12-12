@@ -1,57 +1,42 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <!-- Yondr Asset Library: https://assets.overyondrdev.com. Data from /api; app code in app.js (bulk import: import.js). -->
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="description" content="Every approved Yondr logo, font and photo: see how to use it and download it in the size and format you need." />
-    <meta name="theme-color" content="#FAFBF7" />
+    <meta name="theme-color" content="#FCFDF8" />
     <title>Asset Library · Yondr</title>
     <link rel="icon" href="/brand/yondr-dark-green.svg" type="image/svg+xml" />
     <!-- Brand type (Exposure + Milling, 205TF): served same-origin by the Worker after the sign-in (src/yondr-fonts.js). -->
     <link rel="preload" href="/fonts/205tf-milling-triplex1mm-98ffbd27.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/205tf-exposure-20-61ae5f52.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/yondr-type.css?v=__HASH__" />
+    <!-- UI kit (warm A look, sidebar, avatars): unchanged copies of overyondr-website-v1 scripts/shared (CI compares). -->
+    <link rel="stylesheet" href="/yondr-ui.css?v=__HASH__" />
     <link rel="stylesheet" href="/app.css?v=__HASH__" />
     <link rel="modulepreload" href="/app.js?v=__HASH__" />
+    <script src="/yondr-avatar.js?v=__HASH__" defer></script>
+    <script src="/yondr-shell.js?v=__HASH__" defer></script>
     <script type="module" src="/app.js?v=__HASH__"></script>
     <!-- Shared Yondr directory picker for person fields (<input data-people>; overyondr-website-v1 docs/PLATFORM.md §8). -->
     <script src="https://auth.overyondrdev.com/people-picker.js" defer></script>
     <!-- Yondr feedback tool (feedback.overyondrdev.com): the Feedback tab; project "assets" has its own types and "Which part?" list. -->
     <script src="https://feedback.overyondrdev.com/widget.js" data-project="assets" defer></script>
   </head>
-  <body>
+  <body class="y-app">
     <a class="skip" href="#main">Skip to content</a>
-    <header class="top" id="top">
-      <div class="wrap top-row">
-        <div class="brand">
-          <a class="brand-logo" href="https://overyondrdev.com/" aria-label="Yondr Dev Portal — all portals"><img src="/brand/yondr-dark-green.svg" alt="" width="104" height="25" /></a>
-          <a class="brand-app" href="/" data-link>Asset Library</a>
-        </div>
-        <!-- The vertical people browse (Education, Entertainment, Commercial or Everything); app.js renderSwitch(). -->
-        <div class="menu vswitch" data-vswitch hidden></div>
-        <form class="top-search" role="search" data-top-search hidden>
-          <label class="sr" for="top-q">Search the library</label>
-          <svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="top-q" type="search" name="q" placeholder="Find a logo, font or photo…" autocomplete="off" />
-        </form>
-        <nav class="top-nav" aria-label="Main" data-nav></nav>
-        <div class="top-actions" data-actions></div>
-        <button type="button" class="icon-btn menu-btn" data-menu aria-expanded="false" aria-controls="drawer" aria-label="Menu">
-          <svg class="i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-        </button>
+    <!-- UI kit shell (handbook 13 "UI kit"): the light collapsible sidebar, rendered by app.js with YondrShell.mount. -->
+    <div class="y-shell">
+      <aside class="y-sb" id="y-sidebar" aria-label="Main"></aside>
+      <div class="y-main">
+        <main id="main" tabindex="-1"><div class="boot"><div class="spinner" role="status" aria-label="Loading"></div></div></main>
+        <footer class="site-foot">
+          <nav aria-label="Footer" class="foot-nav" data-foot></nav>
+        </footer>
       </div>
-    </header>
-    <div class="drawer" id="drawer" hidden data-drawer></div>
-    <main id="main" tabindex="-1"><div class="boot"><div class="spinner" role="status" aria-label="Loading"></div></div></main>
-    <footer class="site-foot">
-      <div class="wrap foot-row">
-        <p class="tagline">Be Here Now</p>
-        <small>© Yondr · For the Yondr team. Please don't share links outside Yondr.</small>
-        <nav aria-label="Footer" class="foot-nav" data-foot></nav>
-      </div>
-    </footer>
+    </div>
     <div class="toasts" aria-live="polite" data-toasts></div>
   </body>
 </html>

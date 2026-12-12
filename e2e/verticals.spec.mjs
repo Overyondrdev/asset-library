@@ -15,11 +15,14 @@ test('first visit: pick a vertical, jump to a quick type, open an asset, copy it
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Which vertical are you working on?' })).toBeVisible();
-  for (const v of ['Education', 'Entertainment', 'Commercial']) await expect(page.getByRole('link', { name: new RegExp(`^${v}`) })).toBeVisible();
+  const main = page.locator('#main');
+  for (const v of ['Education', 'Entertainment', 'Commercial']) await expect(main.getByRole('link', { name: new RegExp(`^${v}`) })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Browse everything' })).toBeVisible();
-  await page.getByRole('link', { name: /^Education/ }).click();
+  await main.getByRole('link', { name: /^Education/ }).click();
   await expect(page).toHaveURL(/\/\?v=education$/);
-  await expect(page.getByRole('button', { name: 'Vertical: Education. Change' })).toBeVisible();
+  // The sidebar shows the chosen vertical (UI kit: coloured squares under Verticals).
+  const side = page.locator('.y-sb');
+  await expect(side.getByRole('link', { name: 'Education' })).toHaveAttribute('aria-current', 'page');
 
   // Quick types: the owner's order, counts for Education + universal; empty ones dimmed but still there. Flyers: the parent
   // evening, the draft for feedback and the two asset review demos.
@@ -39,11 +42,11 @@ test('first visit: pick a vertical, jump to a quick type, open an asset, copy it
   await expect(page.getByText('Link copied to the clipboard.')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${BASE}${DECK.path}`);
 
-  // The choice is remembered: the home page now shows Education, and the header switches to another vertical.
+  // The choice is remembered: the home page now shows Education, and the sidebar switches to another vertical.
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: /Every approved Yondr asset/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Vertical: Education. Change' }).click();
-  await page.getByRole('button', { name: 'Entertainment' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Find brand assets' })).toBeVisible();
+  await expect(side.getByRole('link', { name: 'Education' })).toHaveAttribute('aria-current', 'page');
+  await side.getByRole('link', { name: 'Entertainment' }).click();
   await expect(page).toHaveURL(/\?v=entertainment$/);
   await page.getByRole('navigation', { name: 'Jump to a type' }).getByRole('link', { name: /^Decks/ }).click();
   await expect(page.getByRole('link', { name: /Sample deck: Venue partners/ })).toBeVisible();

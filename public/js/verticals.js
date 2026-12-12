@@ -6,10 +6,11 @@
 // (logos, fonts and colours belong to the whole brand). People pick a vertical first; browsing, search, collections and
 // the quick types then show that vertical plus everything universal.
 
+// `color`: the vertical's brand colour in the UI kit (squares in the sidebar and on chips; data-c, handbook 13 "UI kit").
 export const VERTICALS = {
-  education: { label: 'Education' },
-  entertainment: { label: 'Entertainment' },
-  commercial: { label: 'Commercial' },
+  education: { label: 'Education', color: 'moss' },
+  entertainment: { label: 'Entertainment', color: 'sage' },
+  commercial: { label: 'Commercial', color: 'lichen' },
 };
 export const VERTICAL_KEYS = Object.keys(VERTICALS);
 /** The value for "every vertical" in the address (?v=all) and in the stored choice. */
