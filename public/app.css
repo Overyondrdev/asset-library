@@ -1180,3 +1180,6 @@ table th { font-weight: 400; color: var(--y-sub); }
 .quick .chip { color: var(--y-head); }
 .quick .chip.is-empty { opacity: 1; color: var(--y-sub); }
 .site-foot { padding-bottom: 56px; } /* room under the last line (staging's ribbon sits at the bottom edge) */
+/* Compare view beside the sidebar: a little less padding so each page stays large. */
+.compare-grid { gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.cmp-pages { padding: 12px; }

@@ -46,7 +46,8 @@ for (const width of [1280, 768, 375]) {
     const m = await img.evaluate((i) => ({ w: i.clientWidth, h: i.clientHeight, nw: i.naturalWidth, nh: i.naturalHeight, fit: getComputedStyle(i).objectFit }));
     expect(Math.abs(m.w / m.h - 1236 / 1600)).toBeLessThan(0.01);
     expect(m.nw / m.nh).toBeCloseTo(m.w / m.h, 2);
-    if (width >= 1001) expect(m.w).toBeGreaterThan(300);
+    // Large: three across the content area beside the 248 px sidebar (UI kit), each page well over 250 px wide.
+    if (width >= 1001) expect(m.w).toBeGreaterThan(260);
     // Page 2: hidden until asked for.
     const second = cards.first().locator('.cmp-page').nth(1);
     await expect(second).toBeHidden();
