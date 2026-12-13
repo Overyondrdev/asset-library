@@ -16,8 +16,10 @@ import { ensureSchemaSoft } from './schema.js';
 import { assetPath } from '../public/js/verticals.js';
 
 export const HUB_PREFIX = '/api/hub/';
+/** The URL without trailing slashes (a loop, not a regex: no slow backtracking on odd input). */
+const noSlash = (u) => { let s = String(u); while (s.endsWith('/')) s = s.slice(0, -1); return s; };
 const MAX = 10;
-const base = (env) => String(env.APP_URL || 'https://assets.overyondrdev.com').replace(/\/+$/, '');
+const base = (env) => noSlash(env.APP_URL || 'https://assets.overyondrdev.com');
 const TYPE_WORDS = { photo: 'Photo', logo: 'Logo', icon: 'Icon', font: 'Font', template: 'Template', document: 'Document', video: 'Video', graphic: 'Graphic', product: 'Product' };
 const typeWord = (t) => TYPE_WORDS[t] || (t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Asset');
 const titleOf = (a) => [a.title, a.variant].filter(Boolean).join(' · ');
