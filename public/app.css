@@ -1167,11 +1167,7 @@ table th { font-weight: 400; color: var(--y-sub); }
 .al-person { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
 .al-person-t { display: grid; line-height: 1.3; min-width: 0; }
 .al-person-t small { color: var(--y-sub); font-size: 12.5px; }
-/* Phone drawer while the rail choice is on: the kit's rail rules leave the nav unscrollable and clip the group labels
-   there (yondr-ui.css .y-rail .y-sb-nav / .y-sb-h). Until the canonical kit fixes it, restore them inside the drawer. */
 @media (max-width: 720px) {
-  :root.y-rail .y-sb-nav { overflow-y: auto; }
-  :root.y-rail .y-sb-h { overflow: visible; }
   .quick { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .quick .chip { flex: none; }
 }
