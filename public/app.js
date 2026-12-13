@@ -189,7 +189,7 @@ function renderShell() {
   const me = state.me;
   if (shell) shell.destroy();
   shell = window.YondrShell.mount({
-    tool: 'Assets', home: '/', user: me.email,
+    tool: 'Assets', toolIcon: 'library', home: '/', user: me.email,
     logo: { light: '/brand/yondr-dark-green.svg', dark: '/brand/yondr-off-white.svg' },
     search: { label: 'Search', kbd: '/', onClick: (e) => { e.preventDefault(); openSearch(); } },
     action: can('contributor') ? { label: 'Upload', icon: 'upload', href: '/upload' } : null,
