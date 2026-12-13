@@ -47,6 +47,8 @@ async function route() {
   if (v && v !== state.vertical && (v === ALL || VERTICALS[v])) setVertical(v);
   // Asset pages have their own review tools (js/review.js): the feedback tab is about the site and stays out of the way there.
   if (!assetIdFromPath(path)) { feedbackAsset(null); siteFeedbackTab(true); }
+  // The review viewer is a wide canvas: the sidebar stays the rail there, even when pinned (UI kit, handbook 13).
+  if (assetIdFromPath(path)) document.body.setAttribute('data-sidebar', 'rail'); else document.body.removeAttribute('data-sidebar');
   if (shell) { shell.closeDrawer(); shell.setActive(activeFor(path)); }
   const hit = ROUTES.find(([re]) => re.test(path));
   try {

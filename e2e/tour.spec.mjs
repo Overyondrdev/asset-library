@@ -63,9 +63,9 @@ test('first visit: the full tour shows once, walks the real UI and comes back; n
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(card(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/\/a\//); // back where it started
-  const p = await progress(page);
-  expect(p.seen_version).toBeGreaterThanOrEqual(1);
-  expect(p.completed_at).toBeTruthy();
+  // Saved in the background (the tour never waits for the network).
+  await expect.poll(async () => (await progress(page)).completed_at, { timeout: 10_000 }).toBeTruthy();
+  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(card(page)).toHaveCount(0);
@@ -79,7 +79,7 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   await expect(page.locator('.yt-count')).toHaveText('1 of 5');
   await page.getByRole('button', { name: 'Skip' }).click();
   await expect(card(page)).toHaveCount(0);
-  expect((await progress(page)).seen_version).toBeGreaterThanOrEqual(1);
+  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(card(page)).toHaveCount(0);
@@ -101,7 +101,7 @@ test('a new step after a version bump comes back once, as a mini tour of that st
   await expect(page.locator('.yt-count')).toHaveText('New · 1 of 1');
   await page.getByRole('button', { name: 'Got it' }).click();
   await expect(card(page)).toHaveCount(0);
-  expect((await progress(page)).seen_version).toBe(2);
+  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(2);
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(card(page)).toHaveCount(0);
