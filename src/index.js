@@ -20,6 +20,10 @@ import { serveFont } from './yondr-fonts.js';
 import { opsUsage } from './usage.js';
 import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
+import { HUB_PREFIX } from './hub.js';
+// The Yondr home's hub API (src/hub.js) lives on the binding-only entrypoint `Hub`: a Worker needs a service binding with
+// { entrypoint: "Hub" } to reach it; on the public host /api/hub/* is a plain 404.
+export { Hub } from './hub.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|brand\/[\w./-]+)$/;
 // auth.overyondrdev.com: the shared people picker (script) and the directory it reads (/api/people, with credentials).
@@ -76,6 +80,7 @@ export default {
     const isApi = path.startsWith('/api/');
     try {
       if ((method === 'GET' || method === 'HEAD') && PUBLIC_FILE.test(path)) return serveStatic(request, path);
+      if (path.startsWith(HUB_PREFIX)) return notFound();
 
       // Server-to-server, read-only, no personal data: Yondr Ops reads transformation usage with a shared token.
       if (method === 'GET' && path === '/api/ops/usage') {

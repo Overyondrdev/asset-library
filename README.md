@@ -534,6 +534,21 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Compare view**: Brand admins and owners see "3 comments · 1 open" on each option (`showCommentCounts` in
   `public/js/compare.js`, from the feedback tool's `annotations/counts`); *Comment on it* opens the option's page.
 
+## The Yondr home (hub API)
+
+The Yondr home on overyondrdev.com shows what needs each person across the portals (overyondr-website-v1 handbook 02
+"Hub API", PLATFORM.md "Hub API"). The library answers two read-only calls for it (`src/hub.js`):
+
+- `GET /api/hub/summary`: `{ portal, role, unread, counts, needs_you, recent }`. Brand admins and owners: assets
+  waiting for approval and open "Can't find it?" requests in `needs_you`. Everyone: `recent`, up to 6 assets published
+  (or opened for feedback) in the last 21 days that they may see. Contributors also get their draft and in-review counts.
+- `GET /api/hub/search?q=`: up to 8 assets from the person's own catalogue (title, variant, family, type, tags).
+
+Both use the library's usual visibility rules (`canSee`, `catalog`) and are served **only** by the named entrypoint
+`Hub` (exported from `src/index.js`), which the Dev Portal Worker reaches over a service binding with
+`entrypoint: "Hub"`, forwarding the person's own `yondr_session` and nothing else. The public host answers 404 on
+`/api/hub/*`. Nothing is written, and no download links are given.
+
 ## Roles
 
 | Role | Who | Can |
