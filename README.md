@@ -614,8 +614,9 @@ made it.
 
 The library uses the platform's **UI kit** (owner's decision, 12 Dec 2026: the warm "A" look, the light collapsible
 sidebar and Google avatars; overyondr-website-v1 handbook 13 "UI kit"). `public/yondr-ui.css`, `public/yondr-shell.js`
-and `public/yondr-avatar.js` are **unchanged copies** of overyondr-website-v1 `scripts/shared/` (CI compares them byte
-for byte, `npm run check` checks their source line); change them there first. `public/app.css` maps its own names
+and `public/yondr-avatar.js`, with the portal icon map `public/yondr-icons.js` and `.css`, are **unchanged copies** of
+overyondr-website-v1 `scripts/shared/` (CI compares them byte for byte, `npm run check` checks their source line);
+change them there first. The sidebar header shows the Asset Library tile (`toolIcon`; handbook 13 "Portal icons"). `public/app.css` maps its own names
 (`--paper`, `--ink`, `--forest`…) onto the kit's tokens and restyles the app's components (cards, tiles, chips,
 buttons, fields) in the kit's look: page `#FCFDF8`, sidebar `#F7F9F1`, Milling regular, Exposure [-20] for H1 only,
 at most two weights (600 only for tiny counts and initials).
