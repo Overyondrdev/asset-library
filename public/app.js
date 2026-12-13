@@ -47,7 +47,6 @@ async function route() {
   if (v && v !== state.vertical && (v === ALL || VERTICALS[v])) setVertical(v);
   // Asset pages have their own review tools (js/review.js): the feedback tab is about the site and stays out of the way there.
   if (!assetIdFromPath(path)) { feedbackAsset(null); siteFeedbackTab(true); }
-  endTour(false);
   if (shell) { shell.closeDrawer(); shell.setActive(activeFor(path)); }
   const hit = ROUTES.find(([re]) => re.test(path));
   try {
@@ -239,45 +238,45 @@ function chooseVertical(v) {
   route();
 }
 
-// ---------- the tour (the "?" in the sidebar): a few short steps, a Dark Green card next to what it points at ----------
-const TOUR = [
-  ['.y-sb-search', 'Search', 'Find any logo, font or photo. Press / from anywhere.'],
-  ['[data-y-id^="v-"]', 'Verticals', 'Pick your market. Logos, fonts and colours are in every one.'],
-  ['[data-y-id="collections"]', 'Collections', 'Keep the assets you use most.'],
-  ['.y-sb-action', 'Upload', 'Add new assets. A Brand admin approves them.'],
-  ['[data-y-id="tour"]', 'Any time', 'Open this tour again here.'],
-];
-let tourEl = null;
-function endTour(focusBack = true) {
-  if (!tourEl) return;
-  tourEl.remove(); tourEl = null;
-  try { localStorage.setItem('yondr-ui.tour.assets', '1'); } catch { /* ignore */ }
-  if (focusBack) { const t = $('[data-y-id="tour"]'); if (t) t.focus(); }
+// ---------- the tour (yondr-tour.js, handbook 13 "Tours"): shown once on a first visit, tracked by login (/api/tour);
+// "Tour" in the sidebar (and Tutorial in the review toolbar's ⋯ menu) replays it. It opens an asset page for two steps
+// and comes back where it started. A new step: add it with since: TOUR_VERSION + 1, then bump TOUR_VERSION (existing
+// people get a mini tour of the new steps once); major: false keeps it out of the full tour (put its text in the README).
+const TOUR_VERSION = 1;
+let tourStart = null;
+/** Open the first published asset for the asset-page steps (its download panel and review toolbar). */
+async function tourAsset() {
+  if (assetIdFromPath(location.pathname)) return true;
+  const all = await loadCatalog().catch(() => []);
+  const a = (all || []).find((x) => x.status === 'published') || (all || [])[0];
+  if (!a) return false;
+  history.pushState(null, '', assetPath(a)); window.scrollTo(0, 0);
+  await route();
+  for (let i = 0; i < 40 && !$('[data-dl]'); i++) await new Promise((r) => setTimeout(r, 50)); // the page draws after its data
+  return true;
 }
-function startTour(step = 0) {
-  const steps = TOUR.filter(([sel]) => { const el = $(sel); return el && el.getClientRects().length; });
-  if (!steps.length) return;
-  if (matchMedia('(max-width: 720px)').matches && shell) shell.openDrawer();
-  const i = Math.max(0, Math.min(step, steps.length - 1));
-  const [sel, title, text] = steps[i];
-  if (!tourEl) { tourEl = document.createElement('div'); document.body.append(tourEl); }
-  tourEl.className = 'y-tour al-tour';
-  tourEl.setAttribute('role', 'dialog'); tourEl.setAttribute('aria-labelledby', 'al-tour-h');
-  render(tourEl, html`<p class="y-tour-title" id="al-tour-h">${title}</p><p>${text}</p>
-    <div class="y-tour-foot"><span class="y-tour-step">${i + 1} of ${steps.length}</span>
-      <button type="button" class="y-btn" data-tour-end>${i === steps.length - 1 ? 'Close' : 'Skip'}</button>
-      ${i < steps.length - 1 ? html`<button type="button" class="y-btn y-btn--primary" data-tour-next>Next</button>` : ''}</div>`);
-  const r = $(sel).getBoundingClientRect();
-  const phone = matchMedia('(max-width: 720px)').matches;
-  tourEl.dataset.arrow = phone ? 'none' : 'left';
-  const h = tourEl.offsetHeight;
-  tourEl.style.left = phone ? '16px' : `${Math.round(r.right + 14)}px`;
-  tourEl.style.top = `${Math.round(Math.max(12, Math.min(phone ? r.bottom + 12 : r.top + r.height / 2 - 28, innerHeight - h - 12)))}px`;
-  $('[data-tour-end]', tourEl).addEventListener('click', () => endTour());
-  const next = $('[data-tour-next]', tourEl);
-  if (next) next.addEventListener('click', () => startTour(i + 1));
-  tourEl.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); endTour(); } };
-  (next || $('[data-tour-end]', tourEl)).focus();
+const TOUR_STEPS = [
+  { id: 'find', target: '.y-sb-search', title: 'Find any asset', body: 'Search by name, or pick your vertical in the sidebar. Press / anywhere.', since: 1 },
+  { id: 'download', target: '[data-dl]', before: tourAsset, title: 'Download the right file', body: 'Every asset page has its sizes and formats. Drafts never download.', since: 1 },
+  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: tourAsset, title: 'Comment on the spot', body: 'Click the asset to comment. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'collections', target: '[data-y-id="collections"]', title: 'Keep your favourites', body: 'Save the assets you use most in a collection.', since: 1 },
+  { id: 'upload', target: '.y-sb-action', roles: ['contributor'], title: 'Add new assets', body: 'Upload here. A Brand admin approves them before anyone sees them.', since: 1 },
+  { id: 'manage', target: '[data-y-id="manage"]', roles: ['admin'], title: 'Approve uploads', body: 'New uploads and review rounds wait here for your approval.', since: 1 },
+];
+let tour = null;
+function makeTour() {
+  const r = state.me.role;
+  tour = window.YondrTour ? window.YondrTour.create({
+    id: 'assets', version: TOUR_VERSION, steps: TOUR_STEPS, user: state.me.email,
+    roles: r === 'owner' ? ['owner', 'admin'] : [r], api: '/api/tour', headers: { 'X-Yondr-Assets': '1' },
+    onOpen: () => { tourStart = location.pathname + location.search; },
+    onClose: () => { if (tourStart && location.pathname + location.search !== tourStart) go(tourStart); tourStart = null; },
+  }) : null;
+}
+function startTour() {
+  if (!tour) return;
+  if (shell) shell.closeDrawer();
+  tour.start();
 }
 
 // ---------- banners ----------
@@ -822,12 +821,14 @@ function notFoundView() {
 }
 
 // ---------- start ----------
-Object.assign(hooks, { go, route, request: openRequestDialog, refreshHeader: async () => { await loadMe(); refreshShell(); }, usageBanner });
+Object.assign(hooks, { go, route, startTour, request: openRequestDialog, refreshHeader: async () => { await loadMe(); refreshShell(); }, usageBanner });
 (async () => {
   try {
     await loadMe();
     renderShell();
     await route();
+    makeTour();
+    if (tour && !$('dialog[open]')) tour.auto();
   } catch (e) {
     showError(e);
     render(main, html`<div class="wrap"><div class="empty section"><h1>Can't load the Asset Library</h1><p>${e.message}</p><button class="btn primary" type="button" data-retry>Try again</button></div></div>`);

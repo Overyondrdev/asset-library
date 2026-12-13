@@ -6,7 +6,7 @@
 // REAL USE (owner's reviews, 8 Dec 2026). Every control is clicked with the mouse or pressed with the keyboard, and
 // must have its effect: the composer, Back, cards and markers, Reply / Ask a question, Resolve, Reopen, the status
 // menu, Won't change, Assign, More, Copy link, every toolbar button, the zoom levels (the visible scale must change),
-// the site dropdowns, the tutorial, the round header and drawer, reviewer decisions, bulk actions, search and filters.
+// the site dropdowns, the Tutorial menu item (the portal tour), the round header and drawer, reviewer decisions, bulk actions, search and filters.
 // Replies to someone else's comment are sent as every persona, including Lee (an owner of this library who is NOT an
 // owner of the feedback tool, like the real owners). No CSS animation may run forever. Layout at 375, 768 and 1280; a
 // keyboard-only path; phones. Draft downloads are refused for every role.
@@ -41,10 +41,10 @@ test.beforeAll(async () => { await seed(); });
 test.afterAll(async () => { await seed(); });
 
 /** A browser signed in as this person on both twins (two host-only test cookies). */
-async function pageAs(browser, email, { width = 1280, height, tour = false, ...opts } = {}) {
+async function pageAs(browser, email, { width = 1280, height, ...opts } = {}) {
   test.skip(!ids.headline, 'the feedback staging twin did not accept FEEDBACK_STAGING_TEST_SESSION_KEY');
   const context = await browser.newContext({ baseURL: BASE, viewport: { width, height: height || (width < 700 ? 812 : 900) }, deviceScaleFactor: SHOTS ? 2 : 1, ...proxy, ...opts });
-  await context.addInitScript((t) => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', 'all'); if (!t) localStorage.setItem('rv-tour-v1', '1'); } catch { /* ignore */ } }, tour);
+  await context.addInitScript((t) => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', 'all'); localStorage.setItem('yondr-tour.off', '1'); } catch { /* ignore */ } });
   for (const [base, key] of [[BASE, KEY], [FEEDBACK, FKEY]]) {
     const res = await context.request.post(`${base}/__staging/test-login`, { headers: { 'x-staging-key': key }, data: { as: email } });
     expect(res.status(), `test sign-in as ${email} on ${base}`).toBe(200);
@@ -122,45 +122,22 @@ async function fromMore(page, item) {
 const commentId = (page) => Number(new URL(page.url()).searchParams.get('comment'));
 const imgWidth = async (page) => (await page.locator('.rv-img').first().boundingBox()).width;
 
-test('first visit: the tutorial walks through the real UI (Next, Back, Skip, keyboard), once; Tutorial replays it', async ({ browser }) => {
-  const page = await pageAs(browser, P.libOwner, { tour: true });
+test('Tutorial in the ⋯ menu replays the Asset Library tour (one tour per portal, handbook 13 "Tours")', async ({ browser }) => {
+  const page = await pageAs(browser, P.libOwner);
   await open(page);
-  const t = page.getByRole('dialog', { name: 'Comment on the asset' });
-  await expect(t).toBeVisible();
-  await expect(page.locator('.rv-tour-ring')).toBeVisible();
-  await expect(t.getByRole('button', { name: 'Next' })).toBeFocused();
-  await shot(page, '01-tutorial-step-1');
-  await t.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('dialog', { name: 'See what others said' })).toBeVisible();
-  await page.getByRole('dialog', { name: 'See what others said' }).getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('dialog', { name: 'Comment on the asset' })).toBeVisible();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  const step3 = page.getByRole('dialog', { name: 'Reply, ask or mention' });
-  await expect(step3).toBeVisible();
-  await expect(panel(page).locator('[data-reply]')).toBeVisible(); // a real thread is open for this step
-  await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('dialog', { name: 'Resolve, approve, publish' })).toBeVisible();
-  await page.keyboard.press('ArrowRight');
-  const last = page.getByRole('dialog', { name: 'More: versions and shortcuts' });
-  await expect(page.locator('[data-more]')).toBeVisible();
-  await expect(last.getByRole('button', { name: 'Done' })).toBeVisible();
-  await last.getByRole('button', { name: 'Done' }).click();
-  await expect(page.locator('.rv-tour')).toHaveCount(0);
-  await expect(heading(page)).toHaveCount(0, { timeout: 5000 }); // the thread it opened is closed again
-  // Once per person: not again after a reload. Tutorial replays it; Escape and Skip close it.
-  await page.reload();
-  await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
   await page.waitForTimeout(800);
-  await expect(page.locator('.rv-tour')).toHaveCount(0);
+  await expect(page.locator('.yt-card')).toHaveCount(0); // not on its own here: the first-visit tour is e2e/tour.spec.mjs
   await fromMore(page, { name: 'Tutorial' });
-  await expect(page.getByRole('dialog', { name: 'Comment on the asset' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Find any asset' })).toBeVisible();
+  await expect(page.locator('.yt-ring')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog', { name: 'Download the right file' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog', { name: 'Comment on the spot' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.rv-tour')).toHaveCount(0);
-  await fromMore(page, { name: 'Tutorial' });
-  await page.getByRole('button', { name: 'Skip tutorial' }).click();
-  await expect(page.locator('.rv-tour')).toHaveCount(0);
-  await noLoops(page, 'after the tutorial');
+  await expect(page.locator('.yt-card')).toHaveCount(0);
+  await expect(page.locator('[data-review] .rv-img').first()).toBeVisible(); // still on the asset page
+  await noLoops(page, 'after the tour');
   expect(page.errors).toEqual([]);
   await page.context().close();
 });

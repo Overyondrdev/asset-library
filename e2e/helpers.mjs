@@ -26,11 +26,14 @@ export async function signInAs(context, email) {
 
 /**
  * A new page signed in as this person. `vertical`: the vertical already chosen in this browser ('all' by default, so
- * the home page skips the first-visit picker); null = a first visit (the picker shows).
+ * the home page skips the first-visit picker); null = a first visit (the picker shows). `tour`: true lets the first-visit
+ * tour show (off otherwise).
  */
-export async function pageAs(browser, email, { vertical = 'all', viewport = { width: 1280, height: 900 }, ...opts } = {}) {
+export async function pageAs(browser, email, { vertical = 'all', viewport = { width: 1280, height: 900 }, tour = false, ...opts } = {}) {
   // Contexts made by hand don't get the config's `use` options, so pass them here.
   const context = await browser.newContext({ baseURL: BASE, viewport, acceptDownloads: true, ...proxy, ...opts });
+  // The first-visit tour (yondr-tour.js) stays away unless the test is about it (e2e/tour.spec.mjs).
+  if (!tour) await context.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* ignore */ } });
   if (vertical) await context.addInitScript((v) => { try { if (!localStorage.getItem('vertical')) localStorage.setItem('vertical', v); } catch { /* ignore */ } }, vertical);
   await signInAs(context, email);
   const page = await context.newPage();

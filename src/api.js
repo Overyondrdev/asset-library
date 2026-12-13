@@ -15,6 +15,7 @@ import { opsUsage, usageNow } from './usage.js';
 import { COMMON } from './http.js';
 import { trimSlashes } from './util.js';
 import { opsRoles } from './ops-roles.js';
+import { tourGet, tourSave } from './tour.js';
 import { libraryMatch } from './library-match.js';
 import { linkedAsset, recentAssets } from './linked.js';
 import { disposition, FILE_CSP } from './files.js';
@@ -83,6 +84,9 @@ export async function handleApi(request, env, ctx, route, user) {
   const R = (m, pattern) => method === m && pattern.test(route);
   try {
     if (R('GET', /^me$/)) return json(await me(env, user, ctx));
+    // The tour: which version this person has seen (src/tour.js; CSRF is checked before handleApi).
+    if (R('GET', /^tour$/)) { const r = await tourGet(env.DB, user.email, request.url); return json(r.body, r.status); }
+    if (R('POST', /^tour$/)) { const r = await tourSave(env.DB, user.email, await body()); return json(r.body, r.status); }
     if (R('GET', /^catalog$/)) {
       const scope = url.searchParams.get('scope') === 'manage' ? 'manage' : 'browse';
       const [assets, collections] = await Promise.all([A.catalog(env, user, scope, url.searchParams.get('vertical') || ''), L.listCollections(env, user)]);

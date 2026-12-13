@@ -42,7 +42,7 @@ export function csp(staging = false) {
   return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
     `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
-const APP_FILE = /^\/(app\.(js|css)|yondr-(type|ui)\.css|yondr-(shell|avatar)\.js|js\/[a-z-]+\.js)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-(type|ui|icons|tour)\.css|yondr-(shell|avatar|icons|tour)\.js|js\/[a-z-]+\.js)$/;
 
 function cacheControl(path, versioned) {
   if (path.startsWith('/brand/')) return 'public, max-age=2592000';

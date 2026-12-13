@@ -1013,16 +1013,6 @@ html.rv-noscroll { overflow: hidden; }
 .rv-waiting { justify-self: start; margin: 0; padding: 3px 10px; border-radius: 999px; background: var(--lichen); color: var(--forest); font-weight: 400; }
 
 /* The tutorial's coach marks. */
-.rv-tour { position: fixed; z-index: 95; width: min(340px, calc(100vw - 24px)); padding: 16px 16px 14px; border-radius: 16px; background: var(--forest); color: var(--offwhite); box-shadow: 0 24px 60px -16px rgb(0 0 0 / .55); }
-.rv-tour h2 { margin: 0 0 6px; color: var(--white); font-size: 1.2rem; }
-.rv-tour h2:focus { outline: none; }
-.rv-tour p { margin: 0 0 12px; line-height: 1.45; }
-.rv-tour-n { margin: 0 0 4px !important; color: var(--lichen); font-weight: 400; }
-.rv-tour-foot { display: flex; align-items: center; gap: 6px; }
-.rv-tour .link { color: var(--offwhite); }
-.rv-tour .btn.ghost { color: var(--offwhite); border-color: rgb(244 249 209 / .4); }
-.rv-tour .btn.primary { background: var(--lichen); color: var(--forest); border-color: var(--lichen); }
-.rv-tour-ring { position: fixed; z-index: 94; border-radius: 14px; box-shadow: 0 0 0 3px var(--lichen), 0 0 0 9999px rgb(20 30 10 / .35); pointer-events: none; }
 /* The panel's header rows never shrink under the list (a wrapped bulk bar stays clickable). */
 .rv-lv > :not(.rv-list) { flex: none; }
 
@@ -1143,8 +1133,6 @@ table th { font-weight: 400; color: var(--y-sub); }
 .foot-nav .i { width: 14px; height: 14px; }
 
 /* The tour card (the "?" in the sidebar) */
-.al-tour { position: fixed; z-index: 95; }
-@media (max-width: 720px) { .al-tour { z-index: 2147483000; } }
 @media (max-width: 640px) { .al-band .search-wrap { margin-top: 16px; } .hero-search { height: 48px; padding: 0 16px; } .hero-search .y-kbd { display: none; }
   .vchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .vchip { flex: none; } }
 .home > .section:first-child, .home > .banner:first-child + .section { margin-top: 0; }
