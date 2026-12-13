@@ -60,7 +60,7 @@ test('first visit: the full tour shows once, walks the real UI and comes back; n
   await page.keyboard.press('ArrowRight');
   await page.locator('[data-yt-next]').click();
   await expect(title(page)).toHaveText('Keep your favourites');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await card(page).getByRole('button', { name: 'Done', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/\/a\//); // back where it started
   // Saved in the background (the tour never waits for the network).
@@ -77,7 +77,7 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   await page.goto('/');
   await expect(card(page)).toBeVisible();
   await expect(page.locator('.yt-count')).toHaveText('1 of 5');
-  await page.getByRole('button', { name: 'Skip' }).click();
+  await card(page).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
   await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   await page.reload();
@@ -87,7 +87,7 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   await expect(page.getByRole('dialog', { name: 'Find any asset' })).toBeVisible();
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight'), await page.waitForTimeout(400);
   await expect(title(page)).toHaveText('Add new assets');
-  await expect(page.getByRole('button', { name: 'Done' })).toBeVisible();
+  await expect(card(page).getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(card(page)).toHaveCount(0);
   await page.context().close();
@@ -99,7 +99,7 @@ test('a new step after a version bump comes back once, as a mini tour of that st
   await page.goto('/');
   await expect(page.getByRole('dialog', { name: 'Something new' })).toBeVisible();
   await expect(page.locator('.yt-count')).toHaveText('New · 1 of 1');
-  await page.getByRole('button', { name: 'Got it' }).click();
+  await card(page).getByRole('button', { name: 'Got it', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
   await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(2);
   await page.reload();
@@ -134,7 +134,7 @@ test('Brand admin: the Manage step; owner on a phone: a bottom card', async ({ b
   await phone.locator('[data-yt-next]').click();
   await expect(title(phone)).toHaveText('Download the right file');
   await shot(phone, 'assets-phone-375-step2');
-  await phone.getByRole('button', { name: 'Skip' }).click();
+  await card(phone).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(card(phone)).toHaveCount(0);
   await phone.context().close();
 });
