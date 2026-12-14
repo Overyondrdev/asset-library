@@ -9,7 +9,7 @@
 // number; the status of a comment is one chip with a menu, and Resolve is the one primary action. Data lives in the
 // feedback tool (the master archive), through js/review-api.js; who sees and may do what is decided there.
 // CSP-clean: no inline styles in markup (positions are set through the CSSOM), no inline scripts. No animation loops.
-import { $, $$, closeX, confirmDialog, html, openDialog, raw, render, state, toast } from './core.js';
+import { $, $$, closeX, confirmDialog, hooks, html, openDialog, raw, render, state, toast } from './core.js';
 import { review as API } from './review-api.js';
 import * as M from './review-model.js';
 
@@ -70,7 +70,6 @@ const snippet = (s, n = 140) => { const t = String(s || '').replace(/\s+/g, ' ')
 const setXY = (el, x, y) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const HINT_KEY = 'rv-hint-seen';
-const TOUR_KEY = 'rv-tour-v1';
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 /** The one status vocabulary (chips, filters, menus, markers): Open, In progress, Resolved, Won't change. */
@@ -1295,7 +1294,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     else if (b.hasAttribute('data-panel-toggle')) setPanel(!S.panel);
     else if (b.hasAttribute('data-full')) { setFull(!S.full); keep('[data-full]'); }
     else if (b.hasAttribute('data-keys')) { hideMenus(); shortcuts(); }
-    else if (b.hasAttribute('data-tour')) { hideMenus(); tour(0); }
+    else if (b.hasAttribute('data-tour')) { hideMenus(); if (hooks.startTour) hooks.startTour(); } // the portal's one tour (app.js)
   });
   function chooseVersion(id) {
     S.version = id;
@@ -1523,106 +1522,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (S.sel && $('[data-tv-head]', panel)) { drawThreadHead(); drawThreadBody(); } else drawPanel();
   }
 
-  // ------------------------------------------------------------------ the first-run tutorial (owner, 8 Dec 2026: "we need a brief tutorial
-  // on how to use the tool for first time users"). Five coach marks on the real UI; Skip / Back / Next; ← → and Escape;
-  // shown once per person in this browser, and again from Tutorial in the toolbar. No motion.
-  const STEPS = [
-    { at: () => panes[0] && panes[0].canvas, title: 'Comment on the asset', text: 'Click anywhere on the asset to leave a comment on that spot, or drag to mark an area. Arrow and Highlight are in the toolbar too.' },
-    { at: () => (S.panel ? $('[data-rv-list]', panel) || panel : $('[data-markers]', stage)), title: 'See what others said', text: 'Avatars on the asset and the list on the right show every comment. If someone already said it, Agree instead of repeating it.' },
-    { at: () => $('[data-reply]', panel) || panel, title: 'Reply, ask or mention', text: 'Open a comment to reply, ask its author a question (they are notified until they answer), or @mention a colleague.', open: true },
-    { at: () => strip.hidden ? $('[data-resolve]', panel) || panel : strip, title: 'Resolve, approve, publish', text: 'Resolve a comment when it is done. Brand admins and owners approve each round here; owners publish an approved asset.' },
-    { at: () => $('[data-more]', toolbar), title: 'More: versions and shortcuts', text: 'The ⋯ menu at the end of the toolbar has the versions, Compare, Keyboard shortcuts (or press ?) and this tutorial, to replay it.' },
-  ];
-  let tourEl = null; let ringEl = null; let tourStep = 0; let tourReturn = null; let tourOpened = null;
-  function tour(start = 0) {
-    endTour({ restore: false, quiet: true });
-    tourReturn = document.activeElement;
-    tourEl = document.createElement('div');
-    tourEl.className = 'rv-tour';
-    tourEl.setAttribute('role', 'dialog');
-    tourEl.setAttribute('aria-modal', 'true');
-    tourEl.setAttribute('aria-labelledby', 'rv-tour-h');
-    ringEl = document.createElement('div');
-    ringEl.className = 'rv-tour-ring';
-    ringEl.setAttribute('aria-hidden', 'true');
-    document.body.append(ringEl, tourEl);
-    tourEl.addEventListener('click', (e) => {
-      if (e.target.closest('[data-tour-next]')) tourGo(tourStep + 1);
-      else if (e.target.closest('[data-tour-back]')) tourGo(tourStep - 1);
-      else if (e.target.closest('[data-tour-skip]')) endTour();
-    });
-    tourEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTour(); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); tourGo(tourStep + 1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(tourStep - 1); }
-      else if (e.key === 'Tab') {
-        const f = $$('button', tourEl); const i = f.indexOf(document.activeElement);
-        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
-      }
-    });
-    addEventListener('resize', placeTour);
-    addEventListener('scroll', placeTour, true);
-    tourGo(start);
-  }
-  async function tourGo(i) {
-    if (!tourEl) return;
-    if (i >= STEPS.length) { endTour(); return; }
-    tourStep = Math.max(0, i);
-    const st = STEPS[tourStep];
-    // The reply step shows a real thread: open the first comment in the list (closed again at the end).
-    if (st.open && !S.sel && S.items.length) {
-      const first = listed()[0] || S.items[0];
-      if (narrow() && !S.panel) setPanel(true, { focus: false });
-      tourOpened = first.id;
-      await selectThread(first.id, { focus: false });
-    }
-    if (!tourEl) return;
-    render(tourEl, html`<p class="rv-tour-n small">Step ${tourStep + 1} of ${STEPS.length}</p>
-      <h2 class="h3" id="rv-tour-h" tabindex="-1">${st.title}</h2><p>${st.text}</p>
-      <div class="rv-tour-foot"><button type="button" class="link small" data-tour-skip>Skip tutorial</button><span class="rv-grow"></span>
-        ${tourStep ? html`<button type="button" class="btn sm ghost" data-tour-back>Back</button>` : ''}
-        <button type="button" class="btn sm primary" data-tour-next>${tourStep === STEPS.length - 1 ? 'Done' : 'Next'}</button></div>`);
-    const t = st.at();
-    if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: 'auto' });
-    placeTour();
-    $('[data-tour-next]', tourEl).focus();
-    say(`${st.title}. ${st.text}`);
-  }
-  function placeTour() {
-    if (!tourEl) return;
-    const t = STEPS[tourStep].at();
-    const r = t ? t.getBoundingClientRect() : null;
-    if (!r || !r.width) { ringEl.hidden = true; tourEl.style.left = '50%'; tourEl.style.top = '30%'; tourEl.style.transform = 'translateX(-50%)'; return; }
-    ringEl.hidden = false;
-    Object.assign(ringEl.style, { left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
-    const w = tourEl.offsetWidth; const h = tourEl.offsetHeight;
-    let x = r.right + 16; let y = r.top;
-    if (x + w > innerWidth - 12) x = r.left - w - 16;
-    if (x < 12) { x = Math.max(12, Math.min(innerWidth - w - 12, r.left)); y = r.bottom + 14; if (y + h > innerHeight - 12) y = Math.max(12, r.top - h - 14); }
-    y = Math.max(12, Math.min(innerHeight - h - 12, y));
-    tourEl.style.transform = '';
-    setXY(tourEl, x, y);
-  }
-  function endTour({ restore = true, quiet = false } = {}) {
-    if (!tourEl) return;
-    tourEl.remove(); ringEl.remove(); tourEl = null; ringEl = null;
-    removeEventListener('resize', placeTour);
-    removeEventListener('scroll', placeTour, true);
-    store.set(TOUR_KEY, '1');
-    if (tourOpened && S.sel === tourOpened) deselect({ restore: false });
-    tourOpened = null;
-    if (!quiet) say('Tutorial closed. Replay it from Tutorial in the toolbar.');
-    if (restore && tourReturn && tourReturn.isConnected) tourReturn.focus({ preventScroll: true });
-    tourReturn = null;
-  }
-
   // ------------------------------------------------------------------ keyboard shortcuts (anywhere on the page, not while typing)
   const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   function onKey(e) {
     if (!root.isConnected) { cleanup(); return; }
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') {
-      if (tourEl) { endTour(); return; }
       if (openMenu) { const b = openMenu.btn; hideMenus(); b.focus(); return; }
       if (S.placing) { S.placing = null; hint(''); return; }
       if (S.draft) { discardDraft(); return; }
@@ -1671,7 +1576,6 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     document.removeEventListener('pointerdown', onOutside, true);
     mqNarrow.removeEventListener('change', onMq);
     document.documentElement.classList.remove('rv-noscroll', 'rv-sheet-open');
-    endTour({ restore: false, quiet: true });
     ro.disconnect();
   }
 
@@ -1687,8 +1591,6 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (want && itemOf(want)) {
       if (!M.isOpen(itemOf(want)) && S.filter === 'open') S.filter = 'all';
       selectThread(want, { focus: false });
-    } else if (writable() && !store.get(TOUR_KEY)) {
-      tour(0);
     }
   });
   return {

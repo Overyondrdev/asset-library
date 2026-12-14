@@ -1,5 +1,6 @@
 import { RETIRED_GUIDELINES, REWORDED_GUIDELINES, SEED_AT, SEEDED_GUIDELINES } from './guidelines-seed.js';
 import { sleep } from './util.js';
+import { TOUR_TABLE } from './tour.js';
 
 // D1 schema for the Yondr Asset Library (its OWN database `yondr-asset-library`, binding DB). Applied idempotently when
 // the database is older than this code (SCHEMA_VERSION), so a fresh database needs no manual migration (scripts/seed.mjs
@@ -12,7 +13,7 @@ import { sleep } from './util.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 4; // 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 5; // 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -308,6 +309,8 @@ export const SCHEMA = [
     PRIMARY KEY (collection_id, asset_id)
   )`,
   `CREATE INDEX IF NOT EXISTS user_collection_items_email ON user_collection_items(email)`,
+  // The tour: which version each person has seen (src/tour.js, handbook 13 "Tours").
+  TOUR_TABLE,
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.

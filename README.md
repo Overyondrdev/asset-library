@@ -436,9 +436,12 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   **Arrow** (`L`) and **Highlight** (`P`) draw a mark. Marks are fine lines: about 2 px at 100 %, scaled with zoom,
   round caps; the highlight in a soft amber. Escape, Cancel or a click outside cancel it; if text was typed it asks
   *Discard this comment?* first. The kind (Design, Wording, …) is a dropdown. After posting, the comment is selected.
-- **Tutorial**: five coach marks on the real UI (comment on the asset; see what others said; reply, ask or mention;
-  resolve, approve, publish; the ⋯ menu for versions and shortcuts) with Skip / Back / Next and the arrow keys; shown
-  once per person (this browser) and replayed from **Tutorial** in the ⋯ menu.
+- **Tutorial** in the ⋯ menu replays the Asset Library's one tour (below, "Tour"); the review viewer no longer has a
+  tour of its own (13 Dec 2026). How it works, for Help: click the asset to comment on that spot or drag to mark an
+  area (Arrow and Highlight are in the toolbar); avatars and the list show every comment, and Agree saves repeating
+  one; open a comment to reply, ask its author a question (they are reminded until they answer) or @mention someone;
+  resolve a comment when it is done; Brand admins and owners approve each round, owners publish; the ⋯ menu has the
+  versions, Compare and Keyboard shortcuts (`?`).
 - **Markers are calm**: the author's avatar (the UI kit's, `public/yondr-avatar.js`: first and last initials on one of
   the six brand tints, picked from the feedback tool's stable colour; the feedback tool never sends anyone's address or
   photo, so others show initials; your own avatar and comments show your Google photo where you have one) in a bubble whose corner
@@ -626,7 +629,7 @@ at most two weights (600 only for tiny counts and initials).
   squares), **Library** (Collections → My collections, Brand guidelines → owners' `/manage/guidelines`, everyone
   else the logo guidelines PDF in a new tab, Requests → My requests, or everyone's for Brand admins with the open count;
   Contributors also My uploads with their drafts' count), **Brand admin** (Insights, Manage with the count to review,
-  People & roles, Settings). At the bottom: **Tour** (a few short steps), **you** (`/me`: your downloads, requests,
+  People & roles, Settings). At the bottom: **Tour** (replays the tour, see "Tour" below), **you** (`/me`: your downloads, requests,
   collections, uploads and **Sign out**) and **Collapse** (`[`; a 64 px rail with tooltips and count dots, remembered
   per person, starting collapsed below 1024 px). Phones (≤ 720 px): a slim top bar with the menu, the logo and your
   avatar, and the sidebar as a drawer. The sidebar only hides; the Worker enforces every role as before.
@@ -787,3 +790,27 @@ checks the change mechanically (at most 10 files and 200 lines; no binaries) bef
 - Ops alert on the usage endpoint (`GET /api/ops/usage`).
 - More types (icons, templates, video, documents): the data model and importer already take them (the importer guesses
   `deck` for .pptx/.key or "deck/presentation/slides" in the name, `flyer` for "flyer/one-pager").
+
+## Tour
+
+The Asset Library's tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI kit's `public/yondr-tour.js` and
+`yondr-tour.css` (unchanged copies of overyondr-website-v1 `scripts/shared/`, CI compares). It shows **once, on a
+person's first visit**, tracked by login in D1 (`tour_progress`, `GET`/`POST /api/tour`, `src/tour.js`; CSRF on
+`POST`); **Skip** and Escape count as seen; **Tour** in the sidebar and **Tutorial** in the review toolbar's ⋯ menu replay
+it. Steps (`TOUR_STEPS` in `public/app.js`; the tour opens the first published asset for steps 2 and 3, then returns):
+
+| # | Who | Title | Text |
+| --- | --- | --- | --- |
+| 1 | everyone | Find any asset | Search by name, or pick your vertical in the sidebar. Press / anywhere. |
+| 2 | everyone | Download the right file | Every asset page has its sizes and formats. Drafts never download. |
+| 3 | everyone | Comment on the spot | Click the asset to comment. Reply, agree, or @mention a colleague. |
+| 4 | everyone | Keep your favourites | Save the assets you use most in a collection. |
+| 5 | Contributors | Add new assets | Upload here. A Brand admin approves them before anyone sees them. |
+| 5 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
+
+**A new feature:** add a step with `since: TOUR_VERSION + 1` and bump `TOUR_VERSION`: people who saw the tour get a mini
+tour of only the new steps, once. `major: false` keeps a step out of the full tour (put its text in this README).
+Staging resets empty `tour_progress`, so test people start fresh. `e2e/tour.spec.mjs` covers the first visit, Skip,
+replay, the mini tour after a version bump, the role steps and the phone bottom card; other specs switch the tour off
+(`localStorage['yondr-tour.off']`).
+
