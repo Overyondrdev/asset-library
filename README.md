@@ -278,9 +278,11 @@ scrolls to the review viewer: one page at a time, zoom and comments).
 A full-screen viewer turns the pages like the printed piece (‹ / ›, a click on either half, ← / →, a swipe, or the
 spread labels Front cover · Pages 2–3 … Back cover), and *All pages* shows every spread at once (select one to open it).
 `#brochure` and `#all-pages` on the asset link open it straight away. It uses only the page images the app already
-serves: uploaded HTML viewers are never run (stored-file sandbox). The phone free schools brochure (Option 6) was added
-with the one-off `scripts/add-brochure-option6.mjs`: a draft open for feedback, with the design handoff's open items in
-"Don't use it for…".
+serves: uploaded HTML viewers are never run (stored-file sandbox). The phone free schools brochure options were added
+with the one-off `scripts/add-brochure-options.mjs --option 6|7|8` (Option 6 Mix, Option 7 Playful, Option 8 School
+newspaper): drafts open for feedback, with the design handoffs' open items in "Don't use it for…", together in the
+curated collection "Phone free schools brochure: design options" (`/collections/phone-free-schools-brochure-design-options`,
+the compare view).
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
