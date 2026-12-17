@@ -1169,7 +1169,15 @@ table th { font-weight: 400; color: var(--y-sub); }
 .cmp-pages { padding: 12px; }
 
 /* ---------- "View the interactive brochure" (js/booklet.js): booklets turn like the printed piece ---------- */
-.bk-open { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bk-open { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; max-width: 880px; }
+.bk-open-h { grid-column: 1 / -1; font-size: 14px; color: var(--sub); }
+.bk-opt { display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 12px 14px; min-height: 64px; border: 1px solid var(--stone); border-radius: var(--r-sm); background: var(--white); color: var(--ink); font: inherit; cursor: pointer; }
+.bk-opt:hover { border-color: var(--forest); }
+.bk-opt:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.bk-opt .i { flex: none; margin-top: 2px; }
+.bk-opt b { display: block; font-weight: 600; }
+.bk-opt small { display: block; font-size: 13px; color: var(--sub); line-height: 1.35; }
+@media (max-width: 640px) { .bk-open { grid-template-columns: minmax(0, 1fr); } }
 dialog.booklet { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; margin: 0; padding: 0; background: #1e1e1e; color: #f4f9d1; }
 dialog.booklet .bk { height: 100%; display: flex; flex-direction: column; padding: 14px 20px 18px; gap: 10px; }
 dialog.booklet .dlg-head { margin: 0; }

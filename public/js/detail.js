@@ -51,7 +51,11 @@ export async function assetView(main, id) {
   const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
-        ${isBooklet(d.pages) ? html`<div class="bk-open"><button type="button" class="btn primary" data-booklet="book">${ICON.book} View the interactive brochure</button><button type="button" class="btn" data-booklet="all">All pages</button></div>` : ''}`;
+        ${isBooklet(d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="bk-open-h"><span class="bk-open-h" id="bk-open-h">See it as</span>
+          <button type="button" class="bk-opt" data-booklet="book">${ICON.book}<span><b>Booklet</b><small>Turn the pages like the printed piece</small></span></button>
+          <button type="button" class="bk-opt" data-booklet="all"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span><b>All pages</b><small>Every spread in one view</small></span></button>
+          <button type="button" class="bk-opt" data-booklet="pages"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span><b>Page by page</b><small>One page at a time, zoom and comment</small></span></button>
+        </div>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
@@ -128,7 +132,9 @@ export async function assetView(main, id) {
     const flip = (view) => openBooklet({ title: a.title, pages, view, onView: (v) => {
       try { history.replaceState(history.state, '', location.pathname + location.search + (hashFor[v] || '')); } catch { /* ignore */ }
     } });
-    $$('[data-booklet]', root).forEach((b) => b.addEventListener('click', () => flip(b.dataset.booklet)));
+    // Page by page is the review viewer below (one page at a time, zoom, comments): scroll to it.
+    const toPages = () => { const host = $('[data-rv-host]', root); if (host) { host.scrollIntoView({ block: 'start', behavior: 'smooth' }); const f = host.querySelector('button, [tabindex="0"]'); if (f) f.focus({ preventScroll: true }); } };
+    $$('[data-booklet]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.booklet === 'pages' ? toPages() : flip(b.dataset.booklet))));
     if (location.hash === '#brochure' || location.hash === '#all-pages') requestAnimationFrame(() => flip(location.hash === '#all-pages' ? 'all' : 'book'));
   }
 
