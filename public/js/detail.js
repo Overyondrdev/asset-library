@@ -15,6 +15,7 @@ import {
 } from './core.js';
 import { reviewVersionsFor } from './review-surface.js';
 import { mountReview } from './review.js';
+import { isBooklet, openBooklet } from './booklet.js';
 import { assetPath, VERTICALS } from './verticals.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
@@ -49,7 +50,8 @@ export async function assetView(main, id) {
   siteFeedbackTab(false);
   const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
-        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
+        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
+        ${isBooklet(d.pages) ? html`<div class="bk-open"><button type="button" class="btn primary" data-booklet="book">${ICON.book} View the interactive brochure</button><button type="button" class="btn" data-booklet="all">All pages</button></div>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
@@ -117,6 +119,18 @@ export async function assetView(main, id) {
   const rv = reviewable ? mountFor($('[data-rv-host]', root), d) : null;
   // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
+  // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
+  // (js/booklet.js); #brochure and #all-pages open it straight away, and the address follows the view.
+  if (isBooklet(d.pages)) {
+    const n = d.pages.length;
+    const pages = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, page ${i + 1} of ${n}`, width: p.width, height: p.height }));
+    const hashFor = { book: '#brochure', all: '#all-pages' };
+    const flip = (view) => openBooklet({ title: a.title, pages, view, onView: (v) => {
+      try { history.replaceState(history.state, '', location.pathname + location.search + (hashFor[v] || '')); } catch { /* ignore */ }
+    } });
+    $$('[data-booklet]', root).forEach((b) => b.addEventListener('click', () => flip(b.dataset.booklet)));
+    if (location.hash === '#brochure' || location.hash === '#all-pages') requestAnimationFrame(() => flip(location.hash === '#all-pages' ? 'all' : 'book'));
+  }
 
   // Stage background
   const stage = $('[data-stage]', root);

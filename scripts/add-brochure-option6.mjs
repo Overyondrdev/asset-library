@@ -31,7 +31,9 @@ const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : nu
 const DIR = opt('--dir');
 const PDF = opt('--pdf'); // the designer's PDF from the package; without it, one is made from the page images
 const STAGING = args.includes('--staging');
-const REMOTE = args.includes('--remote') || STAGING;
+const LOCAL = args.includes('--local'); // the local dev copy (npm run dev)
+const REMOTE = args.includes('--remote') || STAGING || LOCAL;
+const WHERE = LOCAL ? '--local' : '--remote';
 const DRY = args.includes('--dry-run') || !REMOTE;
 const NAME = STAGING ? 'yondr-asset-library-staging' : 'yondr-asset-library';
 const ENV = STAGING ? ['--env', 'staging'] : [];
@@ -133,9 +135,9 @@ console.log(`${sql.length} statements, ${objects.length} files → ${sqlFile}`);
 if (DRY) { console.log('dry run: nothing written'); process.exit(0); }
 
 const wr = (...a) => execFileSync('npx', ['wrangler', ...a], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8' });
-const cols = wr('d1', 'execute', NAME, '--remote', ...ENV, '--json', '--command', 'PRAGMA table_info(assets)');
+const cols = wr('d1', 'execute', NAME, WHERE, ...ENV, '--json', '--command', 'PRAGMA table_info(assets)');
 if (!/"feedback_open"/.test(cols)) { console.error('assets.feedback_open is missing: deploy the Worker and open the library once first.'); process.exit(1); }
-for (const [key, p, type] of objects) { wr('r2', 'object', 'put', `${NAME}/${key}`, '--file', p, '--content-type', type, '--remote', ...ENV); process.stdout.write('.'); }
+for (const [key, p, type] of objects) { wr('r2', 'object', 'put', `${NAME}/${key}`, '--file', p, '--content-type', type, WHERE, ...ENV); process.stdout.write('.'); }
 console.log(`\nuploaded ${objects.length} files to ${NAME}`);
-console.log(wr('d1', 'execute', NAME, '--remote', ...ENV, '--file', sqlFile, '--yes').split('\n').slice(-6).join('\n'));
+console.log(wr('d1', 'execute', NAME, WHERE, ...ENV, '--file', sqlFile, '--yes').split('\n').slice(-6).join('\n'));
 console.log('done');
