@@ -122,7 +122,10 @@ test('Brand admin: the Manage step; owner on a phone: a bottom card', async ({ b
   await admin.goto('/');
   await expect(card(admin)).toBeVisible();
   await expect(admin.locator('.yt-count')).toHaveText('1 of 5');
-  for (let i = 0; i < 4; i++) await admin.keyboard.press('ArrowRight'), await admin.waitForTimeout(400);
+  for (let k = 2; k <= 5; k++) { // wait for each step before the next key (see the contributor test above)
+    await admin.keyboard.press('ArrowRight');
+    await expect(admin.locator('.yt-count')).toHaveText(`${k} of 5`, { timeout: 15_000 });
+  }
   await expect(title(admin)).toHaveText('Approve uploads');
   await admin.keyboard.press('Escape');
   await admin.context().close();
