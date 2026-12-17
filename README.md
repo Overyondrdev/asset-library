@@ -272,6 +272,15 @@ without it belongs to the current version. The asset page, the catalogue and the
 version's pages (`pageVersionOf` / `isCurrentPage` in `src/assets.js`), so a flyer's v1 and v2 pages never mix, and
 *Make current* on an older version brings that version's pages back. The app's own *Upload a new version* makes no
 page images; a new version's pages are added with a one-off script, tagged with their version.
+**Booklets** (Dec 2026): an asset with 4 or more page images, in an even number (a brochure: front cover, spreads, back
+cover), also gets **See it as: Booklet · All pages · Page by page** under its description (`public/js/booklet.js`; Page by page
+scrolls to the review viewer: one page at a time, zoom and comments).
+A full-screen viewer turns the pages like the printed piece (‹ / ›, a click on either half, ← / →, a swipe, or the
+spread labels Front cover · Pages 2–3 … Back cover), and *All pages* shows every spread at once (select one to open it).
+`#brochure` and `#all-pages` on the asset link open it straight away. It uses only the page images the app already
+serves: uploaded HTML viewers are never run (stored-file sandbox). The phone free schools brochure (Option 6) was added
+with the one-off `scripts/add-brochure-option6.mjs`: a draft open for feedback, with the design handoff's open items in
+"Don't use it for…".
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail

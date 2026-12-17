@@ -85,7 +85,12 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   await expect(card(page)).toHaveCount(0);
   await page.locator('[data-y-id="tour"]').click();
   await expect(page.getByRole('dialog', { name: 'Find any asset' })).toBeVisible();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight'), await page.waitForTimeout(400);
+  // The tour ignores keys while a step is still opening its page (yondr-tour.js `busy`), so wait for each step to
+  // show before the next press: fixed 400 ms gaps dropped a press whenever staging was slow (17 Dec 2026).
+  for (let k = 2; k <= 5; k++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.yt-count')).toHaveText(`${k} of 5`, { timeout: 15_000 });
+  }
   await expect(title(page)).toHaveText('Add new assets');
   await expect(card(page).getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -117,7 +122,10 @@ test('Brand admin: the Manage step; owner on a phone: a bottom card', async ({ b
   await admin.goto('/');
   await expect(card(admin)).toBeVisible();
   await expect(admin.locator('.yt-count')).toHaveText('1 of 5');
-  for (let i = 0; i < 4; i++) await admin.keyboard.press('ArrowRight'), await admin.waitForTimeout(400);
+  for (let k = 2; k <= 5; k++) { // wait for each step before the next key (see the contributor test above)
+    await admin.keyboard.press('ArrowRight');
+    await expect(admin.locator('.yt-count')).toHaveText(`${k} of 5`, { timeout: 15_000 });
+  }
   await expect(title(admin)).toHaveText('Approve uploads');
   await admin.keyboard.press('Escape');
   await admin.context().close();
