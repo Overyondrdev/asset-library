@@ -84,9 +84,30 @@ const OPTIONS = {
     dont: [PLACEHOLDERS, STATS, COMPOSITE, 'Final sign-off without design approval of the thin rules, highlighter underlines and the pill-shaped web address chip, which the BETT 2027 art direction doesn\'t cover (its square photo crops are closest to the handoff)'],
     tags: [...BASE_TAGS, 'design review', 'design option'],
   },
+  // The final Option 8 package (owner, 18 Dec 2026): Options 6, 7 and 8 above were archived (owners only) and this one
+  // replaces them, on its own (not in the design-options collection).
+  '8-final': {
+    id: 'brochurepfs8f', seed: 'add-brochure-option8-final', stem: 'yondr-brochure-option8', sort: 1, collection: false,
+    title: 'Phone free schools brochure',
+    description: '8-page brochure (5.5 × 8.5 in) introducing Yondr phone free schools: what students get back, proven '
+      + 'outcomes and the Harvard study, the bell to bell routine, how our Partner Success team supports a school, and what '
+      + 'every partnership includes. The cover has a co-branding zone for a partner school or district logo. Option 8, '
+      + 'December 2026, owned by Yondr marketing. Draft for review: see it as a booklet, all pages, or page by page, and '
+      + 'share comments with the feedback button.',
+    version: 'Option 8, December 2026', note: 'Option 8, December 2026 (final package), for review',
+    dont: [
+      'Sending or printing with the "Partner logo" placeholder on the cover: the zone (160 × 40 px, bottom right, beside the Yondr logo) takes any logo shape, scaled to fit without cropping and flush right; the cover is dark there, so each partner supplies a light or reversed (white) logo',
+      'Sending or printing with the placeholder email name@overyondr.com on the back cover: replace it with the right contact',
+      'Using page 4 until marketing confirms that 84% higher engagement, 72% better behavior, and 1–2 weeks of instructional time regained come from the Harvard study (the source flyer lists them without a source, apart from its Harvard section); if they don\'t, the page 4 headline changes',
+      'Using page 5 until marketing confirms its citation and date (Harvard Center for Education Policy Research, Dartmouth, and NWEA, November 2026)',
+      COMPOSITE,
+      'Printing from these files: they are for review and preview. Printing needs a print master (PDF/X-4, fonts embedded, 0.125 in bleed on the edge-to-edge photos on the cover and pages 2, 4, and 6, crop marks); Lichen (#DAFF6B) prints duller in standard CMYK, so specify a Pantone spot colour or get a press proof',
+    ],
+    tags: [...BASE_TAGS, 'co-branded'],
+  },
 };
 const O = OPTIONS[OPTION];
-if (!O) { console.error(`Unknown --option ${OPTION} (6, 7 or 8)`); process.exit(1); }
+if (!O) { console.error(`Unknown --option ${OPTION} (${Object.keys(OPTIONS).join(', ')})`); process.exit(1); }
 const ID = O.id;
 const TITLE = O.title;
 const STEM = O.stem;
@@ -167,10 +188,12 @@ for (let p = 1; p <= PAGES; p++) {
 for (const t of TAGS) insert('asset_tags', { asset_id: ID, tag: t });
 auditOnce('asset.create', ID, { title: TITLE, type: 'flyer', status: 'draft', note: 'added as draft for review' });
 auditOnce('asset.feedback_open', ID, {});
+if (O.collection !== false) {
 insert('collections', { ...COLLECTION, type_hint: 'flyer', featured: 0, folder_match: '[]', rights_default: '', people_note_default: '', minors_default: 0, sort: 41, created_by: BY, created_at: NOW, updated_at: NOW });
 auditOnce('collection.create', COLLECTION.id, { name: COLLECTION.name });
 // Every option in the collection, Option 6 included (only if it is in this database: the SELECT adds nothing otherwise).
-for (const o of Object.values(OPTIONS)) sql.push(`INSERT OR IGNORE INTO asset_collections (asset_id, collection_id, added_at) SELECT ${q(o.id)}, ${q(COLLECTION.id)}, ${q(NOW)} WHERE EXISTS (SELECT 1 FROM assets WHERE id = ${q(o.id)});`);
+for (const o of Object.values(OPTIONS).filter((x) => x.collection !== false)) sql.push(`INSERT OR IGNORE INTO asset_collections (asset_id, collection_id, added_at) SELECT ${q(o.id)}, ${q(COLLECTION.id)}, ${q(NOW)} WHERE EXISTS (SELECT 1 FROM assets WHERE id = ${q(o.id)});`);
+}
 console.log(`${ID}: ${TITLE} · ${PAGES} pages · ${width}×${height} · PDF ${(pdf.length / 1048576).toFixed(2)} MB`);
 
 const sqlFile = join(OUT, `add-brochure-option${OPTION}${STAGING ? '-staging' : ''}.sql`);
