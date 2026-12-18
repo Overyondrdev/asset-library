@@ -284,7 +284,9 @@ newspaper): drafts open for feedback, with the design handoffs' open items in "D
 curated collection "Phone free schools brochure: design options" (`/collections/phone-free-schools-brochure-design-options`,
 the compare view). On 18 Dec 2026 (owner's request) Options 6, 7 and 8 were archived (owners only, audited `asset.archive`) and
 replaced by the final Option 8 package, `--option 8-final` (asset `brochurepfs8f`, "Phone free schools brochure", a draft
-open for feedback with its six review notes, not in the collection).
+open for feedback with its six review notes, not in the collection). Its version 2 (18 Dec 2026: page 7's new headline "A partner, not just a
+pouch" and recoloured photo; the other pages unchanged) was added with `scripts/add-flyer-version.mjs --asset brochurepfs8f`,
+and the page 7 composite note in "Don't use it for…" now mentions the recoloured background (audit `asset.edit`).
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
