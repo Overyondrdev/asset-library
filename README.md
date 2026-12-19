@@ -469,7 +469,10 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **The panel**, built for hundreds of comments: **search**; a segmented control **Open · For me · Waiting · Resolved ·
   All**; filter menus **Round** (this round, a round, all), **Page**, **Person** (incl. *Mine*), **Type**; **Group** by
   page (then *From earlier versions*, *General (no exact spot)*), person or status, or newest first; *Clear*. The list
-  is paged (40, more as you scroll). Brand admins and owners **Select several** and **Assign**, mark **In progress** or
+  is paged (40, more as you scroll). Grouped by page, the list **follows the page being viewed** (owner, 19 Dec 2026):
+  turning the page scrolls that page's comments to the top (the next page with comments if it has none; more of the list
+  is loaded if needed) and marks its heading; never while a thread is open. **← Comments** returns to the same spot in
+  the list the comment was opened from. Brand admins and owners **Select several** and **Assign**, mark **In progress** or
   **Resolve** them at once. The email menu chooses **Each update** or **One daily digest**.
   A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
   is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),
