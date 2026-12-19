@@ -286,7 +286,12 @@ the compare view). On 18 Dec 2026 (owner's request) Options 6, 7 and 8 were arch
 replaced by the final Option 8 package, `--option 8-final` (asset `brochurepfs8f`, "Phone free schools brochure", a draft
 open for feedback with its six review notes, not in the collection). Its version 2 (18 Dec 2026: page 7's new headline "A partner, not just a
 pouch" and recoloured photo; the other pages unchanged) was added with `scripts/add-flyer-version.mjs --asset brochurepfs8f`,
-and the page 7 composite note in "Don't use it for…" now mentions the recoloured background (audit `asset.edit`).
+and the page 7 composite note in "Don't use it for…" now mentions the recoloured background (audit `asset.edit`). Version 3 (19 Dec 2026) is **Option 8.1**, the requested changes
+(pages 1, 2, 3, 5, 6 and 7: no partner logo zone, a QR code to Harvard's research on page 5, "students and teachers"),
+added the same way, with the details from its handoff (description, review notes, tags `harvard` in and `co-branded` out;
+audit `asset.edit`). The **UK English edition** is its own asset (`--option 8-uk`, `brochurepfs8uk`, with the two extra
+notes on A5 printing and British wording), linked to the US edition as a language variant: both have the family
+`brochure-pfs-option8`, variants *US English* and *UK English*, so each shows the other under *Other versions*.
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
