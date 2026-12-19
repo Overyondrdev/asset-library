@@ -222,7 +222,7 @@ function detailsCard(d) {
       ${d.version && a.type !== 'font' ? html`<dt>Original</dt><dd>${fmtLabel(d.version.original_type)} · ${fmtBytes(d.version.original_size)}${d.version.width ? ` · ${d.version.width} × ${d.version.height} px` : ''}</dd>` : ''}
       ${a.published_at ? html`<dt>Published</dt><dd>${fmtDate(a.published_at)}</dd>` : ''}
       ${d.collections.length ? html`<dt>Collections</dt><dd>${d.collections.map((c, i) => html`${i ? ', ' : ''}<a href="/collections/${c.slug}" data-link>${c.name}</a>`)}</dd>` : ''}
-      ${d.tags.length ? html`<dt>Tags</dt><dd class="chips">${d.tags.map((tg) => html`<a class="chip" href="/search?tag=${encodeURIComponent(tg)}" data-link>${tg}</a>`)}</dd>` : ''}
+      ${d.tags.length ? html`<dt>Tags</dt><dd><details class="tags-fold"><summary>${d.tags.length === 1 ? '1 tag' : `${d.tags.length} tags`}</summary><div class="chips">${d.tags.map((tg) => html`<a class="chip" href="/search?tag=${encodeURIComponent(tg)}" data-link>${tg}</a>`)}</div></details></dd>` : ''}
       ${a.meta && a.meta.camera ? html`<dt>Camera</dt><dd>${a.meta.camera}</dd>` : ''}
       ${a.meta && a.meta.taken ? html`<dt>Taken</dt><dd>${fmtDate(a.meta.taken)}</dd>` : ''}
     </dl>
