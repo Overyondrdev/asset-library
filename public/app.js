@@ -507,16 +507,18 @@ async function browseInto(box, { fixedType = null, fixedCol = null, fixedIds = n
     writeParams(f);
     const list = sortBy(applyFilters(base, f), f.sort || (f.q ? 'relevance' : 'popular'));
     // Facets (each counted with the other filters applied)
-    const facet = (key, label, entries, { name = (v) => v, multi = true, limit = 8 } = {}) => {
+    const facet = (key, label, entries, { name = (v) => v, multi = true } = {}) => {
       if (!entries.length) return '';
-      const shown = key === 'tag' && !showMoreTags.open ? entries.slice(0, limit) : entries;
+      // Tags are for finding things, not for reading (owner, 19 Dec 2026): the list stays folded, showing only the
+      // tags someone picked, until they ask for it.
+      const shown = key === 'tag' && !showMoreTags.open ? entries.filter(([v]) => f.tag.includes(v)) : entries;
       return html`<div class="facet"><h3 id="fh-${key}">${label}</h3><div role="group" aria-labelledby="fh-${key}">
         ${shown.map(([v, n]) => {
           const on = multi ? f[key].includes(v) : f[key] === v;
           const id = `f-${key}-${String(v).replace(/[^\w-]/g, '_')}`;
           return html`<label for="${id}"><input id="${id}" type="${multi ? 'checkbox' : 'radio'}" name="f-${key}" data-facet="${key}" value="${v}" ${on ? 'checked' : ''} /> ${name(v)} <span class="n">${n}</span></label>`;
         })}
-        ${key === 'tag' && entries.length > limit ? html`<button type="button" class="more" data-more-tags>${showMoreTags.open ? 'Show fewer' : `Show all ${entries.length}`}</button>` : ''}
+        ${key === 'tag' && (showMoreTags.open || entries.length > shown.length) ? html`<button type="button" class="more" data-more-tags aria-expanded="${String(showMoreTags.open)}">${showMoreTags.open ? 'Hide tags' : `Show tags (${entries.length})`}</button>` : ''}
         ${!multi && f[key] ? html`<button type="button" class="more" data-clear-facet="${key}">Any</button>` : ''}
       </div></div>`;
     };
