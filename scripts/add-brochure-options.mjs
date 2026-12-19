@@ -105,6 +105,32 @@ const OPTIONS = {
     ],
     tags: [...BASE_TAGS, 'co-branded'],
   },
+  // The UK English edition of Option 8.1 (owner, 19 Dec 2026): its own asset, in the same family as the US edition
+  // (brochurepfs8f, variant "US English"; its version 3 is 8.1, added with scripts/add-flyer-version.mjs), so each shows
+  // the other under Other versions.
+  '8-uk': {
+    id: 'brochurepfs8uk', seed: 'add-brochure-option8-uk', stem: 'yondr-brochure-option8-uk', sort: 2, collection: false,
+    family: 'brochure-pfs-option8', variant: 'UK English',
+    title: 'Phone free schools brochure (UK English)',
+    description: '8-page brochure (5.5 × 8.5 in) introducing Yondr phone free schools: what students and teachers get back, '
+      + 'proven outcomes and the Harvard study, the bell to bell routine, how a dedicated local team supports a school, and '
+      + 'what every partnership includes. Page 5 has a QR code linking to Harvard\'s phone free schools research. UK English '
+      + 'edition (British spelling and wording) of Option 8.1; the US edition is linked under Other versions. Option 8 UK '
+      + 'English, December 2026, owned by Yondr marketing. Draft for review: see it as a booklet, all pages, or page by page, '
+      + 'and share comments with the feedback button.',
+    version: 'Option 8 UK English, December 2026', note: 'Option 8 UK English, December 2026, for review',
+    dont: [
+      'Printing or sending before marketing confirms the page 5 QR code link (https://cepr.harvard.edu/phone-free-schools, test-scanned from the page image) is the one they want and that it stays live: a printed QR code can\'t be updated later',
+      'Sending or printing with the placeholder email name@overyondr.com on the back cover: replace it with the right contact',
+      'Using page 4 until marketing confirms that 84% higher engagement, 72% better behaviour, and 1–2 weeks of teaching time regained come from the Harvard study (the source flyer lists them without a source, apart from its Harvard section); if they don\'t, the page 4 headline changes',
+      'Using page 5 until marketing confirms its citation and date (Harvard Center for Education Policy Research, Dartmouth, and NWEA, November 2026)',
+      'Reusing the page 7 product photo as an untouched product photo: it is a composite (objects rearranged, a newly drawn watch band, illustrated generic smart glasses with no brand logos, the background recoloured from beige to a deep cream)',
+      'Printing from these files: they are for review and preview. Printing needs a print master (PDF/X-4, fonts embedded, 0.125 in bleed on the edge-to-edge photos on the cover and pages 2, 4, and 6, crop marks); Lichen (#DAFF6B) prints duller in standard CMYK, so specify a Pantone spot colour or get a press proof',
+      'A native UK print run before the layout is adapted to A5: it is half US letter (5.5 × 8.5 in, 140 × 216 mm), while UK printers work in A5 (148 × 210 mm); it can go on A5 with small margins or be trimmed to half letter',
+      'Sending to UK schools before marketing confirms the British wording reads naturally: behaviour, maths, programme, "50 US states", "teaching time", "at the end of the day", "where reasonable adjustments are needed" and "tote bags" ("Harvard\'s Center for Education Policy Research" keeps its US spelling as a proper name; lists keep the Oxford comma, the house style)',
+    ],
+    tags: ['brochure', 'schools', 'phone free', 'education', 'uk', 'british english', 'sales collateral', 'print', 'be here now', 'harvard'],
+  },
 };
 const O = OPTIONS[OPTION];
 if (!O) { console.error(`Unknown --option ${OPTION} (${Object.keys(OPTIONS).join(', ')})`); process.exit(1); }
@@ -168,7 +194,7 @@ for (const u of Object.values(up)) {
 const [width, height] = made.pages[0];
 const vid = `v${ID}`;
 insert('assets', {
-  id: ID, type: 'flyer', title: TITLE, description: DESCRIPTION, status: 'draft', feedback_open: 1,
+  id: ID, type: 'flyer', title: TITLE, description: DESCRIPTION, status: 'draft', feedback_open: 1, family: O.family || null, variant: O.variant || null,
   current_version_id: vid, use_when: USE_WHEN, dont_use: DONT_USE, best_on: '[]', colors: '[]', color_names: '',
   meta: JSON.stringify({ pages: PAGES, format: 'Half letter, 5.5 × 8.5 in, 8 pages', version: O.version, owner: 'Yondr marketing' }),
   verticals: JSON.stringify(['education']), orientation: 'portrait', width, height,
