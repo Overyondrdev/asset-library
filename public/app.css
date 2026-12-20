@@ -1237,3 +1237,6 @@ dialog.booklet .icon-btn:hover { background: #3a3a36; }
 .note a:hover, .note a:focus-visible { text-decoration: underline; }
 .note.is-unread { border-color: var(--forest); }
 .note .y-chip { justify-self: start; }
+/* Your profile (/me): Email settings in place under who you are (public/js/notifications.js emailSettingsPanel). */
+.me-email { margin: 0 0 28px; max-width: 720px; }
+.me-email > .muted { margin: 4px 0 12px; }

@@ -54,7 +54,7 @@ for (const width of WIDTHS) {
       ...['logo', 'photo'].filter(one).map((t) => [`manage a ${t}`, `/manage/asset/${one(t).id}`]),
       ['brand guidelines (owners)', '/manage/guidelines'],
       ['notifications', '/notifications'],
-      ['email settings', '/email-settings'],
+      ['profile and email settings', '/me#email'],
     ];
     const problems = [];
     for (const [label, path] of pages) {

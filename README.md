@@ -351,8 +351,9 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
 - **Mentions** in asset review comments are emailed by the review (the feedback tool), not by the library: people
   choose *Each update* or *One daily digest* in the email menu of an asset's comments panel. The library sends none.
 - **Email settings: each person chooses** (handbook 06; owner, 20 Dec 2026: *"options in their profile for how they
-  want to receive emails and how frequently"*). `/email-settings`, linked from the profile (*You*, behind the avatar)
-  and every email's footer. Three rows, one choice each; the roundup fields show only when a roundup is picked:
+  want to receive emails and how frequently"*). Shown in place on the profile (*You*, `/me#email`), which the
+  person's picture at the foot of the sidebar opens (owner, 20 Dec 2026: *"my profile access should be through my profile
+  picture in the bottom of the nav"*); every email's footer links there, and the old `/email-settings` opens it too. Three rows, one choice each; the roundup fields show only when a roundup is picked:
 
   | Row | Choices (default first) |
   | --- | --- |

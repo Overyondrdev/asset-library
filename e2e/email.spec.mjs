@@ -14,7 +14,7 @@ test('an ask: emailed to Brand admins, counted in the sidebar, listed under Wait
   const sent = await outboxWhen(viewer, (m) => m.kind === 'request_new' && m.subject === `Answer request: ${what}`, 2);
   expect(sent.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   expect(sent[0].text).toMatch(/You're getting this because/);
-  expect(sent[0].text).toMatch(/Email settings: https:\/\/staging-assets\.overyondrdev\.com\/email-settings/);
+  expect(sent[0].text).toMatch(/Email settings: https:\/\/staging-assets\.overyondrdev\.com\/me#email/);
 
   const admin = await pageAs(browser, P.admin);
   await admin.goto('/notifications');
@@ -38,9 +38,13 @@ test('an ask: emailed to Brand admins, counted in the sidebar, listed under Wait
 
 test('Email settings: three choices (asks never off), roundup fields only when a roundup is picked, kept after a reload', async ({ browser }) => {
   const page = await pageAs(browser, P.contributor, { viewport: { width: 375, height: 800 } });
-  await page.goto('/me');
-  await page.getByRole('link', { name: 'Email settings' }).click(); // from the profile
-  await expect(page.getByRole('heading', { level: 1, name: 'Email settings' })).toBeVisible();
+  // The picture at the foot of the sidebar opens the profile, with Email settings in place.
+  await page.goto('/');
+  const menu = page.locator('.y-mbar-menu'); // at 375 px the sidebar is the phone drawer
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.y-sb-me').click();
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Email settings' })).toBeVisible();
   const asks = page.getByLabel('Asked to act');
   await expect(asks).toHaveValue('now');
   await expect(asks.locator('option')).toHaveText(['Email right away', 'Email twice a day (9:00 and 14:00 Eastern, working days)']);
@@ -55,7 +59,7 @@ test('Email settings: three choices (asks never off), roundup fields only when a
   await page.getByLabel('Day', { exact: true }).selectOption('3');
   await page.getByLabel('Time', { exact: true }).selectOption('11:00');
   await asks.selectOption('twice');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save email settings' }).click();
   await expect(page.getByText(/Saved\. Asks: twice a day\. Everything else: weekly, Wednesdays at 11:00\./)).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('Everything else')).toHaveValue('weekly');
@@ -65,9 +69,13 @@ test('Email settings: three choices (asks never off), roundup fields only when a
   // back to the defaults, by keyboard
   await page.getByLabel('Asked to act').selectOption('now');
   await page.getByLabel('Everything else').selectOption('off');
-  await page.getByRole('button', { name: 'Save' }).focus();
+  await page.getByRole('button', { name: 'Save email settings' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Everything else: Notifications only\./)).toBeVisible();
+  // The old address (and #email from emails) opens the profile's Email settings.
+  await page.goto('/email-settings');
+  await expect(page).toHaveURL(/\/me#email$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Email settings' })).toBeVisible();
   await page.context().close();
 });
 
@@ -77,6 +85,6 @@ test('one-click unsubscribe: no sign-in, a bad token is refused, GET only opens 
   expect(bad.status()).toBe(400);
   const get = await anon.get('/email/unsubscribe?t=x', { maxRedirects: 0 });
   expect(get.status()).toBe(302);
-  expect(get.headers().location).toBe('/email-settings');
+  expect(get.headers().location).toBe('/me#email');
   await anon.dispose();
 });

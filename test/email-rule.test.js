@@ -77,7 +77,7 @@ test('asked to act: emailed right away, and it can\'t be switched off (shown loc
   assert.equal(m[0].subject, 'Review: Concert crowd');
   assert.ok(m[0].text.includes(`Review it: ${STAGING_BASE}/manage/asset/${a.id}`), m[0].text);
   assert.match(m[0].text, /You're getting this because Test Person submitted it for review/);
-  assert.ok(m[0].text.includes(`Email settings: ${STAGING_BASE}/email-settings`), m[0].text);
+  assert.ok(m[0].text.includes(`Email settings: ${STAGING_BASE}/me#email`), m[0].text);
 });
 
 test('never an email (or a bell entry) about your own action', async (t) => {
@@ -225,13 +225,13 @@ test('List-Unsubscribe: the summary turns off in one click (signed); asks only o
   const link = /^<(https:\/\/assets\.overyondrdev\.com\/email\/unsubscribe\?t=([^>]+))>$/.exec(summary.headers['List-Unsubscribe']);
   assert.ok(link, summary.headers['List-Unsubscribe']);
   const ask = sent.flat().find((m) => m.tags[0].value === 'submitted');
-  assert.equal(ask.headers['List-Unsubscribe'], '<https://assets.overyondrdev.com/email-settings>');
+  assert.equal(ask.headers['List-Unsubscribe'], '<https://assets.overyondrdev.com/me#email>');
   assert.equal(ask.headers['List-Unsubscribe-Post'], undefined);
 
   // The endpoint: no sign-in (mail providers POST it without cookies); GET only opens Email settings.
   const get = await call(env, worker, `/email/unsubscribe?t=${link[2]}`, { as: null });
   assert.equal(get.status, 302);
-  assert.equal(get.res.headers.get('location'), '/email-settings');
+  assert.equal(get.res.headers.get('location'), '/me#email');
   assert.equal((await at(env, '/api/email-settings', { as: CONTRIB })).data.summary.time, '09:00', 'GET changes nothing');
   const tampered = link[2].slice(0, -2) + (link[2].endsWith('AA') ? 'BB' : 'AA');
   assert.equal((await call(env, worker, `/email/unsubscribe?t=${tampered}`, { as: null, method: 'POST', csrf: false, raw: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 400);

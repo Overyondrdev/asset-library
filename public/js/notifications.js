@@ -9,7 +9,7 @@ export async function notificationsView(main) {
   const d = await api('notifications');
   const unread = d.items.filter((i) => !i.read).map((i) => i.id);
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>Notifications</h1><p>Everything the library tells you. Only what asks you to act is also emailed: <a href="/email-settings" data-link>Email settings</a>.</p></div>
+    <div class="page-head"><div><h1>Notifications</h1><p>Everything the library tells you. Only what asks you to act is also emailed: <a href="/me#email" data-link>Email settings</a>.</p></div>
       ${unread.length ? html`<div><button type="button" class="btn" data-read-all>Mark all read</button></div>` : ''}</div>
     ${d.waiting.length ? html`<section class="card section" aria-labelledby="wf-h"><h2 id="wf-h" class="h3">Waiting for you</h2>
       <ul class="notes" role="list">${d.waiting.map((w) => html`<li class="note">
@@ -34,7 +34,9 @@ export async function notificationsView(main) {
   });
 }
 
-export async function emailSettingsView(main) {
+/** Email settings, drawn in place on the profile (*You*, /me#email: the picture at the foot of the sidebar; every email
+ *  links there, and /email-settings opens it too). `slot` is the profile's #email section. */
+export async function emailSettingsPanel(slot) {
   const s = await api('email-settings');
   const sending = s.sending === 'staging' ? html`<p class="small muted">Staging: nothing is emailed; every email goes to the <a href="/__staging/outbox">Outbox</a>.</p>`
     : s.sending === 'off' ? html`<p class="small muted">Email isn't switched on for the library yet: until it is, everything shows in <a href="/notifications" data-link>Notifications</a> only.</p>` : '';
@@ -42,8 +44,8 @@ export async function emailSettingsView(main) {
   const opt = (v, cur, label) => html`<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
   // Three rows, one choice each (handbook 06 "Email settings: each person chooses"); the roundup's time fields show only
   // when a roundup is picked, and the day only for a weekly one.
-  render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>Email settings</h1><p>Choose how and how often the library emails you. Everything is always in <a href="/notifications" data-link>Notifications</a>.</p></div></div>
+  render(slot, html`<h2 id="email-h" class="h3">Email settings</h2>
+    <p class="muted">Choose how and how often the library emails you. Everything is always in <a href="/notifications" data-link>Notifications</a>.</p>
     ${sending}
     <form class="card" data-email-form novalidate>
       <div class="field"><label for="es-asks">Asked to act</label>
@@ -63,9 +65,9 @@ export async function emailSettingsView(main) {
         </div>
         <label class="check" for="es-wd" data-wd ${u.mode === 'daily' ? '' : 'hidden'}><input id="es-wd" type="checkbox" name="working_days" ${u.working_days ? 'checked' : ''} /> Only on working days</label>
       </fieldset>
-      <button class="btn primary" type="submit">Save</button>
-    </form></div>`);
-  const form = $('[data-email-form]', main);
+      <button class="btn primary" type="submit">Save email settings</button>
+    </form>`);
+  const form = $('[data-email-form]', slot);
   const sync = () => {
     const m = form.updates.value;
     $('[data-roundup]', form).hidden = m === 'off';
