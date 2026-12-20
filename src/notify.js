@@ -69,16 +69,44 @@ export async function closeAsks(env, kind, ref) {
   await env.DB.prepare('UPDATE email_asks SET closed_at = ? WHERE kind = ? AND ref = ? AND closed_at IS NULL').bind(nowIso(), kind, ref).run();
 }
 
-/** Record an ask. Null when it is the same ask again (never sent twice) or one for the item still stands. */
-async function createAsk(env, a) {
-  const open = (await env.DB.prepare('SELECT * FROM email_asks WHERE kind = ? AND ref = ? AND recipient = ? AND closed_at IS NULL').bind(a.kind, a.ref, a.recipient).all()).results;
-  for (const o of open) {
-    if (await askOpen(env, o)) return null;
-    await closeAsk(env, o.id);
+/** Rows of `sql` (with `?IN` standing for the refs) for many refs, in chunks (D1 binds at most 100 values a query). */
+async function forRefs(env, sql, before, refs) {
+  const out = [];
+  for (let i = 0; i < refs.length; i += 50) {
+    const part = refs.slice(i, i + 50);
+    out.push(...(await env.DB.prepare(sql.replace('?IN', part.map(() => '?').join(','))).bind(...before, ...part).all()).results);
   }
-  const row = await env.DB.prepare('INSERT OR IGNORE INTO email_asks (kind, ref, round, recipient, asker, label, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
-    .bind(a.kind, a.ref, a.round, a.recipient, a.asker || null, String(a.label || '').slice(0, 300), a.path || '/', nowIso()).first();
-  return row ? row.id : null;
+  return out;
+}
+
+/**
+ * Record the asks `n` makes of person `p` (one per item) and when each may be emailed. Skipped: the same ask again
+ * (never sent twice) and items with an ask that still stands. A few queries per person, however many items.
+ */
+async function createAsks(env, n, p, items, ts) {
+  const refs = items.map((it) => it.ref);
+  const standing = new Set();
+  for (const o of await forRefs(env, 'SELECT * FROM email_asks WHERE kind = ? AND recipient = ? AND closed_at IS NULL AND ref IN (?IN)', [n.kind, p], refs)) {
+    if (await askOpen(env, o)) standing.add(o.ref); else await closeAsk(env, o.id);
+  }
+  const fresh = items.filter((it) => !standing.has(it.ref));
+  if (!fresh.length) return [];
+  const asker = n.asker === undefined ? n.actor : n.asker;
+  const res = await env.DB.batch(fresh.map((it) => env.DB.prepare('INSERT OR IGNORE INTO email_asks (kind, ref, round, recipient, asker, label, path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .bind(n.kind, it.ref, it.round || n.round || ts, p, asker || null, String(it.label || '').slice(0, 300), it.path || '/', ts)));
+  const made = fresh.map((it, i) => ({ it, id: res[i] && res[i].results && res[i].results[0] ? res[i].results[0].id : null })).filter((x) => x.id);
+  if (!made.length) return [];
+  // When: now, or an hour after the last email about that item; a person's submissions within 15 minutes go together.
+  const last = new Map((await forRefs(env, 'SELECT ref, MAX(at) AS at FROM notify_log WHERE recipient = ? AND ref IN (?IN) GROUP BY ref', [p], made.map((x) => x.it.ref))).map((r) => [r.ref, r.at]));
+  let bundle = ts;
+  if (n.kind === 'submitted' && n.actor) {
+    const s = await env.DB.prepare("SELECT MAX(at) AS at FROM notify_log WHERE kind = 'submitted' AND recipient = ? AND actor = ?").bind(p, n.actor).first();
+    if (s && s.at && minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES) > bundle) bundle = minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES);
+  }
+  return made.map(({ it, id }) => {
+    const gap = last.get(it.ref) ? minutesFrom(last.get(it.ref), ITEM_GAP_MINUTES) : ts;
+    return { it, id, due: [ts, gap, bundle].sort().pop() };
+  });
 }
 
 /** When an email about `ref` may go to `recipient`: now, or an hour after the last one about it (and submissions from
@@ -97,16 +125,21 @@ async function dueAt(env, recipient, kind, ref, actor) {
 
 // ------------------------------------------------------------------ notify: the bell, and asks → email
 
-/** Never throws: it follows a change that is already saved, so a failure is logged and the change stands. */
+/**
+ * Never throws: it follows a change that is already saved, so a failure is logged and the change stands. With a ctx it
+ * runs after the response (ctx.waitUntil: a bulk action of many assets never waits for its asks) and returns [].
+ */
 export async function notify(env, ctx, to, n) {
-  return quietly('notify', () => notifyUnsafe(env, ctx, to, n), []);
+  const run = () => quietly('notify', () => notifyUnsafe(env, to, n), []);
+  if (ctx && ctx.waitUntil) { ctx.waitUntil(run()); return []; }
+  return run();
 }
 /**
  * Tell people. `n` = { kind (src/mailrules.js KINDS), actor (email or null), title, text, path (the bell entry),
  * items: [{ ref, label, path, note?, quote?, date? }], round?, asker? }. Everyone gets a bell entry; for an ask each
  * item is also an ask (emailed now or as soon as the limits allow). Returns the recipients (without the actor).
  */
-async function notifyUnsafe(env, ctx, to, n) {
+async function notifyUnsafe(env, to, n) {
   const people = [...new Set(to.map((e) => String(e || '').trim().toLowerCase()))].filter((e) => e && e !== n.actor && allowed(env, e));
   if (!people.length) return [];
   const ts = nowIso();
@@ -116,17 +149,15 @@ async function notifyUnsafe(env, ctx, to, n) {
   const queued = [];
   const told = [];
   for (const p of people) {
-    let asked = 0;
     if (ask) {
-      for (const it of items) {
-        const askId = await createAsk(env, { kind: n.kind, ref: it.ref, round: it.round || n.round || ts, recipient: p, asker: n.asker === undefined ? n.actor : n.asker, label: it.label, path: it.path });
-        if (!askId) continue;
-        asked++;
-        const payload = { ask: askId, label: it.label, path: it.path, note: it.note || null, quote: it.quote || null, date: it.date || null, by: n.actor ? displayName({ email: n.actor, name: n.actorName }) : null };
+      const made = await createAsks(env, n, p, items, ts);
+      if (!made.length) continue; // the same ask again: no second bell entry either
+      const by = n.actor ? displayName({ email: n.actor, name: n.actorName }) : null;
+      for (const { it, id, due } of made) {
+        const payload = { ask: id, label: it.label, path: it.path, note: it.note || null, quote: it.quote || null, date: it.date || null, by };
         queued.push(env.DB.prepare('INSERT INTO email_queue (recipient, kind, ref, actor, reminder, payload, due_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)')
-          .bind(p, n.kind, it.ref, n.actor || null, JSON.stringify(payload), await dueAt(env, p, n.kind, it.ref, n.actor), ts));
+          .bind(p, n.kind, it.ref, n.actor || null, JSON.stringify(payload), due, ts));
       }
-      if (!asked) continue; // the same ask again: no second bell entry either
     }
     told.push(p);
   }
@@ -135,8 +166,7 @@ async function notifyUnsafe(env, ctx, to, n) {
     .bind(p, n.kind, ref, n.actor || null, String(n.title).slice(0, 300), String(n.text || '').slice(0, 1000), n.path || '/', ts)));
   if (queued.length) {
     await env.DB.batch(queued);
-    const work = flushEmails(env, { recipients: told }).catch((e) => console.error('notify', n.kind, e && e.message));
-    if (ctx && ctx.waitUntil) ctx.waitUntil(work); else await work;
+    await flushEmails(env, { recipients: told }).catch((e) => console.error('notify', n.kind, e && e.message));
   }
   return told;
 }

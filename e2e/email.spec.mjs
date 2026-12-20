@@ -24,10 +24,10 @@ test('an ask: emailed to Brand admins, counted in the sidebar, listed under Wait
   await expect(admin.locator('[data-y-id="notifications"]').first()).toBeVisible();
   await admin.getByRole('button', { name: 'Mark all read' }).click();
   await expect(admin.getByRole('button', { name: 'Mark all read' })).toHaveCount(0);
-  const rid = (await (await req(admin).get('/api/requests?all=1')).json()).requests.find((r) => r.what === what).id;
+  const rid = (await (await req(admin).get('/api/requests?scope=all')).json()).requests.find((r) => r.what === what).id;
   expect((await req(admin).patch(`/api/requests/${rid}`, { status: 'done', response: 'Found it.' })).status()).toBe(200);
   await admin.reload();
-  await expect(admin.getByText(what)).toHaveCount(0);
+  await expect(waiting.getByText(what)).toHaveCount(0); // answered: no longer waiting
   await admin.context().close();
   // The answer: the viewer's bell, no email.
   expect((await outbox(viewer)).filter((m) => m.kind === 'request_answer')).toEqual([]);

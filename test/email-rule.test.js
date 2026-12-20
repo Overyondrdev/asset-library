@@ -284,3 +284,17 @@ test('the bell: every notification, unread count in /api/me, mark read; asks wai
   await at(env, '/api/notifications/read', { method: 'POST', as: STAFF, body: { all: true } });
   assert.equal((await at(env, '/api/notifications', { as: OWNER })).data.unread, 1);
 });
+
+test('a bulk submission of many assets: one email per Brand admin listing them (its queries go in chunks: D1 binds at most 100 values)', async (t) => {
+  useClock(t, NY('2026-12-21', 10));
+  const env = await makeStagingEnv();
+  await team(env);
+  const ids = [];
+  for (let i = 0; i < 60; i++) ids.push((await draft(env)).id);
+  const r = await at(env, '/api/assets/bulk', { method: 'POST', as: CONTRIB, body: { ids, action: 'submit' } });
+  assert.equal(r.data.done.length, 60);
+  const m = sentTo(env, 'submitted', ADMIN);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].subject, 'Review: 60 assets from Test Person');
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM email_asks WHERE recipient = ?").get(ADMIN).n, 60);
+});
