@@ -73,9 +73,9 @@ test('asked to act: emailed right away, and it can\'t be switched off (shown loc
   assert.equal(m.length, 1, 'sent at once');
   // Every email: the item and what is needed in the subject, one link to the item, why, Email settings.
   assert.equal(m[0].subject, 'Review: Concert crowd');
-  assert.match(m[0].text, new RegExp(`Review it: ${STAGING_BASE}/manage/asset/${a.id}`));
+  assert.ok(m[0].text.includes(`Review it: ${STAGING_BASE}/manage/asset/${a.id}`), m[0].text);
   assert.match(m[0].text, /You're getting this because Test Person submitted it for review/);
-  assert.match(m[0].text, new RegExp(`Email settings: ${STAGING_BASE}/email-settings`));
+  assert.ok(m[0].text.includes(`Email settings: ${STAGING_BASE}/email-settings`), m[0].text);
 });
 
 test('never an email (or a bell entry) about your own action', async (t) => {
