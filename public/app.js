@@ -36,6 +36,9 @@ const ROUTES = [
   [/^\/insights$/, async () => (await import('./js/manage.js')).insightsView(main)],
   [/^\/people$/, async () => (await import('./js/manage.js')).peopleView(main)],
   [/^\/settings$/, async () => (await import('./js/manage.js')).settingsView(main)],
+  // The bell and Email settings (the platform's email rule, handbook 06): everyone signed in.
+  [/^\/notifications$/, async () => (await import('./js/notifications.js')).notificationsView(main)],
+  [/^\/email-settings$/, async () => (await import('./js/notifications.js')).emailSettingsView(main)],
 ];
 // Browse pages carry the vertical in the address (?v=education), so a link someone shares opens the same view.
 const BROWSE = /^\/($|c\/|search$|collections|my-collections)/;
@@ -151,7 +154,8 @@ function shellGroups() {
   ];
   if (can('contributor') && !admin) library.push({ id: 'manage', label: 'My uploads', icon: 'file', href: '/manage', count: c.my_drafts || 0, countLabel: `${c.my_drafts || 0} drafts` });
   const groups = [
-    { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' }] },
+    { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' },
+      { id: 'notifications', label: 'Notifications', icon: 'bell', href: '/notifications', count: c.notifications || 0, countLabel: `${c.notifications || 0} unread` }] },
     { label: 'Verticals', items: VERTICAL_KEYS.map((k) => ({ id: `v-${k}`, label: VERTICALS[k].label, color: VERTICALS[k].color, href: `/?v=${k}` })) },
     { label: 'Library', items: library },
   ];
@@ -170,6 +174,7 @@ function activeFor(path) {
   if (path === '/manage/guidelines') return 'guidelines';
   if (path.startsWith('/manage')) return 'manage';
   if (path === '/me' || path === '/downloads') return 'me';
+  if (path === '/notifications' || path === '/email-settings') return 'notifications';
   const m = path.match(/^\/(requests|insights|people|settings)$/);
   return m ? m[1] : null;
 }
@@ -212,6 +217,7 @@ const displayName = (p) => p.name || String(p.email || '').split('@')[0].split(/
 function refreshShell() {
   if (!shell) return;
   const c = state.me.counts || {};
+  shell.setCount('notifications', c.notifications || 0);
   if (can('admin')) { shell.setCount('manage', c.review || 0); shell.setCount('requests', c.open_requests || 0); }
   else if (can('contributor')) shell.setCount('manage', c.my_drafts || 0);
 }
@@ -753,6 +759,7 @@ function meView() {
       <li><a class="y-card y-card--link" href="/downloads" data-link>${ICON.download} My downloads</a></li>
       <li><a class="y-card y-card--link" href="/requests" data-link>${ICON.chat} My requests</a></li>
       <li><a class="y-card y-card--link" href="/my-collections" data-link>${ICON.bookmark} My collections</a></li>
+      <li><a class="y-card y-card--link" href="/email-settings" data-link>${ICON.chat} Email settings</a></li>
       ${can('contributor') ? html`<li><a class="y-card y-card--link" href="/manage" data-link>${ICON.upload} ${can('admin') ? 'Review & manage' : 'My uploads'}${(can('admin') ? c.review : c.my_drafts) ? html` <span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a></li>` : ''}
     </ul>
     <p><a class="btn" href="${SIGN_OUT()}">Sign out</a></p></div>`);
@@ -782,7 +789,7 @@ function openRequestDialog({ q = '', type = null } = {}) {
     try {
       await api('requests', { method: 'POST', body });
       close();
-      toast('Request sent to the brand team. You\'ll get an email when they answer.', { action: 'See my requests', onAction: () => go('/requests') });
+      toast('Request sent to the brand team. Their answer shows in Notifications and My requests.', { action: 'See my requests', onAction: () => go('/requests') });
     } catch (err) { $('[data-err]', dlg).textContent = err.message; }
   });
 }

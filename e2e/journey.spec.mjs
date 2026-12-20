@@ -1,10 +1,10 @@
 // The main journeys, through the real UI, one person at a time:
 // viewer searches and downloads a photo in a custom size → contributor uploads a photo and submits it for review →
-// Brand admin approves it (emails in the Outbox) → viewers can see it → expired rights hide an asset, and the daily job
+// Brand admin approves it (the ask emailed to Brand admins, "published" in the uploader's Notifications only) → viewers can see it → expired rights hide an asset, and the daily job
 // warns before → "Can't find it?" request and its answer → the owner switches "Require review before publishing" on.
 import { expect, test } from '@playwright/test';
 import { gradientPng } from '../scripts/seed-staging.mjs';
-import { CSRF, outbox, P, pageAs, req, runDaily } from './helpers.mjs';
+import { CSRF, outbox, outboxWhen, P, pageAs, req, runDaily } from './helpers.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -51,8 +51,7 @@ test('contributor uploads a photo and submits it for review; viewers can’t see
   await page.goto(`/a/${uploadedId}`);
   await page.getByRole('button', { name: 'Submit for review' }).click();
   await expect(page.getByText('Submitted for review.')).toBeVisible();
-  const box = await outbox(page);
-  const sent = box.filter((m) => m.kind === 'submitted');
+  const sent = await outboxWhen(page, (m) => m.kind === 'submitted', 2);
   expect(sent.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   expect(sent[0].reply_to).toBe(P.contributor);
   await page.context().close();
@@ -64,7 +63,7 @@ test('contributor uploads a photo and submits it for review; viewers can’t see
   await viewer.context().close();
 });
 
-test('Brand admin approves it from Review & manage; the uploader is emailed; viewers see it', async ({ browser }) => {
+test('Brand admin approves it from Review & manage; the uploader is told in Notifications (not emailed); viewers see it', async ({ browser }) => {
   const page = await pageAs(browser, P.admin);
   await page.goto('/manage');
   await expect(page.getByRole('heading', { name: 'Review & manage' })).toBeVisible();
@@ -73,9 +72,14 @@ test('Brand admin approves it from Review & manage; the uploader is emailed; vie
   await row.locator(`input[data-sel="${uploadedId}"]`).check();
   await page.getByRole('button', { name: 'Approve & publish' }).click();
   await expect(page.getByText(/Published 1 asset\./)).toBeVisible();
-  const approved = (await outbox(page)).filter((m) => m.kind === 'approved');
-  expect(approved.map((m) => m.to_email)).toEqual([P.contributor]);
+  // The email rule (handbook 06): "published" asks nothing of the uploader, so it is the bell only.
+  expect((await outbox(page)).filter((m) => m.kind === 'approved')).toEqual([]);
   await page.context().close();
+  const uploader = await pageAs(browser, P.contributor);
+  await uploader.goto('/notifications');
+  await expect(uploader.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+  await expect(uploader.getByRole('link', { name: /is published/ }).first()).toBeVisible();
+  await uploader.context().close();
 
   const viewer = await pageAs(browser, P.viewer);
   expect((await catalog(viewer)).some((a) => a.id === uploadedId)).toBeTruthy();
@@ -90,7 +94,7 @@ test('rights: the daily job warns before they end; once they have ended the asse
   expect(daily.expiring.assets).toBe(1); // "Sample photo: Rights end soon" (7 days)
   const warned = (await outbox(admin)).filter((m) => m.kind === 'expiring');
   expect(warned.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.contributor, P.admin, P.owner]));
-  expect(warned[0].subject).toMatch(/Sample photo: Rights end soon/);
+  expect(warned[0].subject).toMatch(/^Renew or archive by \d{4}-\d{2}-\d{2}: Sample photo: Rights end soon$/);
   // Published assets are managed by Brand admins and owners (Manage asset): both can change the rights.
   const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   expect((await req(admin).patch(`/api/assets/${uploadedId}`, { rights_expires: yesterday })).status()).toBe(200);
@@ -106,7 +110,7 @@ test('rights: the daily job warns before they end; once they have ended the asse
   await viewer.context().close();
 });
 
-test('“Can’t find it?”: a viewer asks, Brand admins are told, the answer reaches the viewer', async ({ browser }) => {
+test('“Can’t find it?”: a viewer asks, Brand admins are emailed (an ask), the answer reaches the viewer in Notifications', async ({ browser }) => {
   const viewer = await pageAs(browser, P.viewer);
   await viewer.goto('/');
   await viewer.getByRole('button', { name: 'Can\'t find it?' }).first().click();
@@ -120,7 +124,7 @@ test('“Can’t find it?”: a viewer asks, Brand admins are told, the answer r
   const card = viewer.locator('[data-rid]').first();
   await expect(card.getByRole('heading', { name: 'Yondr logo with a school crest' })).toBeVisible();
   await expect(card.getByRole('link', { name: /Create a marketing request/ })).toHaveAttribute('href', /\/new\/brand_assets\?title=Yondr%20logo%20with%20a%20school%20crest$/);
-  const asked = (await outbox(viewer)).filter((m) => m.kind === 'request_new');
+  const asked = await outboxWhen(viewer, (m) => m.kind === 'request_new', 2);
   expect(asked.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   const rid = await card.getAttribute('data-rid');
 
@@ -134,10 +138,10 @@ test('“Can’t find it?”: a viewer asks, Brand admins are told, the answer r
   await expect(admin.getByText('Saved.')).toBeVisible();
   await admin.context().close();
 
-  const answered = (await outbox(viewer)).filter((m) => m.kind === 'request_answer');
-  expect(answered.map((m) => m.to_email)).toEqual([P.viewer]);
-  expect(answered[0].text).toMatch(/Made it: search for “crest lockup”\./);
-  await viewer.reload();
+  expect((await outbox(viewer)).filter((m) => m.kind === 'request_answer')).toEqual([]); // the bell only
+  await viewer.goto('/notifications');
+  await expect(viewer.getByText(/Made it: search for “crest lockup”\./)).toBeVisible();
+  await viewer.goto('/requests');
   await expect(card.getByText(/Brand team:.*crest lockup/)).toBeVisible();
   await expect(card.getByRole('link', { name: /MR-1042/ })).toBeVisible();
   await viewer.context().close();

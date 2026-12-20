@@ -1230,3 +1230,10 @@ dialog.booklet .icon-btn { color: #f4f9d1; }
 }
 dialog.booklet .icon-btn { background: #2a2a26; border: 1px solid #3a3a36; color: #f4f9d1; }
 dialog.booklet .icon-btn:hover { background: #3a3a36; }
+/* Notifications (the bell; the email rule, handbook 06) */
+.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.note { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--stone); border-radius: 12px; background: var(--white); min-width: 0; overflow-wrap: anywhere; }
+.note a { color: var(--forest); text-decoration: none; }
+.note a:hover, .note a:focus-visible { text-decoration: underline; }
+.note.is-unread { border-color: var(--forest); }
+.note .y-chip { justify-self: start; }

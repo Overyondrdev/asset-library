@@ -7,7 +7,7 @@ import * as G from './guidelines.js';
 import * as L from './library.js';
 import * as M from './mine.js';
 import { findRendition, getOrCreateRendition, normalizeParams, outputSize, renditionName, transformInput } from './render.js';
-import { emailEnabled } from './notify.js';
+import { bell, emailEnabled, emailSettings, markRead, setEmailSettings, unreadCount } from './notify.js';
 import { getSettings, SETTINGS, setSetting } from './settings.js';
 import { abortUpload, completeUpload, putPart, putSingle, startUpload } from './uploads.js';
 import { isStaging } from './staging.js';
@@ -25,7 +25,7 @@ async function me(env, user, ctx) {
   if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
   const settings = await getSettings(env);
   const out = {
-    email: user.email, name: user.name, role: user.role, counts: {},
+    email: user.email, name: user.name, role: user.role, counts: { notifications: await unreadCount(env, user).catch(() => 0) },
     // owner_only_management stays for pages opened before Dec 2026; asset_managers: 'admins' | 'owners'.
     settings: { require_review: settings.require_review === 1, asset_managers: settings.asset_managers === 1 ? 'owners' : 'admins', owner_only_management: settings.asset_managers === 1 },
     links: { marketing_requests: trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com') },
@@ -87,6 +87,11 @@ export async function handleApi(request, env, ctx, route, user) {
     // The tour: which version this person has seen (src/tour.js; CSRF is checked before handleApi).
     if (R('GET', /^tour$/)) { const r = await tourGet(env.DB, user.email, request.url); return json(r.body, r.status); }
     if (R('POST', /^tour$/)) { const r = await tourSave(env.DB, user.email, await body()); return json(r.body, r.status); }
+    // Notifications (the bell) and Email settings (src/notify.js; the email rule, handbook 06).
+    if (R('GET', /^notifications$/)) return json(await bell(env, user));
+    if (R('POST', /^notifications\/read$/)) return json(await markRead(env, user, await body()));
+    if (R('GET', /^email-settings$/)) return json(await emailSettings(env, user));
+    if (R('PATCH', /^email-settings$/)) { const r = await setEmailSettings(env, user, await body()); if (r.error) throw bad(r.error); return json(r); }
     if (R('GET', /^catalog$/)) {
       const scope = url.searchParams.get('scope') === 'manage' ? 'manage' : 'browse';
       const [assets, collections] = await Promise.all([A.catalog(env, user, scope, url.searchParams.get('vertical') || ''), L.listCollections(env, user)]);
