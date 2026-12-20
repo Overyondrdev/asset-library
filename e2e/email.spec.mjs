@@ -42,7 +42,10 @@ test('Email settings: three choices (asks never off), roundup fields only when a
   await page.goto('/');
   const menu = page.locator('.y-mbar-menu'); // at 375 px the sidebar is the phone drawer
   if (await menu.isVisible()) await menu.click();
-  await page.locator('.y-sb-me').click();
+  const me = page.locator('.y-sb-me');
+  await expect(me).toHaveAttribute('href', '/me');
+  await me.focus(); // by keyboard (staging's ribbon sits over the foot of the phone drawer)
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/me$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Email settings' })).toBeVisible();
   const asks = page.getByLabel('Asked to act');
