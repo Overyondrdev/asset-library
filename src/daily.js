@@ -1,13 +1,13 @@
 // Timed jobs. The library has no cron trigger (the account's cron triggers are kept for other tools), so they run on API
 // requests, in ctx.waitUntil (never slowing the request down):
-//   - every 5 minutes at most (one request claims it: `settings` key `job:tick`): emails held by the email rule's
-//     limits (one per item per person per hour; a person's submissions bundled for 15 minutes) go out, and, on working
-//     days 8:00–18:00 Eastern, reminders for asks and the daily summaries people chose (src/notify.js);
+//   - every 5 minutes at most (one request claims it: `settings` key `job:tick`): anything still queued goes out (a
+//     safety net: asks are sent with the action), and, on working days 8:00–18:00 Eastern, reminders for asks and the
+//     daily summaries people chose (src/notify.js);
 //   - once per working day, inside those hours (`settings` key `job:daily`, the New York date): rights expiring within
 //     14 days: one email per person (the uploader, Brand admins and owners) listing the published assets whose rights
 //     end in the next 14 days, asking them to renew or archive; once per asset and expiry date, then at most two
 //     reminders (src/mailrules.js).
-// On a quiet day a held email or a summary goes out with the first request after it is due.
+// On a quiet day a reminder or a summary goes out with the first request after it is due.
 import { eastern, inWorkingHours } from './mailrules.js';
 import { brandAdmins, flushEmails, notify, sendReminders, sendSummaries } from './notify.js';
 import { clock, nowIso, today } from './util.js';

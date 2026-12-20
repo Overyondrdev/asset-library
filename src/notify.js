@@ -5,17 +5,18 @@
 //     as overdue in the app and the person who asked gets one bell note.
 //   - Everything else (your asset is published, your request was answered): the bell only, plus the optional daily
 //     summary (off by default; each person picks a time in Email settings).
-//   - Never an email about your own action; at most one email per item per person per hour (later ones wait in
-//     `email_queue`); the same ask is never sent twice; reminders and summaries only on working days, 8:00–18:00
-//     Eastern. Mentions in asset review comments are emailed by the feedback tool, not here.
+//   - Never an email about your own action; the same ask is never sent twice; reminders and summaries only on working
+//     days, 8:00–18:00 Eastern. Asks are never held by the "one email per item per person per hour" limit (handbook
+//     06, PR #148): that limit is for mentions and updates, which the library doesn't email (updates are the bell).
+//     Mentions in asset review comments are emailed by the feedback tool, not here.
 // Email goes through Resend (overyondr-website-v1 docs/PLATFORM.md §6), only when EMAIL_ENABLED is "on" AND the
 // RESEND_API_KEY secret is set; until then everything is still decided and logged (no backlog when it is turned on),
 // and the bell shows it all. From MAIL_FROM ("Yondr Asset Library" <assets@overyondrdev.com>), one message per person,
 // Reply-To the person who acted. Staging twin (STAGING = "1"): nothing is sent; every email goes to the Outbox.
 // Sending never blocks or fails the action that caused it: it runs in ctx.waitUntil and errors are only logged.
-import { KINDS, ITEM_GAP_MINUTES, isAsk, SUBMIT_BUNDLE_MINUTES, eastern, inWorkingHours, reminderDue, signOff, summaryDue, SUMMARY_TIMES, verifyOff } from './mailrules.js';
+import { KINDS, isAsk, eastern, inWorkingHours, reminderDue, signOff, summaryDue, SUMMARY_TIMES, verifyOff } from './mailrules.js';
 import { captureEmails, isStaging } from './staging.js';
-import { audit, clock, newId, nowIso, quietly, retry, trimSlashes } from './util.js';
+import { audit, clock, nowIso, quietly, retry, trimSlashes } from './util.js';
 
 export const RESEND_API = 'https://api.resend.com/emails/batch';
 export const emailEnabled = (env) => env.EMAIL_ENABLED === 'on' && !!env.RESEND_API_KEY;
@@ -28,7 +29,6 @@ function allowed(env, email) {
   const domains = String(env.ALLOWED_EMAIL_DOMAINS || 'overyondr.com').split(',').map((d) => d.trim().toLowerCase());
   return EMAIL.test(email) && domains.includes(email.split('@')[1]);
 }
-const minutesFrom = (iso, m) => new Date(Date.parse(iso) + m * 60000).toISOString();
 
 /** A readable name from an email address ("cora.contrib@…" → "Cora Contrib"). */
 export function nameFromEmail(email) {
@@ -96,31 +96,8 @@ async function createAsks(env, n, p, items, ts) {
     .bind(n.kind, it.ref, it.round || n.round || ts, p, asker || null, String(it.label || '').slice(0, 300), it.path || '/', ts)));
   const made = fresh.map((it, i) => ({ it, id: res[i] && res[i].results && res[i].results[0] ? res[i].results[0].id : null })).filter((x) => x.id);
   if (!made.length) return [];
-  // When: now, or an hour after the last email about that item; a person's submissions within 15 minutes go together.
-  const last = new Map((await forRefs(env, 'SELECT ref, MAX(at) AS at FROM notify_log WHERE recipient = ? AND ref IN (?IN) GROUP BY ref', [p], made.map((x) => x.it.ref))).map((r) => [r.ref, r.at]));
-  let bundle = ts;
-  if (n.kind === 'submitted' && n.actor) {
-    const s = await env.DB.prepare("SELECT MAX(at) AS at FROM notify_log WHERE kind = 'submitted' AND recipient = ? AND actor = ?").bind(p, n.actor).first();
-    if (s && s.at && minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES) > bundle) bundle = minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES);
-  }
-  return made.map(({ it, id }) => {
-    const gap = last.get(it.ref) ? minutesFrom(last.get(it.ref), ITEM_GAP_MINUTES) : ts;
-    return { it, id, due: [ts, gap, bundle].sort().pop() };
-  });
-}
-
-/** When an email about `ref` may go to `recipient`: now, or an hour after the last one about it (and submissions from
- * the same person within 15 minutes wait to go out together). */
-async function dueAt(env, recipient, kind, ref, actor) {
-  const now = nowIso();
-  let due = now;
-  const last = await env.DB.prepare('SELECT MAX(at) AS at FROM notify_log WHERE recipient = ? AND ref = ?').bind(recipient, ref).first();
-  if (last && last.at && minutesFrom(last.at, ITEM_GAP_MINUTES) > due) due = minutesFrom(last.at, ITEM_GAP_MINUTES);
-  if (kind === 'submitted' && actor) {
-    const s = await env.DB.prepare("SELECT MAX(at) AS at FROM notify_log WHERE kind = 'submitted' AND recipient = ? AND actor = ?").bind(recipient, actor).first();
-    if (s && s.at && minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES) > due) due = minutesFrom(s.at, SUBMIT_BUNDLE_MINUTES);
-  }
-  return due;
+  // Asks go right away (handbook 06, PR #148): never held by the hourly limit, which is for mentions and updates.
+  return made.map(({ it, id }) => ({ it, id, due: ts }));
 }
 
 // ------------------------------------------------------------------ notify: the bell, and asks → email
@@ -261,12 +238,13 @@ async function composeAsk(env, list) {
 async function message(env, n, { optional }) {
   const settings = appUrl(env, SETTINGS_PATH);
   const headers = {};
-  if (optional) {
-    const t = await signOff(await linkKey(env), n.to, optional);
+  const key = optional ? await linkKey(env) : null;
+  if (key) {
+    const t = await signOff(key, n.to, optional);
     headers['List-Unsubscribe'] = `<${appUrl(env, `/email/unsubscribe?t=${t}`)}>`;
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   } else {
-    headers['List-Unsubscribe'] = `<${settings}>`; // asks can't be switched off: it opens Email settings
+    headers['List-Unsubscribe'] = `<${settings}>`; // asks can't be switched off: it opens Email settings (so does any link without a key)
   }
   const { html, text } = renderEmail(env, n);
   return { to: n.to, kind: n.kind, subject: String(n.subject || n.title).slice(0, 200), html, text, replyTo: n.replyTo && allowed(env, n.replyTo) ? n.replyTo : null, headers, idem: n.idem };
@@ -346,8 +324,6 @@ export async function sendReminders(env) {
     // Never two reminders on the same day (e.g. after email was off for a while).
     if (a.last_reminder_at && eastern(a.last_reminder_at).ymd >= eastern(now).ymd) continue;
     if (!(await askOpen(env, a))) { await closeAsk(env, a.id); continue; }
-    const held = await env.DB.prepare('SELECT 1 FROM email_queue WHERE sent_at IS NULL AND recipient = ? AND ref = ? LIMIT 1').bind(a.recipient, a.ref).first();
-    if (held) continue; // the ask itself is still waiting for its hour
     const k = a.reminders + 1;
     const asset = a.kind === 'expiring' ? a.round : null;
     const payload = { ask: a.id, label: a.label, path: a.path, date: asset, by: a.asker ? nameFromEmail(a.asker) : null };
@@ -356,7 +332,7 @@ export async function sendReminders(env) {
       .bind(k, ts, isOverdue ? ts : null, a.id, a.reminders).run();
     if (!(r.meta && r.meta.changes)) continue; // another request did it
     await env.DB.prepare('INSERT INTO email_queue (recipient, kind, ref, actor, reminder, payload, due_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(a.recipient, a.kind, a.ref, a.asker || null, k, JSON.stringify(payload), await dueAt(env, a.recipient, a.kind, a.ref, null), ts).run();
+      .bind(a.recipient, a.kind, a.ref, a.asker || null, k, JSON.stringify(payload), ts, ts).run();
     reminders++;
     if (isOverdue && a.asker && allowed(env, a.asker)) {
       const ref = `${a.kind}:${a.ref}:${a.round}`;
@@ -432,16 +408,15 @@ export async function setEmailSettings(env, user, b) {
   return emailSettings(env, user);
 }
 
-/** The key that signs one-click links: made once (random, 43 characters) and kept in D1 `settings` (key
- * `email:link_key`, never sent to the browser). It can only sign "turn my daily summary off", so no new secret. */
+/**
+ * The key that signs one-click links, derived from an existing secret (no new one): RESEND_API_KEY, which every real
+ * email needs anyway. Null without it (staging, or email off): then the summary's List-Unsubscribe opens Email settings
+ * instead. Rotating the Resend key retires the old links (they then answer "not valid"; Email settings still works).
+ */
 export async function linkKey(env) {
-  const get = () => env.DB.prepare("SELECT value FROM settings WHERE key = 'email:link_key'").first();
-  let r = await get();
-  if (!r) {
-    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value, updated_by, updated_at) VALUES ('email:link_key', ?, 'system', ?)").bind(newId(43), nowIso()).run();
-    r = await get();
-  }
-  return r.value;
+  if (!env.RESEND_API_KEY) return null;
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`yondr-asset-library/email-link/v1|${env.RESEND_API_KEY}`));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 /** POST /email/unsubscribe?t=… (List-Unsubscribe-Post, RFC 8058): turns that optional email off for that person. */
 export async function oneClickOff(env, token) {

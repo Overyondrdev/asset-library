@@ -6,9 +6,9 @@
 export const ZONE = 'America/New_York';
 export const WORK_START = 8; // reminders and summaries only on working days, 8:00–18:00 Eastern
 export const WORK_END = 18;
-export const ITEM_GAP_MINUTES = 60; // at most one email per item per person per hour
+// "At most one email per item per person per hour" applies to mentions and updates only; asks always go right away
+// (handbook 06, PR #148). The library emails no mentions or updates (updates are the bell), so it has no hold.
 export const REMINDER_DAYS = [2, 5]; // reminders only for asks, at most two: after 2 working days, then after 5
-export const SUBMIT_BUNDLE_MINUTES = 15; // more submissions from the same person within 15 minutes become one email
 
 /**
  * Every notification the library makes, and its kind under the rule:

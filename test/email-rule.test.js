@@ -90,7 +90,7 @@ test('never an email (or a bell entry) about your own action', async (t) => {
   assert.equal((await at(env, '/api/notifications', { as: ADMIN })).data.items.length, 0);
 });
 
-test('at most one email per item per person per hour: a later one waits, then goes out', async (t) => {
+test('asks are never held by the hourly limit: a second ask about the same asset within the hour goes right away', async (t) => {
   const clk = useClock(t, NY('2026-12-21', 10));
   const env = await makeStagingEnv();
   await team(env);
@@ -99,38 +99,28 @@ test('at most one email per item per person per hour: a later one waits, then go
   assert.equal(sentTo(env, 'returned', CONTRIB).length, 1);
   clk.move(5);
   await status(env, a.id, CONTRIB, 'submit');
+  assert.equal(sentTo(env, 'submitted', ADMIN).length, 2, 'the resubmission, 5 minutes after the first ask about it: right away');
   clk.move(5);
   await status(env, a.id, ADMIN, 'return', 'And crop it square.');
-  assert.equal(sentTo(env, 'returned', CONTRIB).length, 1, 'held: the same asset was emailed 10 minutes ago');
-  clk.move(30);
-  await flushEmails(env);
-  assert.equal(sentTo(env, 'returned', CONTRIB).length, 1, 'still inside the hour');
-  clk.move(21);
-  await flushEmails(env);
   const ret = sentTo(env, 'returned', CONTRIB);
-  assert.equal(ret.length, 2, 'an hour after the first');
+  assert.equal(ret.length, 2, 'emailed 10 minutes after the first one about the same asset: asks never wait');
   assert.match(ret[1].text, /And crop it square\./);
-  assert.equal((await flushEmails(env)), 0, 'and only once');
+  // the rights-expiry ask about the same asset, a minute later: right away too
+  env.DB.sqlite.prepare("UPDATE assets SET status = 'published', rights_expires = '2026-12-28' WHERE id = ?").run(a.id);
+  clk.move(1);
+  await runDaily(env);
+  assert.equal(sentTo(env, 'expiring', CONTRIB).length, 1);
+  assert.equal(await flushEmails(env), 0, 'nothing waiting');
 });
 
-test('a held ask that was acted on meanwhile is dropped; the same ask is never sent twice', async (t) => {
-  const clk = useClock(t, NY('2026-12-21', 10));
+test('the same ask is never sent twice (the daily expiry check asks once per asset and expiry date)', async (t) => {
+  useClock(t, NY('2026-12-21', 10));
   const env = await makeStagingEnv();
   await team(env);
   const a = await draft(env);
-  const b = await draft(env);
   await status(env, a.id, CONTRIB, 'submit');
-  clk.move(1);
-  await status(env, b.id, CONTRIB, 'submit'); // held: bundled with the first for 15 minutes
-  await status(env, b.id, ADMIN, 'approve');
-  clk.move(20);
-  await flushEmails(env);
-  assert.equal(sentTo(env, 'submitted', OWNER).length, 1, 'b was approved before its email went out');
-  // the daily expiry check asks once per asset and expiry date, however often it runs
+  assert.equal(sentTo(env, 'submitted', OWNER).length, 1);
   env.DB.sqlite.prepare("UPDATE assets SET status = 'published', rights_expires = '2026-12-28' WHERE id = ?").run(a.id);
-  await runDaily(env);
-  assert.equal(sentTo(env, 'expiring', OWNER).length, 0, 'held: this asset was emailed about 21 minutes ago');
-  clk.move(60);
   await runDaily(env);
   await runDaily(env);
   assert.equal(sentTo(env, 'expiring', OWNER).length, 1);
@@ -249,11 +239,13 @@ test('List-Unsubscribe: the summary turns off in one click (signed); asks only o
   assert.equal((await at(env, '/api/email-settings', { as: STAFF })).data.summary.time, null);
 });
 
-test('one-click tokens: signed per person and kind; asks can never be signed off; a token for someone else or a forged one fails', async () => {
-  const env = await makeEnv();
-  await call(env, worker, '/api/me'); // the schema
+test('one-click tokens: the key comes from the Resend secret (no new secret); signed per person and kind; asks can never be signed off; forged ones fail', async () => {
+  assert.equal(await linkKey(await makeEnv()), null, 'no Resend key (staging, email off): no one-click link');
+  const env = await makeEnv({ RESEND_API_KEY: 're_test_not_real' });
   const key = await linkKey(env);
-  assert.equal(await linkKey(env), key, 'made once, then kept');
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(await linkKey(env), key, 'stable');
+  assert.notEqual(await linkKey(await makeEnv({ RESEND_API_KEY: 're_other' })), key, 'a rotated Resend key retires old links');
   const tok = await signOff(key, CONTRIB, 'summary');
   assert.deepEqual(await verifyOff(key, tok), { email: CONTRIB, what: 'summary' });
   await assert.rejects(signOff(key, CONTRIB, 'submitted'), /not an optional kind/);

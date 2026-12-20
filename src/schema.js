@@ -256,8 +256,8 @@ export const SCHEMA = [
     refused INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
-  // Emails the library decided to send (src/notify.js), one row per item in the email: for "at most one email per item
-  // per person per hour" and bundling a person's submissions. Written whether or not email is on.
+  // Emails the library decided to send (src/notify.js), one row per item in the email. Written whether or not email is
+  // on.
   `CREATE TABLE IF NOT EXISTS notify_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,                 -- submitted | returned | request_new | expiring | summary (emails sent)
@@ -308,8 +308,8 @@ export const SCHEMA = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS email_asks_once ON email_asks(kind, ref, round, recipient)`,
   `CREATE INDEX IF NOT EXISTS email_asks_open ON email_asks(closed_at, recipient)`,
-  // Emails waiting to go out: an ask held by "one email per item per person per hour" (or bundled with the same
-  // person's other submissions), and reminders. Sent rows keep sent_at (nothing is deleted).
+  // Emails to go out (asks and reminders; claimed by sent_at so two requests never send one twice). Asks are due at
+  // once (never held, handbook 06). Sent rows keep sent_at (nothing is deleted).
   `CREATE TABLE IF NOT EXISTS email_queue (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     recipient TEXT NOT NULL,

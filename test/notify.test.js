@@ -31,7 +31,7 @@ async function draft(env, as = CONTRIB, extra = {}) {
   return r.data;
 }
 
-test('submitted → Brand admins and owners right away (an ask; more from the same person within 15 minutes go out together); returned → the uploader (an ask); published → the bell only', async (t) => {
+test('submitted → Brand admins and owners right away (an ask, each time, never held); returned → the uploader (an ask); published → the bell only', async (t) => {
   const clk = useClock(t);
   const env = await makeStagingEnv();
   await team(env);
@@ -43,14 +43,12 @@ test('submitted → Brand admins and owners right away (an ask; more from the sa
   assert.match(box[0].subject, /^Review: Concert crowd$/);
   assert.equal(box[0].reply_to, CONTRIB);
   assert.match(box[0].text, new RegExp(`https://staging-assets\\.overyondrdev\\.com/manage/asset/${a.id}`));
-  // a second submission straight after waits, then goes out on its own 15 minutes after the first email
+  // a second submission straight after is a new ask: emailed right away too
   clk.move(2);
   await at(env, `/api/assets/${b.id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'submit' } });
-  assert.equal(outbox(env).length, 2);
-  clk.move(14);
-  await flushEmails(env);
   box = outbox(env).slice(2);
   assert.deepEqual(box.map((m) => m.to_email).sort(), [ADMIN, OWNER].sort());
+  assert.equal(await flushEmails(env), 0, 'nothing was held');
 
   // bulk approve of both → no email (the bell only): ONE bell entry for the uploader listing them
   const bulk = await at(env, '/api/assets/bulk', { method: 'POST', as: ADMIN, body: { ids: [a.id, b.id], action: 'approve' } });

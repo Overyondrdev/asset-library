@@ -220,7 +220,7 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
 - Workflow: Draft → In review → Published → Archived (a draft can be **open for feedback**: below). Nothing is hard-deleted. `notify_log` records who was emailed
   about what; `notifications` (the bell), `email_prefs`, `email_asks` and `email_queue` hold the email rule's state
-  (README "Notifications and email"); `settings` also holds `job:daily`, `job:tick` and `email:link_key`.
+  (README "Notifications and email"); `settings` also holds `job:daily` and `job:tick`.
 
 **Brief hiccups** (`src/util.js` `retry`/`quietly`; the 4 Dec 2026 incident). A passing D1 or R2 error doesn't show an
 error page:
@@ -311,7 +311,7 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
 
 | When | Who | Kind | Email |
 | --- | --- | --- | --- |
-| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away. More from the same person within 15 minutes go out together in one email |
+| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away (a bulk submission: one email listing them) |
 | Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
 | An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
 | A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
@@ -323,10 +323,11 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
   most two: after 2 working days, then after 5, on working days 8:00–18:00 Eastern only; then the ask shows as
   **Overdue** under *Waiting for you* in Notifications and the person who asked gets one Notifications note. An ask
   ends as soon as someone acts (approved, returned, withdrawn, archived, answered, expiry date changed): no reminder
-  after that, and a held email for it is dropped.
-- **Never** an email (or a Notifications entry) about your own action. **At most one email per asset or request per
-  person per hour**: a later one waits in `email_queue` and goes out when the hour is up. The same ask is never sent
-  twice.
+  after that.
+- **Never** an email (or a Notifications entry) about your own action. The same ask is never sent twice. **Asks are
+  never held** by the rule's "one email per item per person per hour" limit (handbook 06, PR #148): an ask goes right
+  away even if another email about the same asset went out minutes before. That limit is for mentions and updates,
+  and the library emails neither (updates are Notifications).
 - **Mentions** in asset review comments are emailed by the review (the feedback tool), not by the library: people
   choose *Each update* or *One daily digest* in the email menu of an asset's comments panel. The library sends none.
 - **Email settings** (`/email-settings`, linked from *You* and every email's footer): *Asked to act* (always on,
@@ -341,8 +342,10 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
   the daily summary a signed one-click link (`POST /email/unsubscribe?t=…`, with `List-Unsubscribe-Post:
   List-Unsubscribe=One-Click`, RFC 8058) that turns the summary off for that person. That endpoint is the one path
   besides the public files that needs no sign-in (mail providers POST it without cookies); its HMAC-signed token can
-  only switch one person's daily summary off, and a GET only redirects to Email settings. The signing key is made once
-  and kept in D1 `settings` (`email:link_key`).
+  only switch one person's daily summary off, and a GET only redirects to Email settings. The signing key is derived
+  from the existing `RESEND_API_KEY` secret (SHA-256 of a fixed label and the key; no new secret). Without that key
+  (staging, or email off) the summary's `List-Unsubscribe` just opens Email settings. Rotating the Resend key retires
+  old one-click links (they answer "not valid"; Email settings still works).
 
 Sent through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6). **Email is off until
 the owner adds the key**: `EMAIL_ENABLED` is `"on"` in `wrangler.jsonc`, but nothing is sent while the
@@ -356,7 +359,7 @@ console → Gmail → Spam).
 
 **Timed jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
 so they run on API requests, in the background: at most every 5 minutes (one request claims it, `settings` key
-`job:tick`) held emails go out and, on working days 8:00–18:00 Eastern, reminders and daily summaries; once per working
+`job:tick`) anything still queued goes out and, on working days 8:00–18:00 Eastern, reminders and daily summaries; once per working
 day inside those hours (`job:daily`, the New York date) the rights-expiry check. On a quiet day they run with the first
 request after they are due. The staging tools' *Run daily jobs* runs them all at once (reminders and summaries still
 keep to working hours).
