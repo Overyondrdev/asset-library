@@ -86,14 +86,14 @@ export default {
 
       // One-click unsubscribe (RFC 8058) from an optional email's List-Unsubscribe header (the email rule, handbook 06):
       // no sign-in, because mail providers POST it without cookies. The signed token (src/mailrules.js) only ever turns
-      // that optional email (the daily summary) off for that one person; anything else is refused. GET only opens
+      // that optional email (the Everything else roundup) off for that one person; anything else is refused. GET only opens
       // Email settings (after the sign-in), so link scanners and prefetching change nothing.
       if (path === '/email/unsubscribe') {
         const text = (body, status) => new Response(body, { status, headers: { ...COMMON, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
         if (method === 'POST') {
           await ensureSchema(env.DB);
           const done = await oneClickOff(env, url.searchParams.get('t'));
-          return done ? text('Done: the Asset Library\'s daily summary is off. You can turn it back on in Email settings.', 200) : text('This link is not valid.', 400);
+          return done ? text('Done: the Asset Library\'s roundup emails are off. You can turn them back on in Email settings.', 200) : text('This link is not valid.', 400);
         }
         if (method === 'GET' || method === 'HEAD') return new Response(null, { status: 302, headers: { location: SETTINGS_PATH, 'cache-control': 'no-store' } });
         return text('Method not allowed', 405);

@@ -1,8 +1,8 @@
 // Timed jobs. The library has no cron trigger (the account's cron triggers are kept for other tools), so they run on API
 // requests, in ctx.waitUntil (never slowing the request down):
 //   - every 5 minutes at most (one request claims it: `settings` key `job:tick`): anything still queued goes out (a
-//     safety net: asks are sent with the action), and, on working days 8:00–18:00 Eastern, reminders for asks and the
-//     daily summaries people chose (src/notify.js);
+//     safety net: asks are sent with the action), and, on working days 8:00–18:00 Eastern, reminders for asks; every day 8:00–18:00 the
+//     daily or weekly roundups people chose (src/notify.js);
 //   - once per working day, inside those hours (`settings` key `job:daily`, the New York date): rights expiring within
 //     14 days: one email per person (the uploader, Brand admins and owners) listing the published assets whose rights
 //     end in the next 14 days, asking them to renew or archive; once per asset and expiry date, then at most two
@@ -41,9 +41,11 @@ export function resetDailyCache() { lastTick = null; }
 
 async function tick(env, ctx, now) {
   const out = { flushed: await flushEmails(env) };
+  // Roundups: every day 8:00–18:00 Eastern (each person's choice decides the day; src/mailrules.js roundupDue).
+  out.summaries = await sendSummaries(env);
   if (!inWorkingHours(now)) return out;
   if (await claim(env, 'job:daily', eastern(now).ymd)) out.expiring = await expiryReminders(env);
-  Object.assign(out, await sendReminders(env), { summaries: await sendSummaries(env) });
+  Object.assign(out, await sendReminders(env));
   return out;
 }
 

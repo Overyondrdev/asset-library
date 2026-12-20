@@ -36,26 +36,38 @@ test('an ask: emailed to Brand admins, counted in the sidebar, listed under Wait
   await viewer.context().close();
 });
 
-test('Email settings: asks always on (locked), mentions are the review\'s, the daily summary off by default and kept', async ({ browser }) => {
+test('Email settings: three choices (asks never off), roundup fields only when a roundup is picked, kept after a reload', async ({ browser }) => {
   const page = await pageAs(browser, P.contributor, { viewport: { width: 375, height: 800 } });
-  await page.goto('/email-settings');
+  await page.goto('/me');
+  await page.getByRole('link', { name: 'Email settings' }).click(); // from the profile
   await expect(page.getByRole('heading', { level: 1, name: 'Email settings' })).toBeVisible();
-  const asks = page.getByRole('checkbox', { name: 'Always on' });
-  await expect(asks).toBeChecked();
-  await expect(asks).toBeDisabled();
-  await expect(page.getByText(/without them work would stall/)).toBeVisible();
-  await expect(page.getByText(/emailed by the review/)).toBeVisible();
-  const summary = page.getByLabel('Daily summary');
-  await expect(summary).toHaveValue('');
-  await summary.selectOption('09:00');
+  const asks = page.getByLabel('Asked to act');
+  await expect(asks).toHaveValue('now');
+  await expect(asks.locator('option')).toHaveText(['Email right away', 'Email twice a day (9:00 and 14:00 Eastern, working days)']);
+  await expect(page.getByText(/Never off/)).toBeVisible();
+  await expect(page.getByRole('link', { name: "Open the review's Email settings" })).toHaveAttribute('href', 'https://staging-feedback.overyondrdev.com/email');
+  const updates = page.getByLabel('Everything else');
+  await expect(updates).toHaveValue('off');
+  await expect(page.getByLabel('Time')).toBeHidden();
+  await updates.selectOption('weekly');
+  await expect(page.getByLabel('Day')).toBeVisible();
+  await expect(page.getByLabel('Only on working days')).toBeHidden();
+  await page.getByLabel('Day').selectOption('3');
+  await page.getByLabel('Time').selectOption('11:00');
+  await asks.selectOption('twice');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Daily summary at 09:00 Eastern, on working days.')).toBeVisible();
+  await expect(page.getByText(/Saved\. Asks: twice a day\. Everything else: weekly, Wednesdays at 11:00\./)).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Daily summary')).toHaveValue('09:00');
+  await expect(page.getByLabel('Everything else')).toHaveValue('weekly');
+  await expect(page.getByLabel('Day')).toHaveValue('3');
+  await expect(page.getByLabel('Asked to act')).toHaveValue('twice');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByLabel('Daily summary').selectOption('');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Daily summary off.')).toBeVisible();
+  // back to the defaults, by keyboard
+  await page.getByLabel('Asked to act').selectOption('now');
+  await page.getByLabel('Everything else').selectOption('off');
+  await page.getByRole('button', { name: 'Save' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/Everything else: Notifications only\./)).toBeVisible();
   await page.context().close();
 });
 

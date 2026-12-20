@@ -13,7 +13,7 @@ export const REMINDER_DAYS = [2, 5]; // reminders only for asks, at most two: af
 /**
  * Every notification the library makes, and its kind under the rule:
  *   ask   = the person is asked to act: emailed right away, can't be switched off, up to two reminders.
- *   info  = everything else: the bell (Notifications) only, plus the optional daily summary.
+ *   info  = everything else: the bell (Notifications) only, plus a daily or weekly roundup for those who choose one.
  * Mentions in asset review comments are the feedback tool's (it emails them); the library sends none.
  */
 export const KINDS = {
@@ -62,15 +62,67 @@ export function reminderDue(firstAt, sent, now) {
   return eastern(now).ymd >= addWorkingDays(firstAt, REMINDER_DAYS[sent]);
 }
 
-/** Summary times people can pick: on the hour, inside working hours. */
-export const SUMMARY_TIMES = Array.from({ length: WORK_END - WORK_START }, (_, i) => `${String(WORK_START + i).padStart(2, '0')}:00`);
+// ------------------------------------------------------------------ each person's choices (handbook 06, "Email
+// settings: each person chooses", owner 20 Dec 2026: "options in their profile for how they want to receive emails and
+// how frequently so that it's not a one size fits all")
 
-/** Is a daily summary at `time` ('HH:MM') due now, given the New York date it last went out (or was skipped)? */
-export function summaryDue(time, lastYmd, now) {
-  if (!time || !SUMMARY_TIMES.includes(time) || !inWorkingHours(now)) return false;
+/** Asked to act: right away (default) or twice a day (9:00 and 14:00 Eastern, working days). Never off. */
+export const ASK_MODES = ['now', 'twice'];
+export const ASK_SLOTS = [9, 14];
+/** Everything else: the bell only (default), or a daily or weekly roundup email. */
+export const UPDATE_MODES = ['off', 'daily', 'weekly'];
+/** Roundup hours people can pick: on the hour, 8:00–17:00 Eastern (the last full hour before 18:00). */
+export const ROUNDUP_HOURS = Array.from({ length: WORK_END - WORK_START }, (_, i) => `${String(WORK_START + i).padStart(2, '0')}:00`);
+export const SUMMARY_TIMES = ROUNDUP_HOURS; // the older name (daily summary)
+export const WEEKDAYS = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
+export const DEFAULT_PREFS = { asks: 'now', updates: 'off', hour: '09:00', day: 1, working_days: true };
+
+/**
+ * A person's choices from their `email_prefs` row (or none: the defaults). Older rows map over without loss: a daily
+ * summary at H (summary_time) is "Everything else: Daily roundup at H, working days only".
+ */
+export function effectivePrefs(row) {
+  const r = row || {};
+  const legacy = r.summary_time && ROUNDUP_HOURS.includes(r.summary_time) ? r.summary_time : null;
+  return {
+    asks: ASK_MODES.includes(r.asks_mode) ? r.asks_mode : DEFAULT_PREFS.asks,
+    updates: UPDATE_MODES.includes(r.updates_mode) ? r.updates_mode : legacy ? 'daily' : DEFAULT_PREFS.updates,
+    hour: ROUNDUP_HOURS.includes(r.roundup_hour) ? r.roundup_hour : legacy || DEFAULT_PREFS.hour,
+    day: Number.isInteger(r.roundup_day) && r.roundup_day >= 0 && r.roundup_day <= 6 ? r.roundup_day : DEFAULT_PREFS.day,
+    working_days: r.working_days == null ? DEFAULT_PREFS.working_days : !!r.working_days,
+  };
+}
+
+/** Is the person's roundup due now, given the New York date it last went out (or was skipped as empty)? */
+export function roundupDue(prefs, lastYmd, now) {
+  if (!prefs || prefs.updates === 'off') return false;
   const e = eastern(now);
+  if (e.hour < WORK_START || e.hour >= WORK_END) return false;
   if (lastYmd && lastYmd >= e.ymd) return false;
-  return e.hour * 60 + e.minute >= Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  if (prefs.updates === 'weekly' && e.weekday !== prefs.day) return false;
+  if (prefs.updates === 'daily' && prefs.working_days && (e.weekday === 0 || e.weekday === 6)) return false;
+  return e.hour * 60 + e.minute >= Number(prefs.hour.slice(0, 2)) * 60;
+}
+/** The older check (daily summary at `time`, working days): kept for callers and tests. */
+export const summaryDue = (time, lastYmd, now) => ROUNDUP_HOURS.includes(time) && roundupDue({ updates: 'daily', hour: time, working_days: true }, lastYmd, now);
+
+/** The moment it is `hour`:00 in New York on date `ymd` (works across daylight saving). */
+export function easternTime(ymd, hour) {
+  for (const off of [5, 4]) {
+    const t = Date.parse(`${ymd}T${String(hour + off).padStart(2, '0')}:00:00Z`);
+    const e = eastern(t);
+    if (e.ymd === ymd && e.hour === hour) return t;
+  }
+  return Date.parse(`${ymd}T${String(hour + 5).padStart(2, '0')}:00:00Z`);
+}
+/** "Twice a day": the next 9:00 or 14:00 Eastern on a working day, at or after `at` (ms). */
+export function nextAskSlot(at) {
+  let ymd = eastern(at).ymd;
+  for (let i = 0; i < 10; i++) {
+    if (isWorkingDate(ymd)) for (const h of ASK_SLOTS) { const t = easternTime(ymd, h); if (t >= at) return t; }
+    ymd = nextDay(ymd);
+  }
+  return at;
 }
 
 // ------------------------------------------------------------------ signed one-click links (List-Unsubscribe)
@@ -82,7 +134,7 @@ async function hmac(key, data) {
   return b64url(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(data)));
 }
 /** Only optional kinds can be switched off in one click; asks can't (the link opens Email settings instead). */
-export const OPTIONAL = new Set(['summary']);
+export const OPTIONAL = new Set(['summary']); // 'summary' = the Everything else roundup (daily or weekly)
 
 /** A token that turns `what` (an optional kind) off for `email`: <email b64url>.<what>.<HMAC-SHA256>. */
 export async function signOff(key, email, what) {

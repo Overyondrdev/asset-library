@@ -59,14 +59,16 @@ test('asked to act: emailed right away, and it can\'t be switched off (shown loc
   const env = await makeStagingEnv();
   await team(env);
   const s = (await at(env, '/api/email-settings', { as: ADMIN })).data;
-  assert.equal(s.asks.on, true);
-  assert.equal(s.asks.locked, true);
-  assert.match(s.asks.reason, /work would stall/);
-  assert.equal(s.summary.time, null, 'daily summary off by default');
+  assert.equal(s.asks.mode, 'now', 'default: right away');
+  assert.equal(s.asks.locked_on, true);
+  assert.match(s.asks.reason, /Never off/);
+  assert.equal(s.updates.mode, 'off', 'everything else: Notifications only by default');
   assert.equal(s.mentions.managed_by, 'feedback', 'mentions in asset review are emailed by the feedback tool');
-  // Nothing turns asks off: unknown fields are ignored, a bad summary time is refused.
+  assert.equal(s.mentions.url, 'https://staging-feedback.overyondrdev.com/email');
+  // Nothing turns asks off; a bad roundup time is refused.
   assert.equal((await at(env, '/api/email-settings', { method: 'PATCH', as: ADMIN, body: { summary_time: '07:00' } })).status, 400);
-  await at(env, '/api/email-settings', { method: 'PATCH', as: ADMIN, body: { summary_time: null, asks: false } });
+  assert.equal((await at(env, '/api/email-settings', { method: 'PATCH', as: ADMIN, body: { asks: 'off' } })).status, 400);
+  assert.equal((await at(env, '/api/email-settings', { method: 'PATCH', as: ADMIN, body: { asks: false } })).status, 400);
   const a = await draft(env);
   await status(env, a.id, CONTRIB, 'submit');
   const m = sentTo(env, 'submitted', ADMIN);
@@ -191,7 +193,7 @@ test('daily summary: off by default; at the chosen time on working days; never e
   const s = sentTo(env, 'summary', CONTRIB);
   assert.equal(s.length, 1);
   assert.match(s[0].text, /“Concert crowd” is published/);
-  assert.match(s[0].text, /daily summary at 09:00/);
+  assert.match(s[0].text, /a daily roundup at 09:00 on working days/);
   await runDaily(env);
   clk.set(NY('2026-12-22', 9, 10)); await runDaily(env);
   assert.equal(sentTo(env, 'summary', CONTRIB).length, 1, 'once a day, and nothing new means no email');
@@ -235,7 +237,7 @@ test('List-Unsubscribe: the summary turns off in one click (signed); asks only o
   assert.equal((await call(env, worker, `/email/unsubscribe?t=${tampered}`, { as: null, method: 'POST', csrf: false, raw: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 400);
   const post = await call(env, worker, `/email/unsubscribe?t=${link[2]}`, { as: null, method: 'POST', csrf: false, raw: 'List-Unsubscribe=One-Click', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://mail.google.com' } });
   assert.equal(post.status, 200);
-  assert.equal((await at(env, '/api/email-settings', { as: CONTRIB })).data.summary.time, null, 'summary off for that person');
+  assert.equal((await at(env, '/api/email-settings', { as: CONTRIB })).data.updates.mode, 'off', 'Everything else set to Off for that person');
   assert.equal((await at(env, '/api/email-settings', { as: STAFF })).data.summary.time, null);
 });
 

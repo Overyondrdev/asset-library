@@ -38,30 +38,48 @@ export async function emailSettingsView(main) {
   const s = await api('email-settings');
   const sending = s.sending === 'staging' ? html`<p class="small muted">Staging: nothing is emailed; every email goes to the <a href="/__staging/outbox">Outbox</a>.</p>`
     : s.sending === 'off' ? html`<p class="small muted">Email isn't switched on for the library yet: until it is, everything shows in <a href="/notifications" data-link>Notifications</a> only.</p>` : '';
+  const u = s.updates;
+  const opt = (v, cur, label) => html`<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
+  // Three rows, one choice each (handbook 06 "Email settings: each person chooses"); the roundup's time fields show only
+  // when a roundup is picked, and the day only for a weekly one.
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>Email settings</h1><p>The library emails you only when it needs you. Everything else is in <a href="/notifications" data-link>Notifications</a>.</p></div></div>
+    <div class="page-head"><div><h1>Email settings</h1><p>Choose how and how often the library emails you. Everything is always in <a href="/notifications" data-link>Notifications</a>.</p></div></div>
     ${sending}
-    <form class="card" data-email-form>
-      <fieldset class="field"><legend class="label">Asked to act</legend>
-        <label class="check" for="es-asks"><input id="es-asks" type="checkbox" checked disabled aria-describedby="es-asks-why" /> Always on</label>
-        <p class="hint" id="es-asks-why">${s.asks.reason} At most two reminders (after 2 and 5 working days).</p></fieldset>
-      <fieldset class="field"><legend class="label">Mentions</legend>
-        <p class="hint">${s.mentions.note}</p></fieldset>
-      <div class="field"><label for="es-summary">Daily summary</label>
-        <select id="es-summary" class="input" name="summary_time" aria-describedby="es-summary-why">
-          <option value="" ${s.summary.time ? '' : 'selected'}>Off</option>
-          ${s.summary.options.map((t) => html`<option value="${t}" ${s.summary.time === t ? 'selected' : ''}>${t} Eastern</option>`)}
-        </select>
-        <p class="hint" id="es-summary-why">${s.summary.note}</p></div>
+    <form class="card" data-email-form novalidate>
+      <div class="field"><label for="es-asks">Asked to act</label>
+        <select id="es-asks" class="input" name="asks" aria-describedby="es-asks-why">${s.asks.options.map(([v, l]) => opt(v, s.asks.mode, l))}</select>
+        <p class="hint" id="es-asks-why">${s.asks.reason} Reminders after 2 and 5 working days, at most two.</p></div>
+      <div class="field"><p class="label" id="es-men">Mentioned</p>
+        <p class="hint">${s.mentions.note} <a href="${s.mentions.url}" target="_blank" rel="noopener">Open the review's Email settings</a></p></div>
+      <div class="field"><label for="es-updates">Everything else</label>
+        <select id="es-updates" class="input" name="updates" aria-describedby="es-updates-why">${u.options.map(([v, l]) => opt(v, u.mode, l))}</select>
+        <p class="hint" id="es-updates-why">${u.note}</p></div>
+      <fieldset class="field es-roundup" data-roundup ${u.mode === 'off' ? 'hidden' : ''}><legend class="label">Roundup time (Eastern)</legend>
+        <div class="row2">
+          <div class="field" data-day ${u.mode === 'weekly' ? '' : 'hidden'}><label for="es-day">Day</label>
+            <select id="es-day" class="input" name="day">${u.days.map(([v, l]) => opt(v, u.day, l))}</select></div>
+          <div class="field"><label for="es-hour">Time</label>
+            <select id="es-hour" class="input" name="hour">${u.hours.map((h) => opt(h, u.hour, h))}</select></div>
+        </div>
+        <label class="check" for="es-wd" data-wd ${u.mode === 'daily' ? '' : 'hidden'}><input id="es-wd" type="checkbox" name="working_days" ${u.working_days ? 'checked' : ''} /> Only on working days</label>
+      </fieldset>
       <button class="btn primary" type="submit">Save</button>
     </form></div>`);
-  if (new URLSearchParams(location.search).get('off') === 'summary') $('#es-summary', main).focus();
-  $('[data-email-form]', main).addEventListener('submit', async (e) => {
+  const form = $('[data-email-form]', main);
+  const sync = () => {
+    const m = form.updates.value;
+    $('[data-roundup]', form).hidden = m === 'off';
+    $('[data-day]', form).hidden = m !== 'weekly';
+    $('[data-wd]', form).hidden = m !== 'daily';
+  };
+  form.updates.addEventListener('change', sync);
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const v = e.target.summary_time.value || null;
+    const body = { asks: form.asks.value, updates: form.updates.value, hour: form.hour.value, day: Number(form.day.value), working_days: form.working_days.checked };
     try {
-      await api('email-settings', { method: 'PATCH', body: { summary_time: v } });
-      toast(v ? `Daily summary at ${v} Eastern, on working days.` : 'Daily summary off.');
+      await api('email-settings', { method: 'PATCH', body });
+      const day = (u.days.find(([v]) => v === body.day) || [0, ''])[1];
+      toast(`Saved. Asks: ${body.asks === 'twice' ? 'twice a day' : 'right away'}. Everything else: ${body.updates === 'off' ? 'Notifications only' : body.updates === 'weekly' ? `weekly, ${day}s at ${body.hour}` : `daily at ${body.hour}${body.working_days ? ' on working days' : ''}`}.`);
     } catch (err) { showError(err); }
   });
 }

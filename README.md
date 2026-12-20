@@ -335,8 +335,8 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
 | Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
 | An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
 | A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
-| An asset is published | Its uploader (one entry for a bulk approval) | Everything else | No: Notifications, and the daily summary if chosen |
-| A request gets a new reply, or is marked done / declined | The person who asked | Everything else | No: Notifications, and the daily summary if chosen |
+| An asset is published | Its uploader (one entry for a bulk approval) | Everything else | No by default: Notifications; a daily or weekly roundup if the person chooses one |
+| A request gets a new reply, or is marked done / declined | The person who asked | Everything else | No by default: Notifications; a daily or weekly roundup if the person chooses one |
 | An ask is still open after two reminders | The person who asked (one note) | Everything else | No: Notifications |
 
 - **Asks** can't be switched off (Email settings shows them locked, with the reason). **Reminders** only for asks, at
@@ -350,21 +350,31 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
   and the library emails neither (updates are Notifications).
 - **Mentions** in asset review comments are emailed by the review (the feedback tool), not by the library: people
   choose *Each update* or *One daily digest* in the email menu of an asset's comments panel. The library sends none.
-- **Email settings** (`/email-settings`, linked from *You* and every email's footer): *Asked to act* (always on,
-  locked), *Mentions* (where to change them), *Daily summary* (off by default, or a time on the hour from 08:00 to
-  17:00 Eastern). The summary goes out on working days at that time (with the first request after it, as the library
-  has no cron), lists what you haven't seen in Notifications, and is never sent empty. Stored per person in D1
-  `email_prefs`.
+- **Email settings: each person chooses** (handbook 06; owner, 20 Dec 2026: *"options in their profile for how they
+  want to receive emails and how frequently"*). `/email-settings`, linked from the profile (*You*, behind the avatar)
+  and every email's footer. Three rows, one choice each; the roundup fields show only when a roundup is picked:
+
+  | Row | Choices (default first) |
+  | --- | --- |
+  | Asked to act | Email right away · Email twice a day (9:00 and 14:00 Eastern, working days: everything waiting goes in one email, reminders too). Never off |
+  | Mentioned | Not emailed by the library: mentions in asset review comments are the feedback tool's, with its own Email settings (`https://feedback.overyondrdev.com/email`, linked) |
+  | Everything else | Off (Notifications only) · Daily roundup (hour 08:00–17:00 Eastern, default 09:00; *Only on working days*, default on) · Weekly roundup (day and hour, default Monday 09:00) |
+
+  A roundup is one email listing what you haven't seen in Notifications since the last one; never sent empty. It goes
+  out at (or with the first request after) the chosen time, as the library has no cron. **Subscribe** = picking a
+  roundup here; the roundup's one-click unsubscribe sets *Everything else* back to Off. Stored per person in D1
+  `email_prefs` (`asks_mode`, `updates_mode`, `roundup_hour`, `roundup_day`, `working_days`; NULL = default). An older
+  *Daily summary at H* (`summary_time`) reads as *Daily roundup at H, working days* and is rewritten on the next save.
 - **Every email**: a subject that names the item and what is needed (*Review: Concert crowd*, *Changes requested: …*,
   *Answer request: …*, *Renew or archive by 2026-12-30: …*, *Reminder: …*), one button to the item, a plain-text part,
   *You're getting this because …*, a footer link to Email settings, From **"Yondr Asset Library"
   <assets@overyondrdev.com>**, Reply-To the person who acted. `List-Unsubscribe`: for asks the Email settings page; for
-  the daily summary a signed one-click link (`POST /email/unsubscribe?t=…`, with `List-Unsubscribe-Post:
-  List-Unsubscribe=One-Click`, RFC 8058) that turns the summary off for that person. That endpoint is the one path
+  the *Everything else* roundup a signed one-click link (`POST /email/unsubscribe?t=…`, with `List-Unsubscribe-Post:
+  List-Unsubscribe=One-Click`, RFC 8058) that sets *Everything else* to Off for that person. That endpoint is the one path
   besides the public files that needs no sign-in (mail providers POST it without cookies); its HMAC-signed token can
-  only switch one person's daily summary off, and a GET only redirects to Email settings. The signing key is derived
+  only turn one person's roundup off, and a GET only redirects to Email settings. The signing key is derived
   from the existing `RESEND_API_KEY` secret (SHA-256 of a fixed label and the key; no new secret). Without that key
-  (staging, or email off) the summary's `List-Unsubscribe` just opens Email settings. Rotating the Resend key retires
+  (staging, or email off) the roundup's `List-Unsubscribe` just opens Email settings. Rotating the Resend key retires
   old one-click links (they answer "not valid"; Email settings still works).
 
 Sent through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6). **Email is off until
@@ -653,8 +663,8 @@ made it.
 - Every request (pages, files, API) checks the Yondr session (`src/yondr-session.js`, an **unchanged copy** of
   `overyondr-website-v1/auth/src/session.js`; CI compares them byte for byte). Signed out: pages 302 to
   `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, the
-  token-only `GET /api/ops/usage`, and `/email/unsubscribe` (the daily summary's signed one-click link: it can only
-  turn that person's summary off; a GET redirects to Email settings; README "Notifications and email").
+  token-only `GET /api/ops/usage`, and `/email/unsubscribe` (the roundup's signed one-click link: it can only
+  turn that person's roundup off; a GET redirects to Email settings; README "Notifications and email").
 - Static files are bundled into the Worker (`scripts/build-static.mjs` → `src/static.generated.js`), so they are
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,

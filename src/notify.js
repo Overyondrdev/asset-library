@@ -3,10 +3,12 @@
 //   - Asked to act (review an asset, answer a request, make requested changes, renew or archive an asset whose rights
 //     end): emailed right away, can't be switched off, at most two reminders (after 2 and 5 working days), then shown
 //     as overdue in the app and the person who asked gets one bell note.
-//   - Everything else (your asset is published, your request was answered): the bell only, plus the optional daily
-//     summary (off by default; each person picks a time in Email settings).
-//   - Never an email about your own action; the same ask is never sent twice; reminders and summaries only on working
-//     days, 8:00–18:00 Eastern. Asks are never held by the "one email per item per person per hour" limit (handbook
+//   - Everything else (your asset is published, your request was answered): the bell only, plus a daily or weekly
+//     roundup for those who choose one.
+//   - Each person chooses in Email settings (handbook 06 "each person chooses"): asks right away or twice a day (9:00
+//     and 14:00 Eastern, working days, one email); everything else off, daily or weekly roundup (hour, day, working days).
+//   - Never an email about your own action; the same ask is never sent twice; reminders only on working days,
+//     8:00–18:00 Eastern; roundups 8:00–18:00 on the person's days. Asks are never held by the "one email per item per person per hour" limit (handbook
 //     06, PR #148): that limit is for mentions and updates, which the library doesn't email (updates are the bell).
 //     Mentions in asset review comments are emailed by the feedback tool, not here.
 // Email goes through Resend (overyondr-website-v1 docs/PLATFORM.md §6), only when EMAIL_ENABLED is "on" AND the
@@ -14,7 +16,7 @@
 // and the bell shows it all. From MAIL_FROM ("Yondr Asset Library" <assets@overyondrdev.com>), one message per person,
 // Reply-To the person who acted. Staging twin (STAGING = "1"): nothing is sent; every email goes to the Outbox.
 // Sending never blocks or fails the action that caused it: it runs in ctx.waitUntil and errors are only logged.
-import { KINDS, isAsk, eastern, inWorkingHours, reminderDue, signOff, summaryDue, SUMMARY_TIMES, verifyOff } from './mailrules.js';
+import { ASK_MODES, effectivePrefs, KINDS, isAsk, eastern, inWorkingHours, nextAskSlot, reminderDue, ROUNDUP_HOURS, roundupDue, signOff, UPDATE_MODES, verifyOff, WEEKDAYS, WORK_END, WORK_START } from './mailrules.js';
 import { captureEmails, isStaging } from './staging.js';
 import { audit, clock, nowIso, quietly, retry, trimSlashes } from './util.js';
 
@@ -69,6 +71,13 @@ export async function closeAsks(env, kind, ref) {
   await env.DB.prepare('UPDATE email_asks SET closed_at = ? WHERE kind = ? AND ref = ? AND closed_at IS NULL').bind(nowIso(), kind, ref).run();
 }
 
+/** When an ask (or its reminder) for `email` goes out: now, or the next slot for "twice a day". */
+async function askDue(env, email, ts) {
+  const prefs = effectivePrefs(await prefsRow(env, email));
+  return prefs.asks === 'twice' ? new Date(nextAskSlot(Date.parse(ts))).toISOString() : ts;
+}
+const prefsRow = (env, email) => env.DB.prepare('SELECT * FROM email_prefs WHERE email = ?').bind(email).first();
+
 /** Rows of `sql` (with `?IN` standing for the refs) for many refs, in chunks (D1 binds at most 100 values a query). */
 async function forRefs(env, sql, before, refs) {
   const out = [];
@@ -96,8 +105,10 @@ async function createAsks(env, n, p, items, ts) {
     .bind(n.kind, it.ref, it.round || n.round || ts, p, asker || null, String(it.label || '').slice(0, 300), it.path || '/', ts)));
   const made = fresh.map((it, i) => ({ it, id: res[i] && res[i].results && res[i].results[0] ? res[i].results[0].id : null })).filter((x) => x.id);
   if (!made.length) return [];
-  // Asks go right away (handbook 06, PR #148): never held by the hourly limit, which is for mentions and updates.
-  return made.map(({ it, id }) => ({ it, id, due: ts }));
+  // Asks go right away (handbook 06, PR #148): never held by the hourly limit, which is for mentions and updates. A
+  // person who chose "twice a day" gets them together at the next 9:00 or 14:00 Eastern working-day slot.
+  const due = await askDue(env, p, ts);
+  return made.map(({ it, id }) => ({ it, id, due }));
 }
 
 // ------------------------------------------------------------------ notify: the bell, and asks → email
@@ -160,8 +171,10 @@ export async function flushEmails(env, { recipients = null } = {}) {
   if (recipients) rows = rows.filter((r) => recipients.includes(r.recipient));
   if (!rows.length) return 0;
   const groups = new Map();
+  const twice = new Map(); // "twice a day": everything due for the person goes in one email
   for (const r of rows) {
-    const k = `${r.recipient}|${r.kind}|${r.reminder ? 'r' : 'a'}`;
+    if (!twice.has(r.recipient)) twice.set(r.recipient, effectivePrefs(await prefsRow(env, r.recipient)).asks === 'twice');
+    const k = twice.get(r.recipient) ? `${r.recipient}|all` : `${r.recipient}|${r.kind}|${r.reminder ? 'r' : 'a'}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
@@ -182,7 +195,8 @@ export async function flushEmails(env, { recipients = null } = {}) {
     }
     if (!live.length) continue;
     await env.DB.batch(live.map((r) => env.DB.prepare('INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES (?, ?, ?, ?, ?)').bind(r.kind, r.recipient, r.ref, r.actor || null, now)));
-    messages.push(await composeAsk(env, live));
+    const mixed = new Set(live.map((r) => `${r.kind}|${r.reminder ? 'r' : 'a'}`)).size > 1;
+    messages.push(mixed ? await composeDigest(env, live) : await composeAsk(env, live, { twice: twice.get(live[0].recipient) }));
   }
   await sendMessages(env, messages);
   return messages.length;
@@ -193,7 +207,7 @@ const names = (list) => [...new Set(list.map((r) => r.p.by).filter(Boolean))];
 const joinNames = (ns) => (ns.length <= 2 ? ns.join(' and ') : `${ns.slice(0, 2).join(', ')} and ${ns.length - 2} more`);
 
 /** One email for a person's due items of one kind (an ask, or a reminder of it). */
-async function composeAsk(env, list) {
+async function composeAsk(env, list, { twice = false } = {}) {
   const kind = list[0].kind;
   const reminder = list[0].reminder > 0;
   const one = list.length === 1 ? list[0].p : null;
@@ -229,7 +243,22 @@ async function composeAsk(env, list) {
     n.title = `Still waiting: ${n.title.replace(/^./, (c) => c.toLowerCase())}`;
     n.why += ` This is reminder ${k} of 2; after that it shows as overdue in the app.`;
   }
+  if (twice) n.why += ' You chose to get these twice a day (9:00 and 14:00 Eastern) in Email settings.';
   n.idem = `q-${list.map((r) => r.id).join('-')}`;
+  return message(env, n, { optional: null });
+}
+
+/** "Twice a day": one email with everything waiting for the person, of any kind. */
+async function composeDigest(env, list) {
+  const n = {
+    kind: 'asks_digest', to: list[0].recipient, actionNeeded: true,
+    subject: `Asset Library: ${list.length} things waiting for you`, title: `${list.length} things are waiting for you`,
+    text: 'Since the last email, you were asked to act on these. Each one is also under Waiting for you in Notifications.',
+    items: list.slice(0, 30).map((r) => ({ label: `${r.reminder ? 'Reminder · ' : ''}${KINDS[r.kind].label}: ${r.p.label}`, note: r.p.date ? `rights end ${r.p.date}` : r.p.by ? `from ${r.p.by}` : null })),
+    path: '/notifications', cta: 'Open Notifications',
+    why: "You're getting this because you chose to get emails that ask you to act twice a day (9:00 and 14:00 Eastern) in the Asset Library's Email settings.",
+    idem: `q-${list.map((r) => r.id).join('-')}`,
+  };
   return message(env, n, { optional: null });
 }
 
@@ -332,7 +361,7 @@ export async function sendReminders(env) {
       .bind(k, ts, isOverdue ? ts : null, a.id, a.reminders).run();
     if (!(r.meta && r.meta.changes)) continue; // another request did it
     await env.DB.prepare('INSERT INTO email_queue (recipient, kind, ref, actor, reminder, payload, due_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(a.recipient, a.kind, a.ref, a.asker || null, k, JSON.stringify(payload), ts, ts).run();
+      .bind(a.recipient, a.kind, a.ref, a.asker || null, k, JSON.stringify(payload), await askDue(env, a.recipient, ts), ts).run();
     reminders++;
     if (isOverdue && a.asker && allowed(env, a.asker)) {
       const ref = `${a.kind}:${a.ref}:${a.round}`;
@@ -380,37 +409,64 @@ export async function markRead(env, user, b) {
   return { ok: true, unread: await unreadCount(env, user) };
 }
 
-// ------------------------------------------------------------------ Email settings and the daily summary
+// ------------------------------------------------------------------ Email settings (each person chooses) and roundups
 
-const ASK_REASON = 'Emails that ask you to act (review an asset, answer a request, make requested changes, renew or archive an asset whose rights end) always go out: without them work would stall.';
+const ASK_REASON = 'Never off: emails that ask you to act (review an asset, answer a request, make requested changes, renew or archive an asset whose rights end) keep work moving.';
+const dayName = (d) => (WEEKDAYS.find(([n]) => n === d) || [0, 'Monday'])[1];
 
+/** The person's choices (defaults for anyone who never changed them) and when their roundup last went out. */
 export async function getPrefs(env, email) {
-  const r = await env.DB.prepare('SELECT summary_time, summary_last FROM email_prefs WHERE email = ?').bind(email).first();
-  return { summary_time: (r && r.summary_time) || null, summary_last: (r && r.summary_last) || null };
+  const r = await prefsRow(env, email);
+  return { ...effectivePrefs(r), summary_last: (r && r.summary_last) || null };
 }
-/** GET /api/email-settings: the same panel as every portal (Mentions, Daily summary, Asked to act). */
+/** GET /api/email-settings: the platform's Email settings panel (Asked to act, Mentioned, Everything else). */
 export async function emailSettings(env, user) {
   const p = await getPrefs(env, user.email);
+  const feedback = isStaging(env) ? 'https://staging-feedback.overyondrdev.com' : 'https://feedback.overyondrdev.com';
   return {
-    asks: { on: true, locked: true, reason: ASK_REASON },
-    mentions: { managed_by: 'feedback', note: 'Mentions in asset review comments are emailed by the review (the Yondr feedback tool): choose Each update or One daily digest in the email menu of an asset\'s comments panel.' },
-    summary: { time: p.summary_time, options: SUMMARY_TIMES, zone: 'America/New_York', note: 'Off by default. On working days at the time you pick (Eastern time), one email with what happened that you haven\'t seen in Notifications. Nothing new, no email.' },
+    asks: { mode: p.asks, locked_on: true, reason: ASK_REASON,
+      options: [['now', 'Email right away'], ['twice', 'Email twice a day (9:00 and 14:00 Eastern, working days)']] },
+    mentions: { managed_by: 'feedback', url: `${feedback}/email`,
+      note: 'Mentions in asset review comments are emailed by the asset review (the Yondr feedback tool), with its own Email settings.' },
+    updates: { mode: p.updates, hour: p.hour, day: p.day, working_days: p.working_days,
+      options: [['off', 'Off (Notifications only)'], ['daily', 'Daily roundup'], ['weekly', 'Weekly roundup']],
+      hours: ROUNDUP_HOURS, days: WEEKDAYS,
+      note: 'Published uploads and answered requests. A roundup is one email listing what you haven\'t seen in Notifications; nothing new, no email.' },
+    zone: 'America/New_York',
     sending: isStaging(env) ? 'staging' : emailEnabled(env) ? 'on' : 'off',
+    // The older shape, for pages opened before the choices (Dec 2026).
+    summary: { time: p.updates === 'daily' ? p.hour : null, options: ROUNDUP_HOURS },
   };
 }
-/** PATCH /api/email-settings { summary_time: 'HH:00' | null }. */
+/**
+ * PATCH /api/email-settings { asks?, updates?, hour?, day?, working_days? } (any of them). The older
+ * { summary_time: 'HH:00' | null } still works: a daily roundup at that hour, or Off.
+ */
 export async function setEmailSettings(env, user, b) {
-  const t = b && b.summary_time;
-  if (t !== null && !SUMMARY_TIMES.includes(t)) return { error: `Daily summary: off, or one of ${SUMMARY_TIMES.join(', ')}.` };
-  await env.DB.prepare('INSERT INTO email_prefs (email, summary_time, updated_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET summary_time = excluded.summary_time, updated_at = excluded.updated_at')
-    .bind(user.email, t, nowIso()).run();
-  await audit(env.DB, user.email, 'email.settings', user.email, { summary_time: t });
+  const cur = await getPrefs(env, user.email);
+  const next = { asks: cur.asks, updates: cur.updates, hour: cur.hour, day: cur.day, working_days: cur.working_days };
+  const body = b && typeof b === 'object' ? b : {};
+  if ('summary_time' in body) {
+    if (body.summary_time === null) next.updates = 'off';
+    else if (ROUNDUP_HOURS.includes(body.summary_time)) { next.updates = 'daily'; next.hour = body.summary_time; }
+    else return { error: `Daily roundup: off, or one of ${ROUNDUP_HOURS.join(', ')}.` };
+  }
+  if ('asks' in body) { if (!ASK_MODES.includes(body.asks)) return { error: 'Asked to act: "now" or "twice" (it can\'t be turned off).' }; next.asks = body.asks; }
+  if ('updates' in body) { if (!UPDATE_MODES.includes(body.updates)) return { error: 'Everything else: off, daily or weekly.' }; next.updates = body.updates; }
+  if ('hour' in body) { if (!ROUNDUP_HOURS.includes(body.hour)) return { error: `Roundup time: one of ${ROUNDUP_HOURS.join(', ')} (Eastern).` }; next.hour = body.hour; }
+  if ('day' in body) { const d = Number(body.day); if (!Number.isInteger(d) || d < 0 || d > 6) return { error: 'Roundup day: 0 (Sunday) to 6 (Saturday).' }; next.day = d; }
+  if ('working_days' in body) { if (typeof body.working_days !== 'boolean') return { error: 'Only on working days: true or false.' }; next.working_days = body.working_days; }
+  await env.DB.prepare(`INSERT INTO email_prefs (email, asks_mode, updates_mode, roundup_hour, roundup_day, working_days, summary_time, updated_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+    ON CONFLICT(email) DO UPDATE SET asks_mode = excluded.asks_mode, updates_mode = excluded.updates_mode, roundup_hour = excluded.roundup_hour,
+      roundup_day = excluded.roundup_day, working_days = excluded.working_days, summary_time = NULL, updated_at = excluded.updated_at`)
+    .bind(user.email, next.asks, next.updates, next.hour, next.day, next.working_days ? 1 : 0, nowIso()).run();
+  await audit(env.DB, user.email, 'email.settings', user.email, next);
   return emailSettings(env, user);
 }
 
 /**
  * The key that signs one-click links, derived from an existing secret (no new one): RESEND_API_KEY, which every real
- * email needs anyway. Null without it (staging, or email off): then the summary's List-Unsubscribe opens Email settings
+ * email needs anyway. Null without it (staging, or email off): then the roundup's List-Unsubscribe opens Email settings
  * instead. Rotating the Resend key retires the old links (they then answer "not valid"; Email settings still works).
  */
 export async function linkKey(env) {
@@ -418,42 +474,45 @@ export async function linkKey(env) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`yondr-asset-library/email-link/v1|${env.RESEND_API_KEY}`));
   return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
-/** POST /email/unsubscribe?t=… (List-Unsubscribe-Post, RFC 8058): turns that optional email off for that person. */
+/** POST /email/unsubscribe?t=… (List-Unsubscribe-Post, RFC 8058): sets that optional kind to Off for that person. */
 export async function oneClickOff(env, token) {
   const v = await verifyOff(await linkKey(env), token);
   if (!v) return null;
-  if (v.what === 'summary') {
-    await env.DB.prepare('INSERT INTO email_prefs (email, summary_time, updated_at) VALUES (?, NULL, ?) ON CONFLICT(email) DO UPDATE SET summary_time = NULL, updated_at = excluded.updated_at').bind(v.email, nowIso()).run();
+  if (v.what === 'summary') { // the Everything else roundup
+    await env.DB.prepare("INSERT INTO email_prefs (email, updates_mode, summary_time, updated_at) VALUES (?, 'off', NULL, ?) ON CONFLICT(email) DO UPDATE SET updates_mode = 'off', summary_time = NULL, updated_at = excluded.updated_at").bind(v.email, nowIso()).run();
     await audit(env.DB, v.email, 'email.unsubscribe', v.email, { what: v.what, via: 'one-click' });
   }
   return v;
 }
 
-/** Daily summaries that are due: what the person hasn't seen in Notifications (not asks: those were emailed). */
+/** Roundups that are due (daily or weekly, each person's time): what they haven't seen in Notifications (not asks). */
 export async function sendSummaries(env) {
   const now = clock.now();
-  if (!inWorkingHours(now)) return { sent: 0 };
-  const ymd = eastern(now).ymd;
-  const people = (await env.DB.prepare('SELECT email, summary_time, summary_last FROM email_prefs WHERE summary_time IS NOT NULL LIMIT 1000').all()).results;
+  const e = eastern(now);
+  if (e.hour < WORK_START || e.hour >= WORK_END) return { sent: 0 };
+  const rows = (await env.DB.prepare("SELECT * FROM email_prefs WHERE updates_mode IN ('daily', 'weekly') OR (updates_mode IS NULL AND summary_time IS NOT NULL) LIMIT 1000").all()).results;
   const info = Object.keys(KINDS).filter((k) => !isAsk(k));
   const messages = [];
-  for (const p of people) {
-    if (!summaryDue(p.summary_time, p.summary_last, now)) continue;
-    const r = await env.DB.prepare('UPDATE email_prefs SET summary_last = ? WHERE email = ? AND (summary_last IS NULL OR summary_last < ?)').bind(ymd, p.email, ymd).run();
+  for (const row of rows) {
+    const p = effectivePrefs(row);
+    if (!roundupDue(p, row.summary_last, now)) continue;
+    const r = await env.DB.prepare('UPDATE email_prefs SET summary_last = ? WHERE email = ? AND (summary_last IS NULL OR summary_last < ?)').bind(e.ymd, row.email, e.ymd).run();
     if (!(r.meta && r.meta.changes)) continue;
-    if (!allowed(env, p.email)) continue;
-    const items = (await env.DB.prepare(`SELECT id, title, path FROM notifications WHERE recipient = ? AND read_at IS NULL AND summarized_at IS NULL AND kind IN (${info.map(() => '?').join(',')}) ORDER BY id LIMIT 50`).bind(p.email, ...info).all()).results;
-    if (!items.length) continue; // empty summaries are never sent
+    if (!allowed(env, row.email)) continue;
+    const items = (await env.DB.prepare(`SELECT id, title, path FROM notifications WHERE recipient = ? AND read_at IS NULL AND summarized_at IS NULL AND kind IN (${info.map(() => '?').join(',')}) ORDER BY id LIMIT 50`).bind(row.email, ...info).all()).results;
+    if (!items.length) continue; // empty roundups are never sent
     const ts = nowIso();
     await env.DB.batch([
       env.DB.prepare(`UPDATE notifications SET summarized_at = ? WHERE id IN (${items.map(() => '?').join(',')})`).bind(ts, ...items.map((i) => i.id)),
-      env.DB.prepare("INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES ('summary', ?, ?, NULL, ?)").bind(p.email, `summary:${ymd}`, ts),
+      env.DB.prepare("INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES ('summary', ?, ?, NULL, ?)").bind(row.email, `summary:${e.ymd}`, ts),
     ]);
+    const when = p.updates === 'weekly' ? `a weekly roundup on ${dayName(p.day)}s at ${p.hour}` : `a daily roundup at ${p.hour}${p.working_days ? ' on working days' : ''}`;
     messages.push(await message(env, {
-      kind: 'summary', to: p.email, subject: `Asset Library: ${items.length} update${items.length === 1 ? '' : 's'} for you`, title: 'Your daily summary',
+      kind: 'summary', to: row.email, subject: `Asset Library: ${items.length} update${items.length === 1 ? '' : 's'} for you`,
+      title: p.updates === 'weekly' ? 'Your weekly roundup' : 'Your daily roundup',
       text: `What happened in the Yondr Asset Library that you haven't seen in Notifications yet:`, items: items.map((i) => ({ label: i.title })),
-      path: '/notifications', cta: 'Open Notifications', idem: `summary-${p.email}-${ymd}`,
-      why: `You're getting this because you chose a daily summary at ${p.summary_time} (Eastern) in the Asset Library's Email settings.`,
+      path: '/notifications', cta: 'Open Notifications', idem: `summary-${row.email}-${e.ymd}`,
+      why: `You're getting this because you chose ${when} (Eastern) in the Asset Library's Email settings.`,
     }, { optional: 'summary' }));
   }
   await sendMessages(env, messages);
@@ -539,7 +598,7 @@ async function notifyNewRequestUnsafe(env, ctx, user, r) {
 export async function notifyRequestAnswered(env, ctx, user, r) {
   return quietly('notifyRequestAnswered', () => notifyRequestAnsweredUnsafe(env, ctx, user, r), undefined);
 }
-/** A request answered (new reply) or closed → the requester's bell (and their daily summary, if they chose one). */
+/** A request answered (new reply) or closed → the requester's bell (and their roundup, if they chose one). */
 async function notifyRequestAnsweredUnsafe(env, ctx, user, r) {
   await closeAsks(env, 'request_new', `request:${r.id}`); // answered: no reminders to the brand team
   const status = REQ_LABEL[r.status] || r.status;

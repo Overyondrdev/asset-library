@@ -53,7 +53,7 @@ through the owner (CODEOWNERS `.github/`).
 
 ## Rules
 - **Sign-in on everything** except `/robots.txt`, `/brand/*`, the token-only `GET /api/ops/usage` and the signed
-  one-click `/email/unsubscribe` (it can only turn one person's daily summary off; its signing key is derived from
+  one-click `/email/unsubscribe` (it can only turn one person's roundup off; its signing key is derived from
   `RESEND_API_KEY`, no new secret; README "Notifications and email"). Pages → 302 to
   `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback. `workers_dev` and `preview_urls` stay `false`.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of

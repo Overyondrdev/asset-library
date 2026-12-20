@@ -13,7 +13,7 @@ import { TOUR_TABLE } from './tour.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 6; // 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 7; // 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -384,6 +384,13 @@ export const ADDED_COLUMNS = [
   // SHA-256 of a finished upload, worked out by the Worker from the stored bytes (src/uploads.js, 10 Dec 2026). A new
   // version keeps this one, never a hash the browser claims. NULL for uploads before then.
   ['uploads', 'sha256', 'TEXT'],
+  // Each person's email choices (handbook 06 "Email settings: each person chooses", 20 Dec 2026; src/mailrules.js
+  // effectivePrefs). NULL = the default; an older summary_time maps to "Everything else: Daily roundup at that hour".
+  ['email_prefs', 'asks_mode', 'TEXT'],       // now | twice
+  ['email_prefs', 'updates_mode', 'TEXT'],    // off | daily | weekly
+  ['email_prefs', 'roundup_hour', 'TEXT'],    // 'HH:00' Eastern
+  ['email_prefs', 'roundup_day', 'INTEGER'],  // 0 (Sunday) – 6, weekly roundups
+  ['email_prefs', 'working_days', 'INTEGER'], // 1 = daily roundups only on working days
 ];
 
 async function addMissingColumns(db) {
