@@ -177,9 +177,9 @@ test('production: no email without the Resend key; with it, one Resend batch, fr
   assert.deepEqual(batch[0].reply_to, [CONTRIB]);
   assert.match(batch[0].text, new RegExp(`https://assets\\.overyondrdev\\.com/manage/asset/${d2.id}`));
   // An ask can't be switched off: List-Unsubscribe opens Email settings, no one-click POST.
-  assert.equal(batch[0].headers['List-Unsubscribe'], '<https://assets.overyondrdev.com/email-settings>');
+  assert.equal(batch[0].headers['List-Unsubscribe'], '<https://assets.overyondrdev.com/me#email>');
   assert.equal(batch[0].headers['List-Unsubscribe-Post'], undefined);
-  assert.match(batch[0].text, /Email settings: https:\/\/assets\.overyondrdev\.com\/email-settings/);
+  assert.match(batch[0].text, /Email settings: https:\/\/assets\.overyondrdev\.com\/me#email/);
   assert.match(batch[0].html, /Email settings<\/a>/);
 });
 

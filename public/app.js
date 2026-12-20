@@ -38,7 +38,8 @@ const ROUTES = [
   [/^\/settings$/, async () => (await import('./js/manage.js')).settingsView(main)],
   // The bell and Email settings (the platform's email rule, handbook 06): everyone signed in.
   [/^\/notifications$/, async () => (await import('./js/notifications.js')).notificationsView(main)],
-  [/^\/email-settings$/, async () => (await import('./js/notifications.js')).emailSettingsView(main)],
+  // Email settings live on the profile (owner, 20 Dec 2026): the old address still opens them there.
+  [/^\/email-settings$/, () => { history.replaceState(null, '', '/me#email'); return meView(); }],
 ];
 // Browse pages carry the vertical in the address (?v=education), so a link someone shares opens the same view.
 const BROWSE = /^\/($|c\/|search$|collections|my-collections)/;
@@ -173,8 +174,8 @@ function activeFor(path) {
   if (/^\/(my-)?collections/.test(path)) return 'collections';
   if (path === '/manage/guidelines') return 'guidelines';
   if (path.startsWith('/manage')) return 'manage';
-  if (path === '/me' || path === '/downloads') return 'me';
-  if (path === '/notifications' || path === '/email-settings') return 'notifications';
+  if (path === '/me' || path === '/downloads' || path === '/email-settings') return 'me';
+  if (path === '/notifications') return 'notifications';
   const m = path.match(/^\/(requests|insights|people|settings)$/);
   return m ? m[1] : null;
 }
@@ -749,20 +750,24 @@ async function downloadsView() {
     </tbody></table></div>` : html`<div class="empty"><h2>Nothing downloaded yet</h2><p>Find a logo, font or photo and download it: it'll be listed here.</p><a class="btn primary" href="/" data-link>Browse the library</a></div>`}</div>`);
 }
 
-// ---------- you: the signed-in person's own pages, and Sign out ----------
-function meView() {
+// ---------- you (the picture at the foot of the sidebar): who you are, Email settings in place, your pages, Sign out ----------
+async function meView() {
   const me = state.me; const c = me.counts || {};
   render(main, html`<div class="wrap"><div class="page-head me-head">
       ${raw(window.YondrAvatar ? window.YondrAvatar.html(me.email, { name: displayName(me), size: 'lg' }) : '')}
       <div><h1>${displayName(me)}</h1><p>${ROLE_LABEL[me.role]} · ${me.email}</p></div></div>
+    <section class="section me-email" id="email" aria-labelledby="email-h" data-email-slot><p class="muted">Loading Email settings…</p></section>
+    <h2 class="h3">Your pages</h2>
     <ul class="me-links" aria-label="Your pages">
       <li><a class="y-card y-card--link" href="/downloads" data-link>${ICON.download} My downloads</a></li>
       <li><a class="y-card y-card--link" href="/requests" data-link>${ICON.chat} My requests</a></li>
       <li><a class="y-card y-card--link" href="/my-collections" data-link>${ICON.bookmark} My collections</a></li>
-      <li><a class="y-card y-card--link" href="/email-settings" data-link>${ICON.chat} Email settings</a></li>
       ${can('contributor') ? html`<li><a class="y-card y-card--link" href="/manage" data-link>${ICON.upload} ${can('admin') ? 'Review & manage' : 'My uploads'}${(can('admin') ? c.review : c.my_drafts) ? html` <span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a></li>` : ''}
     </ul>
     <p><a class="btn" href="${SIGN_OUT()}">Sign out</a></p></div>`);
+  const slot = $('[data-email-slot]', main);
+  await (await import('./js/notifications.js')).emailSettingsPanel(slot);
+  if (location.hash === '#email' && slot.isConnected) slot.scrollIntoView({ block: 'start' }); // emails link here
 }
 
 // ---------- requests ----------

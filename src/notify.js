@@ -24,7 +24,7 @@ export const RESEND_API = 'https://api.resend.com/emails/batch';
 export const emailEnabled = (env) => env.EMAIL_ENABLED === 'on' && !!env.RESEND_API_KEY;
 const DEFAULT_URL = 'https://assets.overyondrdev.com';
 export const appUrl = (env, path = '/') => `${trimSlashes(env.APP_URL || DEFAULT_URL)}${path}`;
-export const SETTINGS_PATH = '/email-settings';
+export const SETTINGS_PATH = '/me#email'; // the profile's Email settings (/email-settings still opens them)
 
 const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 function allowed(env, email) {
