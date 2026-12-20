@@ -42,12 +42,12 @@ export async function emailSettingsView(main) {
     <div class="page-head"><div><h1>Email settings</h1><p>The library emails you only when it needs you. Everything else is in <a href="/notifications" data-link>Notifications</a>.</p></div></div>
     ${sending}
     <form class="card" data-email-form>
-      <fieldset class="field"><legend class="h3">Asked to act</legend>
+      <fieldset class="field"><legend class="label">Asked to act</legend>
         <label class="check" for="es-asks"><input id="es-asks" type="checkbox" checked disabled aria-describedby="es-asks-why" /> Always on</label>
         <p class="hint" id="es-asks-why">${s.asks.reason} At most two reminders (after 2 and 5 working days).</p></fieldset>
-      <fieldset class="field"><legend class="h3">Mentions</legend>
+      <fieldset class="field"><legend class="label">Mentions</legend>
         <p class="hint">${s.mentions.note}</p></fieldset>
-      <div class="field"><label class="h3" for="es-summary">Daily summary</label>
+      <div class="field"><label for="es-summary">Daily summary</label>
         <select id="es-summary" class="input" name="summary_time" aria-describedby="es-summary-why">
           <option value="" ${s.summary.time ? '' : 'selected'}>Off</option>
           ${s.summary.options.map((t) => html`<option value="${t}" ${s.summary.time === t ? 'selected' : ''}>${t} Eastern</option>`)}
