@@ -1,42 +1,61 @@
-// Daily jobs. The library has no cron trigger (the account's cron triggers are kept for other tools), so the jobs run
-// once per UTC day on the first API request of the day, in ctx.waitUntil (never slowing the request down). A row in
-// `settings` (key `job:daily`) makes sure only one request a day runs them, whichever isolate it lands on.
-//   - Rights expiring within 14 days: one email per person (the uploader, Brand admins and owners) listing the
-//     published assets whose rights end in the next 14 days, once per asset and expiry date (src/notify.js).
-import { brandAdmins, notify } from './notify.js';
-import { nowIso, quietly, today } from './util.js';
+// Timed jobs. The library has no cron trigger (the account's cron triggers are kept for other tools), so they run on API
+// requests, in ctx.waitUntil (never slowing the request down):
+//   - every 5 minutes at most (one request claims it: `settings` key `job:tick`): emails held by the email rule's
+//     limits (one per item per person per hour; a person's submissions bundled for 15 minutes) go out, and, on working
+//     days 8:00–18:00 Eastern, reminders for asks and the daily summaries people chose (src/notify.js);
+//   - once per working day, inside those hours (`settings` key `job:daily`, the New York date): rights expiring within
+//     14 days: one email per person (the uploader, Brand admins and owners) listing the published assets whose rights
+//     end in the next 14 days, asking them to renew or archive; once per asset and expiry date, then at most two
+//     reminders (src/mailrules.js).
+// On a quiet day a held email or a summary goes out with the first request after it is due.
+import { eastern, inWorkingHours } from './mailrules.js';
+import { brandAdmins, flushEmails, notify, sendReminders, sendSummaries } from './notify.js';
+import { clock, nowIso, today } from './util.js';
 
 export const EXPIRY_WARN_DAYS = 14;
-let checkedDay = null; // per isolate: today's check already happened here
+const TICK_MS = 5 * 60000;
+let lastTick = null; // per isolate: when this isolate last looked
 
 const addDays = (ymd, n) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-/** Claim today's run (true once per UTC day across all isolates). */
-async function claimToday(env, day) {
-  const r = await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('job:daily', ?, 'system', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE settings.value < excluded.value")
-    .bind(day, nowIso()).run();
+/** Claim a job for `value` (true for exactly one request across all isolates, while `value` only grows). */
+async function claim(env, key, value) {
+  const r = await env.DB.prepare('INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, \'system\', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE settings.value < excluded.value')
+    .bind(key, value, nowIso()).run();
   return !!(r.meta && r.meta.changes);
 }
 
-/** Called on API requests: runs the daily jobs if they haven't run today. */
+/** Called on API requests: runs the timed jobs when they are due (see the top of this file). */
 export function maybeRunDaily(env, ctx) {
-  const day = today();
-  if (checkedDay === day) return;
-  checkedDay = day;
-  // If the claim itself fails (a D1 hiccup), this isolate checks again on a later request instead of skipping the day.
-  const p = claimToday(env, day).catch((e) => { if (checkedDay === day) checkedDay = null; throw e; })
-    .then((mine) => (mine ? runDaily(env, ctx) : null)).catch((e) => console.error('daily jobs', e && e.stack));
+  const now = clock.now();
+  if (lastTick !== null && now - lastTick < TICK_MS) return;
+  lastTick = now;
+  const slot = new Date(Math.floor(now / TICK_MS) * TICK_MS).toISOString();
+  // If the claim itself fails (a D1 hiccup), this isolate looks again on a later request instead of skipping.
+  const p = claim(env, 'job:tick', slot).catch((e) => { lastTick = null; throw e; })
+    .then((mine) => (mine ? tick(env, ctx, now) : null)).catch((e) => console.error('timed jobs', e && e.stack));
   if (ctx && ctx.waitUntil) ctx.waitUntil(p);
 }
-/** For tests and the staging reset: forget that this isolate checked today. */
-export function resetDailyCache() { checkedDay = null; }
+/** For tests and the staging reset: forget that this isolate looked. */
+export function resetDailyCache() { lastTick = null; }
 
-/** The daily jobs. Returns what they did. */
-export async function runDaily(env, ctx) {
-  return { expiring: await expiryReminders(env) };
+async function tick(env, ctx, now) {
+  const out = { flushed: await flushEmails(env) };
+  if (!inWorkingHours(now)) return out;
+  if (await claim(env, 'job:daily', eastern(now).ymd)) out.expiring = await expiryReminders(env);
+  Object.assign(out, await sendReminders(env), { summaries: await sendSummaries(env) });
+  return out;
 }
 
-/** Published assets whose rights end within EXPIRY_WARN_DAYS: tell their uploader and the Brand admins, once. */
+/** Every job now (the staging tools' "Run daily jobs" and tests). Reminders and summaries still keep to working hours. */
+export async function runDaily(env, ctx) {
+  const expiring = await expiryReminders(env);
+  const reminders = await sendReminders(env);
+  const summaries = await sendSummaries(env);
+  return { expiring, ...reminders, summaries, flushed: await flushEmails(env) };
+}
+
+/** Published assets whose rights end within EXPIRY_WARN_DAYS: ask their uploader and the Brand admins, once each. */
 export async function expiryReminders(env) {
   const from = today();
   const to = addDays(from, EXPIRY_WARN_DAYS);
@@ -44,7 +63,6 @@ export async function expiryReminders(env) {
     .bind(from, to).all()).results;
   if (!assets.length) return { assets: 0, emails: 0 };
   const admins = await brandAdmins(env);
-  // Per person: the assets they should hear about, not already reminded for this expiry date.
   const per = new Map();
   for (const a of assets) for (const p of new Set([a.created_by, ...admins])) {
     if (!per.has(p)) per.set(p, []);
@@ -52,27 +70,16 @@ export async function expiryReminders(env) {
   }
   let emails = 0;
   for (const [person, list] of per) {
-    const fresh = [];
-    for (const a of list) {
-      const seen = await env.DB.prepare("SELECT 1 FROM notify_log WHERE kind = 'expiring' AND recipient = ? AND ref = ? LIMIT 1").bind(person, `${a.id}:${a.rights_expires}`).first();
-      if (!seen) fresh.push(a);
-    }
-    if (!fresh.length) continue;
-    const one = fresh.length === 1 ? fresh[0] : null;
-    const sent = await notify(env, null, [person], { // awaited: this job already runs in the background
-      kind: 'expiring', actor: null, actionNeeded: true,
-      subject: one ? `Rights end ${one.rights_expires}: ${one.title}` : `Rights end soon for ${fresh.length} assets`,
-      title: one ? `The rights for “${one.title}” end on ${one.rights_expires}` : `The rights for ${fresh.length} assets end in the next ${EXPIRY_WARN_DAYS} days`,
-      text: `When the rights end, the asset disappears for everyone but Brand admins. Renew the rights and update the expiry date, or replace the asset${one ? '' : 's'} before then.`,
-      items: fresh.slice(0, 30).map((a) => ({ label: a.title, path: `/a/${a.id}`, note: `rights end ${a.rights_expires}` })),
-      path: one ? `/a/${one.id}` : '/manage?status=published', cta: one ? 'Open the asset' : 'Review & manage',
-      why: 'You get this because you uploaded these assets or are a Brand admin or owner of the Yondr Asset Library.',
+    const one = list.length === 1 ? list[0] : null;
+    // An ask per asset and expiry date (src/notify.js never asks the same twice); one email lists the new ones.
+    const told = await notify(env, null, [person], { // awaited: this job already runs in the background
+      kind: 'expiring', actor: null, asker: null,
+      title: one ? `The rights for “${one.title}” end on ${one.rights_expires}` : `The rights for ${list.length} assets end in the next ${EXPIRY_WARN_DAYS} days`,
+      text: 'Renew the rights and update the expiry date, or archive or replace the asset before then.',
+      path: one ? `/a/${one.id}` : '/manage?status=published',
+      items: list.map((a) => ({ ref: `asset:${a.id}`, round: a.rights_expires, label: a.title, path: `/a/${a.id}`, date: a.rights_expires })),
     });
-    if (!sent.length) continue;
-    emails++;
-    // One log row per asset, so tomorrow's run skips them (notify() logged the email itself without a ref).
-    // A failure here is logged and the next person still gets theirs.
-    await quietly('expiry log', () => env.DB.batch(fresh.map((a) => env.DB.prepare("INSERT INTO notify_log (kind, recipient, ref, actor, at) VALUES ('expiring', ?, ?, NULL, ?)").bind(person, `${a.id}:${a.rights_expires}`, nowIso()))));
+    if (told.length) emails++;
   }
   return { assets: assets.length, emails };
 }

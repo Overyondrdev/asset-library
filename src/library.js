@@ -113,7 +113,7 @@ export async function createRequest(env, user, b, ctx) {
   const details = str(b.details, 3000);
   const r = await env.DB.prepare('INSERT INTO requests (what, details, asset_type, needed_by, search_q, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
     .bind(what, details, str(b.asset_type, 24) || null, needed || null, str(b.search_q, 120) || null, user.email, user.name || null, now, now).first();
-  await notifyNewRequest(env, ctx, user, { what, details, needed_by: needed || null });
+  await notifyNewRequest(env, ctx, user, { id: r.id, what, details, needed_by: needed || null });
   return { id: r.id, marketing_request_url: marketingRequestUrl(env, { what, asset_type: str(b.asset_type, 24) || null }) };
 }
 

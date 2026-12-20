@@ -4,6 +4,7 @@
 //   /files/*             stored files of assets the person may see (./files.js)
 //   POST /api/library-match  Marketing Requests' "already in the library?" check, as the person (./library-match.js)
 //   GET /api/ops/usage   transformation usage for Yondr Ops (no personal data), with the X-Ops-Token header
+//   /email/unsubscribe   one-click "turn this email off" from an optional email (List-Unsubscribe-Post), signed link only
 //   /robots.txt, /brand/*  public static files (wordmarks, and the OFL fonts the type assets' staging seed uses)
 //   /fonts/*             the licensed brand fonts (Exposure, Milling) from R2, signed in only (./yondr-fonts.js)
 //   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production
@@ -11,6 +12,7 @@
 import { handleApi } from './api.js';
 import { currentUser, roleOf } from './auth.js';
 import { maybeRunDaily, runDaily } from './daily.js';
+import { oneClickOff, SETTINGS_PATH } from './notify.js';
 import { serveFiles } from './files.js';
 import { COMMON, csrfProblem, json } from './http.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
@@ -81,6 +83,21 @@ export default {
     try {
       if ((method === 'GET' || method === 'HEAD') && PUBLIC_FILE.test(path)) return serveStatic(request, path);
       if (path.startsWith(HUB_PREFIX)) return notFound();
+
+      // One-click unsubscribe (RFC 8058) from an optional email's List-Unsubscribe header (the email rule, handbook 06):
+      // no sign-in, because mail providers POST it without cookies. The signed token (src/mailrules.js) only ever turns
+      // that optional email (the daily summary) off for that one person; anything else is refused. GET only opens
+      // Email settings (after the sign-in), so link scanners and prefetching change nothing.
+      if (path === '/email/unsubscribe') {
+        const text = (body, status) => new Response(body, { status, headers: { ...COMMON, 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+        if (method === 'POST') {
+          await ensureSchema(env.DB);
+          const done = await oneClickOff(env, url.searchParams.get('t'));
+          return done ? text('Done: the Asset Library\'s daily summary is off. You can turn it back on in Email settings.', 200) : text('This link is not valid.', 400);
+        }
+        if (method === 'GET' || method === 'HEAD') return new Response(null, { status: 302, headers: { location: SETTINGS_PATH, 'cache-control': 'no-store' } });
+        return text('Method not allowed', 405);
+      }
 
       // Server-to-server, read-only, no personal data: Yondr Ops reads transformation usage with a shared token.
       if (method === 'GET' && path === '/api/ops/usage') {

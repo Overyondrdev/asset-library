@@ -219,7 +219,8 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
 - **R2 `yondr-asset-library`** (private): `u/…` uploads (originals, thumbnails, previews, masters, extra files),
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
 - Workflow: Draft → In review → Published → Archived (a draft can be **open for feedback**: below). Nothing is hard-deleted. `notify_log` records who was emailed
-  about what (for the "at most once" rules below); `settings` also holds `job:daily` (the day the daily jobs last ran).
+  about what; `notifications` (the bell), `email_prefs`, `email_asks` and `email_queue` hold the email rule's state
+  (README "Notifications and email"); `settings` also holds `job:daily`, `job:tick` and `email:link_key`.
 
 **Brief hiccups** (`src/util.js` `retry`/`quietly`; the 4 Dec 2026 incident). A passing D1 or R2 error doesn't show an
 error page:
@@ -300,33 +301,65 @@ flyer: new design options", opens as a **compare view** instead of the tile grid
 unchanged. The staging sample library has a fictional collection "Sample flyer: design options" (`smpopt1`–`3`,
 Commercial) for `e2e/compare.spec.mjs`.
 
-## Notifications (email)
+## Notifications and email (the email rule)
 
-Sent by `src/notify.js` through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6),
-from **"Yondr Asset Library" <assets@overyondrdev.com>**, one email per person, replies going to the person who acted.
-The library has no in-app inbox: the counts in the sidebar (Manage, Requests) are the in-app side.
+The library follows the platform's email rule (overyondr-website-v1 handbook 06 "Emails to people: one rule for every
+portal"; owner's decision, 20 Dec 2026: *"I want to ensure that people aren't receiving too many emails"*). **An email
+has to need the person**; everything else goes to **Notifications** (the bell: the sidebar's *Notifications* item with
+its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `src/notify.js` and `src/daily.js`; tests in
+`test/email-rule.test.js`.
 
-| When | Who is told |
-| --- | --- |
-| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners (at most one email per person submitting every 15 minutes; it says more may follow) |
-| Someone asks for an asset ("Can't find it?") | Brand admins and owners |
-| An asset is published | Its uploader (one email for a bulk approval) |
-| An asset is returned to draft | Its uploader, with the Brand admin's note |
-| A request gets a new reply, or is marked done / declined | The person who asked |
-| A published asset's rights end within **14 days** | Its uploader, Brand admins and owners: once per asset and expiry date, one email per person listing them |
+| When | Who | Kind | Email |
+| --- | --- | --- | --- |
+| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away. More from the same person within 15 minutes go out together in one email |
+| Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
+| An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
+| A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
+| An asset is published | Its uploader (one entry for a bulk approval) | Everything else | No: Notifications, and the daily summary if chosen |
+| A request gets a new reply, or is marked done / declined | The person who asked | Everything else | No: Notifications, and the daily summary if chosen |
+| An ask is still open after two reminders | The person who asked (one note) | Everything else | No: Notifications |
 
-Nobody is emailed about their own action. **Email is off until the owner adds the key**: `EMAIL_ENABLED` is `"on"` in
-`wrangler.jsonc`, but nothing is sent while the `RESEND_API_KEY` secret is missing (Settings & usage → Email
-notifications shows which). Turning it on later doesn't send a backlog: every notification is logged in `notify_log`
-whether or not it was sent. **Owner steps**: Resend → API Keys → *Create API key*, permission **Sending access**, domain
-`overyondrdev.com`, name `yondr-asset-library` → Cloudflare → Workers → yondr-asset-library → Settings → Variables and
-Secrets → *Add*, type **Secret**, name `RESEND_API_KEY` (or `npx wrangler secret put RESEND_API_KEY`). If work inboxes
-don't receive the emails, Google Workspace needs `overyondrdev.com` on its approved-senders list (IT: Admin console →
-Gmail → Spam).
+- **Asks** can't be switched off (Email settings shows them locked, with the reason). **Reminders** only for asks, at
+  most two: after 2 working days, then after 5, on working days 8:00–18:00 Eastern only; then the ask shows as
+  **Overdue** under *Waiting for you* in Notifications and the person who asked gets one Notifications note. An ask
+  ends as soon as someone acts (approved, returned, withdrawn, archived, answered, expiry date changed): no reminder
+  after that, and a held email for it is dropped.
+- **Never** an email (or a Notifications entry) about your own action. **At most one email per asset or request per
+  person per hour**: a later one waits in `email_queue` and goes out when the hour is up. The same ask is never sent
+  twice.
+- **Mentions** in asset review comments are emailed by the review (the feedback tool), not by the library: people
+  choose *Each update* or *One daily digest* in the email menu of an asset's comments panel. The library sends none.
+- **Email settings** (`/email-settings`, linked from *You* and every email's footer): *Asked to act* (always on,
+  locked), *Mentions* (where to change them), *Daily summary* (off by default, or a time on the hour from 08:00 to
+  17:00 Eastern). The summary goes out on working days at that time (with the first request after it, as the library
+  has no cron), lists what you haven't seen in Notifications, and is never sent empty. Stored per person in D1
+  `email_prefs`.
+- **Every email**: a subject that names the item and what is needed (*Review: Concert crowd*, *Changes requested: …*,
+  *Answer request: …*, *Renew or archive by 2026-12-30: …*, *Reminder: …*), one button to the item, a plain-text part,
+  *You're getting this because …*, a footer link to Email settings, From **"Yondr Asset Library"
+  <assets@overyondrdev.com>**, Reply-To the person who acted. `List-Unsubscribe`: for asks the Email settings page; for
+  the daily summary a signed one-click link (`POST /email/unsubscribe?t=…`, with `List-Unsubscribe-Post:
+  List-Unsubscribe=One-Click`, RFC 8058) that turns the summary off for that person. That endpoint is the one path
+  besides the public files that needs no sign-in (mail providers POST it without cookies); its HMAC-signed token can
+  only switch one person's daily summary off, and a GET only redirects to Email settings. The signing key is made once
+  and kept in D1 `settings` (`email:link_key`).
 
-**Daily jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
-so the rights-expiry check runs once per UTC day on the first API request of the day, in the background. A row in
-`settings` (`job:daily`) makes sure only one request a day runs it.
+Sent through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6). **Email is off until
+the owner adds the key**: `EMAIL_ENABLED` is `"on"` in `wrangler.jsonc`, but nothing is sent while the
+`RESEND_API_KEY` secret is missing (Settings & usage → Email notifications shows which). Notifications work either way.
+Turning email on later doesn't send a backlog: every email decision (and reminder) is logged in `notify_log` /
+`email_queue` whether or not it was sent. **Owner steps**: Resend → API Keys → *Create API key*, permission **Sending
+access**, domain `overyondrdev.com`, name `yondr-asset-library` → Cloudflare → Workers → yondr-asset-library → Settings →
+Variables and Secrets → *Add*, type **Secret**, name `RESEND_API_KEY` (or `npx wrangler secret put RESEND_API_KEY`). If
+work inboxes don't receive the emails, Google Workspace needs `overyondrdev.com` on its approved-senders list (IT: Admin
+console → Gmail → Spam).
+
+**Timed jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
+so they run on API requests, in the background: at most every 5 minutes (one request claims it, `settings` key
+`job:tick`) held emails go out and, on working days 8:00–18:00 Eastern, reminders and daily summaries; once per working
+day inside those hours (`job:daily`, the New York date) the rights-expiry check. On a quiet day they run with the first
+request after they are due. The staging tools' *Run daily jobs* runs them all at once (reminders and summaries still
+keep to working hours).
 
 ## "Can't find it?" and Marketing Requests
 
@@ -593,8 +626,9 @@ made it.
 
 - Every request (pages, files, API) checks the Yondr session (`src/yondr-session.js`, an **unchanged copy** of
   `overyondr-website-v1/auth/src/session.js`; CI compares them byte for byte). Signed out: pages 302 to
-  `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, and the
-  token-only `GET /api/ops/usage`.
+  `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, the
+  token-only `GET /api/ops/usage`, and `/email/unsubscribe` (the daily summary's signed one-click link: it can only
+  turn that person's summary off; a GET redirects to Email settings; README "Notifications and email").
 - Static files are bundled into the Worker (`scripts/build-static.mjs` → `src/static.generated.js`), so they are
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
@@ -729,7 +763,8 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 
 **End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
-the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
+the review setting), `email.spec.mjs` (the email rule: an ask in the Outbox and under *Waiting for you*, the answer in
+Notifications only, Email settings at 375 px, the one-click link refusing a bad token) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
 and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
 version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin

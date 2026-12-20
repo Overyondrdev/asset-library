@@ -1,6 +1,8 @@
 // Small shared helpers.
-export const nowIso = () => new Date().toISOString();
-export const today = () => new Date().toISOString().slice(0, 10);
+// The clock (tests move it to check timed rules, e.g. the email rule's hourly limit and reminders).
+export const clock = { now: () => Date.now() };
+export const nowIso = () => new Date(clock.now()).toISOString();
+export const today = () => nowIso().slice(0, 10);
 export const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';

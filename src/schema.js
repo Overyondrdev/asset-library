@@ -13,7 +13,7 @@ import { TOUR_TABLE } from './tour.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 5; // 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 6; // 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -256,17 +256,73 @@ export const SCHEMA = [
     refused INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
-  // Emails the library decided to send (src/notify.js, src/daily.js): for "at most once" rules (expiry reminders once
-  // per asset and date; review emails at most every 15 minutes per submitter). Written whether or not email is on.
+  // Emails the library decided to send (src/notify.js), one row per item in the email: for "at most one email per item
+  // per person per hour" and bundling a person's submissions. Written whether or not email is on.
   `CREATE TABLE IF NOT EXISTS notify_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,                 -- submitted | approved | returned | request_new | request_answer | expiring
+    kind TEXT NOT NULL,                 -- submitted | returned | request_new | expiring | summary (emails sent)
     recipient TEXT NOT NULL,
     ref TEXT,                           -- what it was about, when it must not repeat (e.g. <asset>:<expiry date>)
     actor TEXT,
     at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log(kind, recipient, ref, at)`,
+  // The platform's email rule (handbook 06 "Emails to people", 20 Dec 2026; src/mailrules.js, src/notify.js).
+  // The bell (Notifications): everything the library tells a person, emailed or not. Kept (read_at marks it read).
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient TEXT NOT NULL,
+    kind TEXT NOT NULL,                 -- src/mailrules.js KINDS
+    ref TEXT,                           -- the item: asset:<id> | request:<id> (overdue: <ask kind>:<item>:<round>)
+    actor TEXT,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '/',
+    created_at TEXT NOT NULL,
+    read_at TEXT,
+    summarized_at TEXT                  -- it was in a daily summary
+  )`,
+  `CREATE INDEX IF NOT EXISTS notifications_recipient ON notifications(recipient, created_at)`,
+  // Each person's email settings: the daily summary (off = NULL, or 'HH:00' New York time). Asks are always on.
+  `CREATE TABLE IF NOT EXISTS email_prefs (
+    email TEXT PRIMARY KEY,
+    summary_time TEXT,
+    summary_last TEXT,                  -- New York date the summary last went out (or was skipped as empty)
+    updated_at TEXT NOT NULL
+  )`,
+  // Asks (a person is asked to act): never twice, at most two reminders, then overdue + one bell note to the asker.
+  `CREATE TABLE IF NOT EXISTS email_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                 -- submitted | request_new | returned | expiring
+    ref TEXT NOT NULL,                  -- the item (asset:<id> | request:<id>)
+    round TEXT NOT NULL,                -- which ask: the time it was made (expiring: the expiry date)
+    recipient TEXT NOT NULL,
+    asker TEXT,                         -- who asked (NULL for the library's own expiry check)
+    label TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reminders INTEGER NOT NULL DEFAULT 0,
+    last_reminder_at TEXT,
+    overdue_at TEXT,
+    closed_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS email_asks_once ON email_asks(kind, ref, round, recipient)`,
+  `CREATE INDEX IF NOT EXISTS email_asks_open ON email_asks(closed_at, recipient)`,
+  // Emails waiting to go out: an ask held by "one email per item per person per hour" (or bundled with the same
+  // person's other submissions), and reminders. Sent rows keep sent_at (nothing is deleted).
+  `CREATE TABLE IF NOT EXISTS email_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    actor TEXT,
+    reminder INTEGER NOT NULL DEFAULT 0, -- 0 = the ask itself, 1 or 2 = a reminder
+    payload TEXT NOT NULL DEFAULT '{}', -- { label, path, note, quote, by, date }
+    due_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue(sent_at, due_at)`,
   // Brand guidelines shown in the "Brand guidelines" modal on asset pages (src/guidelines.js). The modal shows the most
   // specific level that has any: the asset's own (scope 'asset', scope_key = asset id), else its collections'
   // ('collection', collection id), else its type's ('type', e.g. logo). Owners edit them; never deleted (archived_at).

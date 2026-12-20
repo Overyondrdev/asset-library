@@ -1167,3 +1167,11 @@ table th { font-weight: 400; color: var(--y-sub); }
 /* Compare view beside the sidebar: a little less padding so each page stays large. */
 .compare-grid { gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
 .cmp-pages { padding: 12px; }
+
+/* Notifications (the bell; the email rule, handbook 06) */
+.notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.note { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--stone); border-radius: 12px; background: var(--white); min-width: 0; overflow-wrap: anywhere; }
+.note a { color: var(--forest); text-decoration: none; }
+.note a:hover, .note a:focus-visible { text-decoration: underline; }
+.note.is-unread { border-color: var(--forest); }
+.note .y-chip { justify-self: start; }
