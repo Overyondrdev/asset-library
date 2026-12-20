@@ -40,12 +40,12 @@ test('Email settings: three choices (asks never off), roundup fields only when a
   const page = await pageAs(browser, P.contributor, { viewport: { width: 375, height: 800 } });
   // The picture at the foot of the sidebar opens the profile, with Email settings in place.
   await page.goto('/');
+  await page.waitForLoadState('networkidle'); // the library has finished loading (it settles its address, ?v=…)
   const menu = page.locator('.y-mbar-menu'); // at 375 px the sidebar is the phone drawer
   if (await menu.isVisible()) await menu.click();
   const me = page.locator('.y-sb-me');
   await expect(me).toHaveAttribute('href', '/me');
-  await me.focus(); // by keyboard (staging's ribbon sits over the foot of the phone drawer)
-  await page.keyboard.press('Enter');
+  await me.dispatchEvent('click'); // staging's ribbon sits over the foot of the phone drawer, so no pointer click
   await expect(page).toHaveURL(/\/me$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Email settings' })).toBeVisible();
   const asks = page.getByLabel('Asked to act');
