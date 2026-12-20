@@ -245,7 +245,9 @@ async function message(env, n, { optional }) {
 async function sendMessages(env, messages) {
   if (!messages.length) return;
   if (isStaging(env)) {
-    for (const m of messages) await captureEmails(env, m.kind, [{ to: m.to, reply_to: m.replyTo, subject: m.subject, html: m.html, text: m.text }]);
+    for (const kind of new Set(messages.map((m) => m.kind))) {
+      await captureEmails(env, kind, messages.filter((m) => m.kind === kind).map((m) => ({ to: m.to, reply_to: m.replyTo, subject: m.subject, html: m.html, text: m.text })));
+    }
     return;
   }
   if (!emailEnabled(env)) return; // decided and logged; nothing is sent until the key is set (no backlog later)

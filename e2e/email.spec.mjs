@@ -3,7 +3,7 @@
 // asks locked and the daily summary off by default, and keeps a chosen time; the one-click link refuses a bad token
 // without a sign-in, and a GET only opens Email settings.
 import { expect, test } from '@playwright/test';
-import { api, outbox, P, pageAs, req } from './helpers.mjs';
+import { api, outbox, outboxWhen, P, pageAs, req } from './helpers.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -11,7 +11,7 @@ test('an ask: emailed to Brand admins, counted in the sidebar, listed under Wait
   const viewer = await pageAs(browser, P.viewer);
   const what = `E2E email rule ${Date.now()}`;
   expect((await req(viewer).post('/api/requests', { what })).status()).toBe(201);
-  const sent = (await outbox(viewer)).filter((m) => m.kind === 'request_new' && m.subject === `Answer request: ${what}`);
+  const sent = await outboxWhen(viewer, (m) => m.kind === 'request_new' && m.subject === `Answer request: ${what}`, 2);
   expect(sent.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   expect(sent[0].text).toMatch(/You're getting this because/);
   expect(sent[0].text).toMatch(/Email settings: https:\/\/staging-assets\.overyondrdev\.com\/email-settings/);

@@ -4,7 +4,7 @@
 // warns before → "Can't find it?" request and its answer → the owner switches "Require review before publishing" on.
 import { expect, test } from '@playwright/test';
 import { gradientPng } from '../scripts/seed-staging.mjs';
-import { CSRF, outbox, P, pageAs, req, runDaily } from './helpers.mjs';
+import { CSRF, outbox, outboxWhen, P, pageAs, req, runDaily } from './helpers.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -51,8 +51,7 @@ test('contributor uploads a photo and submits it for review; viewers can’t see
   await page.goto(`/a/${uploadedId}`);
   await page.getByRole('button', { name: 'Submit for review' }).click();
   await expect(page.getByText('Submitted for review.')).toBeVisible();
-  const box = await outbox(page);
-  const sent = box.filter((m) => m.kind === 'submitted');
+  const sent = await outboxWhen(page, (m) => m.kind === 'submitted', 2);
   expect(sent.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   expect(sent[0].reply_to).toBe(P.contributor);
   await page.context().close();
@@ -125,7 +124,7 @@ test('“Can’t find it?”: a viewer asks, Brand admins are emailed (an ask), 
   const card = viewer.locator('[data-rid]').first();
   await expect(card.getByRole('heading', { name: 'Yondr logo with a school crest' })).toBeVisible();
   await expect(card.getByRole('link', { name: /Create a marketing request/ })).toHaveAttribute('href', /\/new\/brand_assets\?title=Yondr%20logo%20with%20a%20school%20crest$/);
-  const asked = (await outbox(viewer)).filter((m) => m.kind === 'request_new');
+  const asked = await outboxWhen(viewer, (m) => m.kind === 'request_new', 2);
   expect(asked.map((m) => m.to_email)).toEqual(expect.arrayContaining([P.admin, P.owner]));
   const rid = await card.getAttribute('data-rid');
 

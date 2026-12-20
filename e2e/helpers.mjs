@@ -66,6 +66,14 @@ export async function outbox(page) {
   return (await res.json()).items;
 }
 
+/** The Outbox's emails matching `pred`, once there are at least `n` (emails go out in the background, just after the
+ * response, so a test waits for them instead of reading the Outbox at once). */
+export async function outboxWhen(page, pred, n = 1) {
+  let found = [];
+  await expect.poll(async () => { found = (await outbox(page)).filter(pred); return found.length; }, { timeout: 15_000 }).toBeGreaterThanOrEqual(n);
+  return found;
+}
+
 /** POST /__staging/run-daily with the CI key (the daily rights-expiry reminders). */
 export async function runDaily(page) {
   const res = await page.context().request.post('/__staging/run-daily', { headers: { 'x-staging-key': KEY } });
