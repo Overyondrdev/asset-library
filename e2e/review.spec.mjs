@@ -559,6 +559,41 @@ test('markers: a light preview without redraws; click opens the thread in the pa
   await page.context().close();
 });
 
+test('the list follows the page being viewed; Back from a comment returns to the same spot in the list', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin, LAPTOP);
+  await open(page);
+  const list = panel(page).locator('[data-rv-list]');
+  await expect(list.locator('[data-gpage="1"]')).toHaveAttribute('aria-current', 'page');
+  // The element that scrolls the list (the list box on a laptop).
+  const scroller = () => list.evaluate((box) => { for (let el = box; el; el = el.parentElement) { if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el === box ? 'box' : 'other'; } return 'none'; });
+  expect(await scroller()).toBe('box');
+  const top = () => list.evaluate((box) => box.scrollTop);
+  // Next page: page 2's comments come to the top of the list and are marked as the page being viewed.
+  await page.getByRole('button', { name: /Next page/ }).first().click();
+  const p2 = list.locator('[data-gpage="2"]');
+  await expect(p2).toHaveAttribute('aria-current', 'page');
+  await expect(list.locator('[data-gpage="1"]')).not.toHaveAttribute('aria-current', 'page');
+  await expect.poll(async () => Math.abs((await p2.boundingBox()).y - (await list.boundingBox()).y), { timeout: 5_000 }).toBeLessThan(40);
+  // Back to page 1: the list goes back to the top.
+  await page.getByRole('button', { name: /Previous page/ }).first().click();
+  await expect(list.locator('[data-gpage="1"]')).toHaveAttribute('aria-current', 'page');
+  await expect.poll(top, { timeout: 5_000 }).toBeLessThan(40);
+  // Scroll part-way down, open a comment there, come Back: the same spot.
+  await list.evaluate((box) => { box.scrollTop = Math.round(box.scrollHeight / 3); });
+  await page.waitForTimeout(200);
+  const before = await top();
+  expect(before).toBeGreaterThan(100);
+  const cardThere = await list.evaluate((box) => { const r = box.getBoundingClientRect(); const c = [...box.querySelectorAll('[data-card]')].find((x) => { const b = x.getBoundingClientRect(); return b.top > r.top + 40 && b.bottom < r.bottom; }); return c && c.getAttribute('data-card'); });
+  expect(cardThere).toBeTruthy();
+  await list.locator(`[data-card="${cardThere}"]`).click();
+  await expect(heading(page)).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  await expect.poll(async () => Math.abs((await top()) - before), { timeout: 5_000 }).toBeLessThan(3);
+  await expect(panel(page).locator(`[data-card="${cardThere}"]`)).toBeFocused();
+  expect(page.errors).toEqual([]);
+  await page.context().close();
+});
+
 test('More: Copy link and the deep link; a v2 comment switches version; Carry forward to v3', async ({ browser }) => {
   const page = await pageAs(browser, P.admin, { permissions: ['clipboard-read', 'clipboard-write'] });
   await open(page);

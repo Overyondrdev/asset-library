@@ -273,6 +273,26 @@ without it belongs to the current version. The asset page, the catalogue and the
 version's pages (`pageVersionOf` / `isCurrentPage` in `src/assets.js`), so a flyer's v1 and v2 pages never mix, and
 *Make current* on an older version brings that version's pages back. The app's own *Upload a new version* makes no
 page images; a new version's pages are added with a one-off script, tagged with their version.
+**Booklets** (Dec 2026): an asset with 4 or more page images, in an even number (a brochure: front cover, spreads, back
+cover), also gets **See it as: Booklet · All pages · Page by page** under its description (`public/js/booklet.js`; Page by page
+scrolls to the review viewer: one page at a time, zoom and comments).
+A full-screen viewer turns the pages like the printed piece (‹ / ›, a click on either half, ← / →, a swipe, or the
+spread labels Front cover · Pages 2–3 … Back cover), and *All pages* shows every spread at once (select one to open it).
+`#brochure` and `#all-pages` on the asset link open it straight away. It uses only the page images the app already
+serves: uploaded HTML viewers are never run (stored-file sandbox). The phone free schools brochure options were added
+with the one-off `scripts/add-brochure-options.mjs --option 6|7|8` (Option 6 Mix, Option 7 Playful, Option 8 School
+newspaper): drafts open for feedback, with the design handoffs' open items in "Don't use it for…", together in the
+curated collection "Phone free schools brochure: design options" (`/collections/phone-free-schools-brochure-design-options`,
+the compare view). On 18 Dec 2026 (owner's request) Options 6, 7 and 8 were archived (owners only, audited `asset.archive`) and
+replaced by the final Option 8 package, `--option 8-final` (asset `brochurepfs8f`, "Phone free schools brochure", a draft
+open for feedback with its six review notes, not in the collection). Its version 2 (18 Dec 2026: page 7's new headline "A partner, not just a
+pouch" and recoloured photo; the other pages unchanged) was added with `scripts/add-flyer-version.mjs --asset brochurepfs8f`,
+and the page 7 composite note in "Don't use it for…" now mentions the recoloured background (audit `asset.edit`). Version 3 (19 Dec 2026) is **Option 8.1**, the requested changes
+(pages 1, 2, 3, 5, 6 and 7: no partner logo zone, a QR code to Harvard's research on page 5, "students and teachers"),
+added the same way, with the details from its handoff (description, review notes, tags `harvard` in and `co-branded` out;
+audit `asset.edit`). The **UK English edition** is its own asset (`--option 8-uk`, `brochurepfs8uk`, with the two extra
+notes on A5 printing and British wording), linked to the US edition as a language variant: both have the family
+`brochure-pfs-option8`, variants *US English* and *UK English*, so each shows the other under *Other versions*.
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
@@ -490,7 +510,10 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **The panel**, built for hundreds of comments: **search**; a segmented control **Open · For me · Waiting · Resolved ·
   All**; filter menus **Round** (this round, a round, all), **Page**, **Person** (incl. *Mine*), **Type**; **Group** by
   page (then *From earlier versions*, *General (no exact spot)*), person or status, or newest first; *Clear*. The list
-  is paged (40, more as you scroll). Brand admins and owners **Select several** and **Assign**, mark **In progress** or
+  is paged (40, more as you scroll). Grouped by page, the list **follows the page being viewed** (owner, 19 Dec 2026):
+  turning the page scrolls that page's comments to the top (the next page with comments if it has none; more of the list
+  is loaded if needed) and marks its heading; never while a thread is open. **← Comments** returns to the same spot in
+  the list the comment was opened from. Brand admins and owners **Select several** and **Assign**, mark **In progress** or
   **Resolve** them at once. The email menu chooses **Each update** or **One daily digest**.
   A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
   is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),

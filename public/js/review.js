@@ -752,7 +752,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const keep = focusKey(box);
     render(box, html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>
       ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
-      ${groups.map((g) => html`<section class="rv-group" aria-label="${g.title || 'Comments'}">${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
+      ${groups.map((g) => html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
       <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}">${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
       ${total > S.limit ? html`<div class="rv-more" data-more-sentinel><button type="button" class="btn sm" data-more-list>Show ${Math.min(PAGE_SIZE, total - S.limit)} more (${total - S.limit} left)</button></div>` : ''}`);
     refocus(box, keep);
@@ -762,6 +762,54 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       moreObserver = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { moreObserver.disconnect(); S.limit += PAGE_SIZE; drawListBody(); } }, { root: box, rootMargin: '120px' });
       moreObserver.observe(sentinel);
     }
+  }
+  // The list follows the page being viewed (owner, 19 Dec 2026): grouped by page, a page change scrolls that page's
+  // comments to the top of the list (the next page with comments if it has none), loading more of the list first if
+  // they are past "Show more". Never while a thread is open, and only on a page change: it doesn't fight scrolling.
+  const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /** The element that actually scrolls the list: the list box, or (narrow screens) the panel or sheet around it. */
+  function listScroller(box) {
+    for (let el = box; el && el !== root.parentNode; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return box;
+  }
+  function snapToPage() {
+    if (S.sel || S.only || S.group !== 'page' || !S.loaded || S.failed) return;
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    const list = listed();
+    const pageOf = (it) => (it.anchor && M.onVersion(it, S.version, current.id) ? it.anchor.page || 1 : 0);
+    const target = Math.min(...list.map(pageOf).filter((pg) => pg >= S.page), Infinity);
+    if (target !== Infinity) {
+      // Every comment of that page in the shown part of the list (it is paged in comment-number order).
+      let last = -1;
+      list.forEach((it, i) => { if (pageOf(it) === target) last = i; });
+      if (last >= S.limit) S.limit = Math.ceil((last + 1) / PAGE_SIZE) * PAGE_SIZE;
+    }
+    drawListBody(); // marks the page being viewed
+    const sec = target === Infinity ? null : $(`[data-gpage="${target}"]`, box);
+    const sc = listScroller(box);
+    const top = sec ? sc.scrollTop + sec.getBoundingClientRect().top - sc.getBoundingClientRect().top - 4 : 0;
+    if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: Math.max(0, top), behavior: reduceMotion() ? 'auto' : 'smooth' }); else sc.scrollTop = Math.max(0, top);
+  }
+  // Back from a comment returns to the same spot in the list (owner, 19 Dec 2026): the list's scroll position (and how
+  // much of it was shown) is kept when a comment is opened from the list, and put back on Back.
+  let listMemory = null;
+  function rememberList() {
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    const sc = listScroller(box);
+    listMemory = { top: sc.scrollTop, inBox: sc === box, limit: S.limit };
+  }
+  function restoreList() {
+    const m = listMemory; listMemory = null;
+    if (!m) return;
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    if (m.limit > S.limit) { S.limit = m.limit; drawListBody(); }
+    const sc = m.inBox ? box : listScroller(box);
+    sc.scrollTop = m.top;
   }
   function card(it, gkey) {
     const n = S.numbers.get(it.id);
@@ -982,6 +1030,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       else if ((it.anchor.page || 1) !== S.page) { S.page = it.anchor.page || 1; buildPanes(); }
     }
     const fresh = S.sel !== id;
+    if (!S.sel) rememberList(); // opened from the list: Back returns to this spot
     S.sel = id;
     if (fresh) { S.thread = null; S.threadError = null; }
     setUrl(id);
@@ -1010,6 +1059,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     setUrl(null);
     drawMarkers();
     drawPanel();
+    restoreList();
     if (!restore) return;
     const back = (selReturn && $(selReturn, root)) || $(`[data-card="${id}"]`, panel);
     selReturn = null;
@@ -1306,7 +1356,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   function setTool(t) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); drawToolbar(); say(`${TOOL_NAME[t]} tool.`); }
   function setMarkup(on) { S.markup = on; drawMarkers(); drawToolbar(); say(on ? 'Comments shown on the asset.' : 'Comments hidden: a clean view of the asset.'); }
-  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); say(`Page ${n} of ${max}.`); }
+  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); snapToPage(); say(`Page ${n} of ${max}.`); }
   function setCompare(on) { if (!S.compareWith) return; S.compare = on; buildPanes(); drawPanel(); say(on ? `Comparing v${vOf(S.compareWith).version} with v${vOf(S.version).version}.` : 'Compare off.'); }
   function setPanel(on, { focus = true } = {}) {
     S.panel = on;

@@ -468,15 +468,19 @@ export async function upgradeIfNeeded(db, { version = SCHEMA_VERSION, tries = 3,
   return { applied: true, version };
 }
 
-let ready = null;
+// Remember only that the schema is done, never the promise: a promise made in one request can't be awaited by
+// another once the first request ends (workerd: "This promise was created by a request that has since ended"), so
+// a shared promise failed every request waiting on it whenever the first one was cancelled (17 Dec 2026).
+let ready = false;
 /**
  * Once per isolate: read the stored schema version and, only if it is older than SCHEMA_VERSION, create missing
- * tables/columns and seed the guidelines. Concurrent first requests share one promise; two isolates upgrading at once
+ * tables/columns and seed the guidelines. Two requests or isolates upgrading at once
  * is safe (every statement is idempotent, a duplicate column is ignored, the version only goes up).
  */
-export function ensureSchema(db) {
-  if (!ready) ready = upgradeIfNeeded(db).catch((e) => { ready = null; throw e; });
-  return ready;
+export async function ensureSchema(db) {
+  if (ready) return;
+  await upgradeIfNeeded(db);
+  ready = true;
 }
 /**
  * For ordinary requests: the schema already exists in production, so a failed check must not take the site down.
@@ -486,4 +490,4 @@ export async function ensureSchemaSoft(db) {
   try { await ensureSchema(db); } catch (e) { console.error('schema check failed; serving anyway', e); }
 }
 /** For tests: forget that the schema was applied in this isolate (each test uses a fresh database). */
-export function resetSchemaCache() { ready = null; }
+export function resetSchemaCache() { ready = false; }
