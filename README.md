@@ -294,6 +294,16 @@ audit `asset.edit`). The **UK English edition** is its own asset (`--option 8-uk
 notes on A5 printing and British wording), linked to the US edition as a language variant: both have the family
 `brochure-pfs-option8`, variants *US English* and *UK English*, so each shows the other under *Other versions*.
 
+**Decks** (owner, 21 Dec 2026: *"a slide by slide view and a see all slides view which can be clicked on and then
+commented on"*): a deck-type asset with 2 or more page images gets **See it as: Slide by slide · All slides** under its
+description (`public/js/slides.js`). *Slide by slide* is the review viewer (one slide at a time, ‹ / ›, zoom, click to
+comment); *All slides* shows every slide in order with its number and its open comment count, and choosing one opens
+it in the viewer, ready to comment. `#all-slides` and `#slide-<n>` on the asset link open them straight away. For decks
+the viewer says Slide instead of Page (toolbar, filter, comment labels). The **Yondr Education Pitch Deck**
+(`deckedupitch`, the Deck Builder's published template, version 2, rep-only guide slides left out) was added on 21 Dec
+2026 with the one-off `scripts/add-deck-review.mjs` as a draft open for feedback: its 34 slides were rendered by the
+Deck Builder's own renderer with the brand fonts (the images and the licensed fonts are not in this repository).
+
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
 and preview made like the upload page's WebP ones, page images, tags, the curated collection "US Education flyer: new

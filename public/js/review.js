@@ -85,6 +85,8 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  */
 export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status } = {}) {
   const a = d.asset;
+  // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
+  const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
   const versions = (d.review && d.review.versions) || [];
   const current = versions.find((v) => v.current) || versions[0];
   if (!current) return null;
@@ -491,7 +493,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   async function startComment(pane, gest) {
     if (!writable() && !S.placing) return;
     const v = vOf(pane.vid); const pg = v.pages[S.page - 1];
-    const anchor = M.anchorFor(gest, { asset: a.id, page: S.page, version: pane.vid, ar: pane.iw / pane.ih, label: pg.label || `Page ${S.page}` });
+    const anchor = M.anchorFor(gest, { asset: a.id, page: S.page, version: pane.vid, ar: pane.iw / pane.ih, label: pg.label || `${U} ${S.page}` });
     if (S.placing) { placeGeneral(S.placing, anchor); return; }
     if (S.draft && !(await discardDraft({ ask: true }))) return;
     dismissHint();
@@ -687,7 +689,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const any = S.q || S.person || S.fPage || S.fType || (S.fRound !== 'here' && rounds.length) || S.group !== 'page';
     return html`<div class="rv-fbar" role="group" aria-label="Filter and group">
       ${rounds.length ? dd('fround', { label: S.fRound === 'here' ? 'This round' : S.fRound === 'all' ? 'All rounds' : `Round ${S.fRound}`, aria: 'Round', items: [['here', 'This round'], ...[...rounds].reverse().map((r) => [String(r.number), `Round ${r.number}${r.current ? ' (current)' : ''}`]), ['all', 'All rounds']], value: S.fRound, onPick: (v) => setF('fRound', v), cls: S.fRound !== 'here' ? 'is-set' : '' }) : ''}
-      ${pages > 1 ? dd('fpage', { label: S.fPage ? `Page ${S.fPage}` : 'Any page', aria: 'Page', items: [['', 'Any page'], ...Array.from({ length: pages }, (_, i) => [String(i + 1), `Page ${i + 1}`])], value: S.fPage, onPick: (v) => setF('fPage', v), cls: S.fPage ? 'is-set' : '' }) : ''}
+      ${pages > 1 ? dd('fpage', { label: S.fPage ? `${U} ${S.fPage}` : `Any ${u}`, aria: U, items: [['', `Any ${u}`], ...Array.from({ length: pages }, (_, i) => [String(i + 1), `${U} ${i + 1}`])], value: S.fPage, onPick: (v) => setF('fPage', v), cls: S.fPage ? 'is-set' : '' }) : ''}
       ${dd('fperson', { label: S.person === '@me' ? 'Mine' : S.person ? nameOf(S.person) : 'Anyone', aria: 'Person', items: [['', 'Anyone'], ['@me', 'Mine'], ...people.filter((p) => p.name !== 'You').map((p) => [p.name, `${nameOf(p.name)} (${p.n})`])], value: S.person, onPick: (v) => setF('person', v), cls: S.person ? 'is-set' : '' })}
       ${types.length > 1 ? dd('ftype', { label: S.fType ? M.KIND_LABEL[S.fType] || S.fType : 'Any type', aria: 'Type', items: [['', 'Any type'], ...types.map((t) => [t, M.KIND_LABEL[t] || t])], value: S.fType, onPick: (v) => setF('fType', v), cls: S.fType ? 'is-set' : '' }) : ''}
       ${dd('group', { label: `Group: ${(M.GROUPS.find(([k]) => k === S.group) || [])[1] || 'Page'}`, aria: 'Group by', items: [...M.GROUPS, ['newest', 'Newest first']], value: S.group, onPick: (v) => setF('group', v), cls: S.group !== 'page' ? 'is-set' : '' })}
@@ -1306,9 +1308,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-tg rv-zoom" role="group" aria-label="Zoom">${tb('data-zoom="out"', 'Zoom out', '−', I.minus)}
         ${dd('zoom', { label: `${pct}%`, aria: `Zoom ${pct}%: choose a zoom level`, items: ZOOMS, value: zoomValue(), onPick: setZoom, up: true, dark: true, cls: 'rv-pct' })}
         ${tb('data-zoom="in"', 'Zoom in', '+', I.plus)}</div>
-      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="Page"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous page ([)" title="Previous page ([)"${S.page <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
-        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">Page </span>${S.page} / ${n}</span>
-        <button type="button" class="rv-tb" data-page="1" aria-label="Next page (])" title="Next page (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
+      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="${U}"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous ${u} ([)" title="Previous ${u} ([)"${S.page <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
+        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">${U} </span>${S.page} / ${n}</span>
+        <button type="button" class="rv-tb" data-page="1" aria-label="Next ${u} (])" title="Next ${u} (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
       <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
       ${S.version !== current.id ? html`<div class="rv-tg rv-vchip-g"><span class="rv-vchip">Viewing v${vOf(S.version).version} · <button type="button" class="rv-vchip-back" data-back-current>Back to current</button></span></div>` : ''}
       <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}</div>
@@ -1356,7 +1358,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   function setTool(t) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); drawToolbar(); say(`${TOOL_NAME[t]} tool.`); }
   function setMarkup(on) { S.markup = on; drawMarkers(); drawToolbar(); say(on ? 'Comments shown on the asset.' : 'Comments hidden: a clean view of the asset.'); }
-  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); snapToPage(); say(`Page ${n} of ${max}.`); }
+  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); snapToPage(); say(`${U} ${n} of ${max}.`); }
   function setCompare(on) { if (!S.compareWith) return; S.compare = on; buildPanes(); drawPanel(); say(on ? `Comparing v${vOf(S.compareWith).version} with v${vOf(S.version).version}.` : 'Compare off.'); }
   function setPanel(on, { focus = true } = {}) {
     S.panel = on;
@@ -1652,5 +1654,13 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     },
     state: S,
     reload,
+    /** Show page (slide) n, 1-based (the deck's All slides view). */
+    goPage: (n) => goPage(n),
+    /** Open comments per page on the current version: Map page → count. */
+    pageCounts() {
+      const m = new Map();
+      for (const it of S.items) if (it.anchor && M.onVersion(it, current.id, current.id) && M.isOpen(it)) { const p = it.anchor.page || 1; m.set(p, (m.get(p) || 0) + 1); }
+      return m;
+    },
   };
 }
