@@ -1240,3 +1240,17 @@ dialog.booklet .icon-btn:hover { background: #3a3a36; }
 /* Your profile (/me): Email settings in place under who you are (public/js/notifications.js emailSettingsPanel). */
 .me-email { margin: 0 0 28px; max-width: 720px; }
 .me-email > .muted { margin: 4px 0 12px; }
+
+/* All slides (decks, js/slides.js): every slide in order; choose one to comment on it in the review viewer */
+dialog.slides-all { width: min(1200px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); }
+dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px 22px; }
+.sl-help { margin: 0; color: var(--muted, #5b5b52); }
+.sl-grid { list-style: none; margin: 0; padding: 2px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); overflow: auto; max-height: calc(100dvh - 170px); }
+.sl-tile { display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+.sl-tile img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; border: 1px solid var(--stone); background: var(--white); transition: box-shadow .15s, border-color .15s; }
+.sl-tile:hover img, .sl-tile:focus-visible img { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
+.sl-tile:focus-visible { outline: none; }
+.sl-tile.is-current img { border-color: var(--ink); }
+.sl-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.sl-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--ink); color: var(--white); font-size: 11px; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .sl-tile img { transition: none; } }

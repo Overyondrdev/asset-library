@@ -16,6 +16,7 @@ import {
 import { reviewVersionsFor } from './review-surface.js';
 import { mountReview } from './review.js';
 import { isBooklet, openBooklet } from './booklet.js';
+import { isDeck, openSlides } from './slides.js';
 import { assetPath, VERTICALS } from './verticals.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
@@ -51,7 +52,10 @@ export async function assetView(main, id) {
   const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
         ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
-        ${isBooklet(d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="bk-open-h"><span class="bk-open-h" id="bk-open-h">See it as</span>
+        ${isDeck(a, d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="sl-open-h"><span class="bk-open-h" id="sl-open-h">See it as</span>
+          <button type="button" class="bk-opt" data-slides="one"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/></svg><span><b>Slide by slide</b><small>One slide at a time, zoom and comment</small></span></button>
+          <button type="button" class="bk-opt" data-slides="all"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/><path d="M3 20h18"/></svg><span><b>All slides</b><small>Every slide at once; choose one to comment</small></span></button>
+        </div>` : isBooklet(d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="bk-open-h"><span class="bk-open-h" id="bk-open-h">See it as</span>
           <button type="button" class="bk-opt" data-booklet="book">${ICON.book}<span><b>Booklet</b><small>Turn the pages like the printed piece</small></span></button>
           <button type="button" class="bk-opt" data-booklet="all"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span><b>All pages</b><small>Every spread in one view</small></span></button>
           <button type="button" class="bk-opt" data-booklet="pages"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span><b>Page by page</b><small>One page at a time, zoom and comment</small></span></button>
@@ -125,7 +129,30 @@ export async function assetView(main, id) {
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
   // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
   // (js/booklet.js); #brochure and #all-pages open it straight away, and the address follows the view.
-  if (isBooklet(d.pages)) {
+  // Decks (js/slides.js): Slide by slide is the review viewer below; All slides shows every slide, and choosing one opens
+  // it in the viewer to comment. #all-slides opens it straight away; #slide-<n> opens a slide.
+  if (isDeck(a, d.pages) && rv) {
+    const n = d.pages.length;
+    const slides = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, slide ${i + 1} of ${n}` }));
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const toViewer = (k) => {
+      if (k) rv.goPage(k);
+      const host = $('[data-rv-host]', root);
+      if (!host) return;
+      host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      const f = host.querySelector('[tabindex="0"], button');
+      if (f) f.focus({ preventScroll: true });
+      try { history.replaceState(history.state, '', `${location.pathname}${location.search}${k ? `#slide-${k}` : ''}`); } catch { /* ignore */ }
+    };
+    const all = () => {
+      try { history.replaceState(history.state, '', `${location.pathname}${location.search}#all-slides`); } catch { /* ignore */ }
+      openSlides({ title: a.title, slides, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k) });
+    };
+    $$('[data-slides]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.slides === 'all' ? all() : toViewer(rv.state.page))));
+    const m = /^#slide-(\d+)$/.exec(location.hash);
+    if (location.hash === '#all-slides') requestAnimationFrame(all);
+    else if (m && +m[1] >= 1 && +m[1] <= n) requestAnimationFrame(() => toViewer(+m[1]));
+  } else if (isBooklet(d.pages)) {
     const n = d.pages.length;
     const pages = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, page ${i + 1} of ${n}`, width: p.width, height: p.height }));
     const hashFor = { book: '#brochure', all: '#all-pages' };
