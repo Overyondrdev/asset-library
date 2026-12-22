@@ -9,7 +9,7 @@
 // slide-1.jpg … slide-N.jpg (1920 × 1080 px, rendered by the Deck Builder's renderer with the brand fonts).
 //
 //   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/add-deck-review.mjs --dir <slides> --staging
-//   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/add-deck-review.mjs --dir <slides> --remote
+//   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/add-deck-review.mjs --dir <slides> --remote [--deck pitch|review]
 //   node scripts/add-deck-review.mjs --dir <slides> --dry-run | --local
 // A PDF is made from the slide images (one 16:9 page each); like every draft, nothing of it downloads until published.
 //
@@ -44,21 +44,53 @@ const SLIDES = readdirSync(DIR).filter((f) => /^slide-\d+\.jpg$/.test(f)).length
 if (SLIDES < 2) { console.error(`No slides in ${DIR}`); process.exit(1); }
 for (let p = 1; p <= SLIDES; p++) if (!existsSync(join(DIR, `slide-${p}.jpg`))) { console.error(`Missing slide-${p}.jpg`); process.exit(1); }
 
-const ID = 'deckedupitch';
-const SEED = 'add-deck-edu-pitch';
-const STEM = 'yondr-education-pitch-deck';
-const TITLE = 'Yondr Education Pitch Deck';
-const DESCRIPTION = `The Education pitch deck as it stands in the Deck Builder (the published template, December 2026): ${SLIDES} slides, `
-  + 'from "Be Here Now." through discovery, what a phone free school gives back, implementation and support, to "Thank you!". '
-  + 'The rep-only guide slides are left out. Draft for review: see it slide by slide or all slides at once, choose a slide and '
-  + 'click on it to comment.';
-const USE_WHEN = 'Reviewing the deck\'s story, design and wording, and commenting on any slide';
-const DONT_USE = [
-  'Presenting or sending from these images: sellers build their deck in the Deck Builder, where the audience details are filled in',
-  'Reading the bracketed placeholders ([INSERT XX: …], [School], [State Name], XXXXXXXX) as final copy: the Deck Builder fills or flags them for each audience',
-].join('\n');
-const TAGS = ['deck', 'pitch deck', 'education', 'k-12', 'schools', 'phone free', 'sales', 'be here now', 'design review'];
-const OUT = join(ROOT, '.seed', 'deck-edu-pitch');
+// The decks this script adds (--deck, default "pitch").
+const DECKS = {
+  // The Education pitch deck (21 Dec 2026).
+  pitch: {
+    id: 'deckedupitch', seed: 'add-deck-edu-pitch', stem: 'yondr-education-pitch-deck', out: 'deck-edu-pitch',
+    title: 'Yondr Education Pitch Deck',
+    description: `The Education pitch deck as it stands in the Deck Builder (the published template, December 2026): ${SLIDES} slides, `
+      + 'from "Be Here Now." through discovery, what a phone free school gives back, implementation and support, to "Thank you!". '
+      + 'The rep-only guide slides are left out. Draft for review: see it slide by slide or all slides at once, choose a slide and '
+      + 'click on it to comment.',
+    useWhen: 'Reviewing the deck\'s story, design and wording, and commenting on any slide',
+    dont: [
+      'Presenting or sending from these images: sellers build their deck in the Deck Builder, where the audience details are filled in',
+      'Reading the bracketed placeholders ([INSERT XX: …], [School], [State Name], XXXXXXXX) as final copy: the Deck Builder fills or flags them for each audience',
+    ],
+    tags: ['deck', 'pitch deck', 'education', 'k-12', 'schools', 'phone free', 'sales', 'be here now', 'design review'],
+    version: 'Deck Builder template, version 2 (December 2026)', note: 'Deck Builder template version 2, December 2026, for review', sort: 1,
+  },
+  // The stakeholder feedback review of the pitch deck (owner, 22 Dec 2026: "Add this deck for separate review"): its own
+  // asset, so its comments stay apart from the pitch deck's.
+  review: {
+    id: 'deckedureview', seed: 'add-deck-edu-review', stem: 'yondr-education-pitch-deck-feedback-review', out: 'deck-edu-review',
+    title: 'Yondr Education Pitch Deck: feedback review',
+    description: `Stakeholder feedback on the Education pitch deck and what changed (review of 21 December 2026): ${SLIDES} slides. `
+      + 'The changes made, each with the feedback, what changed and the slide before and after; the slides waiting on more input, '
+      + 'each with its comment and a question for the team; and four small fixes to confirm. Draft for review: see it slide by '
+      + 'slide or all slides at once, choose a slide and click on it to comment.',
+    useWhen: 'Answering the open questions and confirming the changes to the Education pitch deck',
+    dont: [
+      'Sharing outside Yondr: it quotes internal feedback and names colleagues',
+      'Using its before and after slides as the deck: the pitch deck itself is its own asset (Yondr Education Pitch Deck)',
+    ],
+    tags: ['deck', 'pitch deck', 'education', 'feedback', 'review', 'internal'],
+    version: 'Feedback review, 21 December 2026', note: 'Feedback review of 21 December 2026, for comments', sort: 2,
+  },
+};
+const D = DECKS[opt('--deck') || 'pitch'];
+if (!D) { console.error(`Unknown --deck (${Object.keys(DECKS).join(', ')})`); process.exit(1); }
+const ID = D.id;
+const SEED = D.seed;
+const STEM = D.stem;
+const TITLE = D.title;
+const DESCRIPTION = D.description;
+const USE_WHEN = D.useWhen;
+const DONT_USE = D.dont.join('\n');
+const TAGS = D.tags;
+const OUT = join(ROOT, '.seed', D.out);
 mkdirSync(OUT, { recursive: true });
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -106,15 +138,15 @@ const vid = `v${ID}`;
 insert('assets', {
   id: ID, type: 'deck', title: TITLE, description: DESCRIPTION, status: 'draft', feedback_open: 1, family: null, variant: null,
   current_version_id: vid, use_when: USE_WHEN, dont_use: DONT_USE, best_on: '[]', colors: '[]', color_names: '',
-  meta: JSON.stringify({ pages: SLIDES, format: `16:9, ${SLIDES} slides`, version: 'Deck Builder template, version 2 (December 2026)', owner: 'Yondr marketing' }),
+  meta: JSON.stringify({ pages: SLIDES, format: `16:9, ${SLIDES} slides`, version: D.version, owner: 'Yondr marketing' }),
   verticals: JSON.stringify(['education']), orientation: 'landscape', width, height,
-  format: 'application/pdf', is_vector: 0, has_alpha: 0, sha256: sha(pdf), featured: 0, sort: 1,
+  format: 'application/pdf', is_vector: 0, has_alpha: 0, sha256: sha(pdf), featured: 0, sort: D.sort,
   created_by: BY, created_at: NOW, updated_by: BY, updated_at: NOW,
 });
 insert('asset_versions', {
   id: vid, asset_id: ID, version: 1, original_key: up.original.key, original_name: up.original.name, original_type: 'application/pdf',
   original_size: pdf.length, preview_key: up.preview.key, thumb_key: up.thumb.key, width, height, sha256: sha(pdf),
-  note: 'Deck Builder template version 2, December 2026, for review', created_by: BY, created_at: NOW,
+  note: D.note, created_by: BY, created_at: NOW,
 });
 for (let p = 1; p <= SLIDES; p++) {
   const u = p === 1 ? up.preview : up[`page${p}`];
@@ -126,7 +158,7 @@ auditOnce('asset.create', ID, { title: TITLE, type: 'deck', status: 'draft', not
 auditOnce('asset.feedback_open', ID, {});
 console.log(`${ID}: ${TITLE} · ${SLIDES} slides · ${width}×${height} · PDF ${(pdf.length / 1048576).toFixed(2)} MB`);
 
-const sqlFile = join(OUT, `add-deck-edu-pitch${STAGING ? '-staging' : ''}.sql`);
+const sqlFile = join(OUT, `add-${D.out}${STAGING ? '-staging' : ''}.sql`);
 writeFileSync(sqlFile, `${sql.join('\n')}\n`);
 console.log(`${sql.length} statements, ${objects.length} files → ${sqlFile}`);
 if (DRY) { console.log('dry run: nothing written'); process.exit(0); }
