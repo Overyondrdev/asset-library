@@ -707,17 +707,17 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
       <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
       <div data-fbar>${filterBar()}</div>
-      ${S.canManage && !S.frozen ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
+      ${canGroup() ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
           <span class="small"><b data-picked-n>${S.picked.size}</b> selected</span>
           <button type="button" class="link small" data-pick-all>Select all shown</button>
           <span class="rv-grow"></span>
-          <div class="menu"><button type="button" class="vbtn rv-ddb" data-bulk-assign aria-expanded="false"${S.picked.size ? '' : ' disabled'}>${raw(I.person)}<span>Assign</span></button></div>
-          <button type="button" class="btn sm" data-bulk="in_progress"${S.picked.size ? '' : ' disabled'}>In progress</button>
+          ${S.canManage ? html`<div class="menu"><button type="button" class="vbtn rv-ddb" data-bulk-assign aria-expanded="false"${S.picked.size ? '' : ' disabled'}>${raw(I.person)}<span>Assign</span></button></div>
+          <button type="button" class="btn sm" data-bulk="in_progress"${S.picked.size ? '' : ' disabled'}>In progress</button>` : ''}
           <button type="button" class="btn sm primary" data-bulk="done"${S.picked.size ? '' : ' disabled'}>${raw(I.check)} Resolve</button>
           <button type="button" class="btn sm ghost" data-bulk-off>Cancel</button></div>
           <form class="rv-inline" data-bulk-assign-form hidden novalidate><label class="small" for="rv-bulk-to">Assign the selected comments to</label>
             <div class="rv-inline-row"><input id="rv-bulk-to" class="input" type="email" data-people autocomplete="off" placeholder="Start typing a name" /><button type="button" class="btn sm ghost" data-bulk-assign-cancel>Cancel</button></div></form>`
-        : html`<button type="button" class="link small rv-bulk-on" data-bulk-on>${raw(I.select)} Select several</button>`}</div>` : ''}
+        : html`<button type="button" class="btn sm ghost rv-bulk-on" data-bulk-on>${raw(I.select)} Select to resolve several</button>${shownOpen().length > 1 ? html`<button type="button" class="btn sm ghost" data-resolve-shown>${raw(I.check)} Resolve all ${shownOpen().length} shown</button>` : ''}`}</div>` : ''}
       <div class="rv-list" data-rv-list></div>
     </div>`);
     drawListBody();
@@ -755,7 +755,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     render(box, html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>
       ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
       ${groups.map((g) => html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
-      <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}">${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
+      <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}${!S.bulk && quickCan(it) ? ' rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
       ${total > S.limit ? html`<div class="rv-more" data-more-sentinel><button type="button" class="btn sm" data-more-list>Show ${Math.min(PAGE_SIZE, total - S.limit)} more (${total - S.limit} left)</button></div>` : ''}`);
     refocus(box, keep);
     if (moreObserver) moreObserver.disconnect();
@@ -822,19 +822,32 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <span class="rv-card-meta small">${cardChip(it)}${it.assignee_person ? html`<span class="rv-card-as">${avatar(it.assignee_person, 'xs')} ${it.assigned_to_me ? 'You' : nameOf(it.assignee_person.name)}</span>` : ''}${it.reactions && it.reactions.agree ? html`<span>${raw(I.up)} ${it.reactions.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}${gkey === 'earlier' && it.anchor.version ? html`<span>v${ver(it.anchor.version)}</span>` : ''}${(it.carried || []).includes(S.version) ? html`<span>from v${ver(it.anchor.version)}</span>` : ''}</span>
     </button>`;
   }
-  /** Bulk actions (Brand admins and owners): one call per comment, a few at a time; the result in one line. */
-  async function bulk(label, fn) {
-    const ids = [...S.picked];
+  /** Can this person resolve this comment from the list (owner, 22 Dec 2026: without opening it)? The server decides. */
+  function quickCan(it) { return S.loaded && !S.frozen && M.isOpen(it) && (S.canManage || !!it.assigned_to_me || !!it.mine); }
+  /** Open comments shown now that this person can resolve ("Resolve all shown"). */
+  function shownOpen() { return listed().filter(quickCan); }
+  /** Group actions: managers for everything; anyone for resolving the comments they may resolve. */
+  function canGroup() { return S.loaded && !S.frozen && (S.canManage || S.items.some(quickCan)); }
+  /**
+   * Bulk actions: one call per comment, a few at a time; the result in one line. `ids` defaults to the picked ones.
+   * Resolving offers Undo (owner, 22 Dec 2026: group resolve), which reopens exactly the ones it resolved.
+   */
+  async function bulk(label, fn, ids = [...S.picked], { undo = null } = {}) {
     if (!ids.length) return;
     let ok = 0; let skipped = 0;
+    const done = [];
     const queue = [...ids];
-    const work = async () => { while (queue.length) { const id = queue.shift(); try { await fn(id); ok++; } catch { skipped++; } } };
+    const work = async () => { while (queue.length) { const id = queue.shift(); try { await fn(id); ok++; done.push(id); } catch { skipped++; } } };
     await Promise.all([work(), work(), work(), work()]);
     S.picked.clear();
+    if (S.bulk && undo) S.bulk = false;
     await reload({ quiet: true }).catch(() => {});
     const msg = `${label} ${plural(ok, 'comment')}${skipped ? ` (${skipped} skipped: not allowed or already so)` : ''}.`;
-    say(msg); toast(msg);
+    say(msg);
+    toast(msg, undo && done.length ? { action: 'Undo', ms: 9000, onAction: () => bulk('Reopened', undo, done) } : {});
   }
+  const resolveOne = (id) => API.state(id, { state: 'done' });
+  const reopenOne = (id) => API.state(id, { state: 'open' });
 
   // ---- the thread view
   function drawThreadView() {
@@ -1106,7 +1119,24 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (t.closest('[data-bulk-off]')) { S.bulk = false; S.picked.clear(); drawPanel(); $('[data-bulk-on]', panel)?.focus(); return; }
     if (t.closest('[data-pick-all]')) { listed().slice(0, S.limit).forEach((x) => S.picked.add(x.id)); drawPanel(); $('[data-pick-all]', panel)?.focus(); return; }
     const bk = t.closest('[data-bulk]');
-    if (bk) { const st = bk.dataset.bulk; await bulk(st === 'done' ? 'Resolved' : 'Marked in progress', (id) => API.state(id, { state: st })); return; }
+    if (bk) { const st = bk.dataset.bulk; await bulk(st === 'done' ? 'Resolved' : 'Marked in progress', (id) => API.state(id, { state: st }), [...S.picked], { undo: st === 'done' ? reopenOne : null }); return; }
+    const qr = t.closest('[data-quick-resolve]');
+    if (qr) {
+      // Resolve from the list, without opening the comment; focus moves to the next row's button (or the list).
+      const id = qr.dataset.quickResolve;
+      const next = qr.closest('li')?.nextElementSibling?.querySelector('[data-quick-resolve], [data-card]');
+      const nextKey = next ? (next.dataset.quickResolve ? `[data-quick-resolve="${next.dataset.quickResolve}"]` : `[data-card="${next.dataset.card}"]`) : null;
+      qr.disabled = true;
+      await bulk('Resolved', resolveOne, [id], { undo: reopenOne });
+      ($(nextKey || '[data-rv-list]', panel) || $('[data-rv-list]', panel))?.focus?.();
+      return;
+    }
+    if (t.closest('[data-resolve-shown]')) {
+      const ids = shownOpen().map((x) => x.id);
+      if (ids.length > 3 && !(await confirmDialog(`Resolve all ${ids.length} comments shown?`, 'Only the comments that match the current filters. You can undo it straight after.', { ok: `Resolve ${ids.length}` }))) return;
+      await bulk('Resolved', resolveOne, ids, { undo: reopenOne });
+      return;
+    }
     if (t.closest('[data-bulk-assign]')) { const f2 = $('[data-bulk-assign-form]', panel); f2.hidden = !f2.hidden; t.closest('[data-bulk-assign]').setAttribute('aria-expanded', String(!f2.hidden)); if (!f2.hidden) $('input', f2).focus(); return; }
     if (t.closest('[data-bulk-assign-cancel]')) { $('[data-bulk-assign-form]', panel).hidden = true; $('[data-bulk-assign]', panel)?.focus(); return; }
     if (t.closest('[data-rv-retry]')) { reload(); return; }

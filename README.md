@@ -580,6 +580,13 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
+- **Resolve without opening, and in groups** (owner, 22 Dec 2026: *"resolve comments … without having to click on the
+  specific feedback. I also need a group resolve"*): each open comment you may resolve (Brand admins and owners: any;
+  others: their own and those assigned to them; the feedback tool decides) has a round ✓ on its row in the list.
+  **Select to resolve several** ticks comments and resolves them together (Assign and In progress stay for Brand
+  admins and owners), and **Resolve all N shown** resolves every comment the current filters show (confirmed when more
+  than three). Each offers **Undo**, which reopens exactly the comments it resolved. One call per comment to the
+  feedback tool's existing `POST /api/feedback/:id/state` (no change there).
 - **Comments are handled by people** (the code-oriented Implement / Later / Deny / Reject stay for site feedback):
   **Assign to…** (directory picker; Brand admins and owners; the person is emailed and sees *Assigned to you* and the
   **For me** filter), states **Open → In progress → Resolved**, or **Won't change** with a reason the author sees. The
