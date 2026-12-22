@@ -127,8 +127,10 @@ export async function assetView(main, id) {
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
   // A deck's speaker notes (owner, 22 Dec 2026): under the viewer, for the slide being shown.
   const notesBody = $('[data-sl-notes-body]', root);
-  const showNotes = ({ page, total, notes }) => {
+  const showNotes = ({ page, total, notes, anyNotes }) => {
     if (!notesBody) return;
+    // Only a version whose slides carry notes shows the box (a later export may have none).
+    notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
     render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
   };
   const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes }) : null;
