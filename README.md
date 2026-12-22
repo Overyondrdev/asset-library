@@ -293,6 +293,12 @@ added the same way, with the details from its handoff (description, review notes
 audit `asset.edit`). The **UK English edition** is its own asset (`--option 8-uk`, `brochurepfs8uk`, with the two extra
 notes on A5 printing and British wording), linked to the US edition as a language variant: both have the family
 `brochure-pfs-option8`, variants *US English* and *UK English*, so each shows the other under *Other versions*.
+On 22 Dec 2026 (owner's request) the UK edition was replaced by the package with **UK school photos**, its own asset
+(`--option 8-uk-photos`, `brochurepfs8uk2`, same family and variant, so it pairs with the US edition), and the earlier
+`brochurepfs8uk` was archived (audited `asset.archive`; Restore brings it back). Its photos on pages 1, 2, 3, 4 and 6 are
+unlicensed stock comps: it stays a draft, internal only, with that blocker first in "Don't use it for…". The package's
+HTML viewer was not uploaded (the library never runs uploaded HTML; the booklet viewer does the same from the page
+images).
 
 **Decks** (owner, 21 Dec 2026: *"a slide by slide view and a see all slides view which can be clicked on and then
 commented on"*): a deck-type asset with 2 or more page images gets **See it as: Slide by slide · All slides** under its
