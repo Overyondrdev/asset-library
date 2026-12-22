@@ -312,10 +312,11 @@ Deck Builder's own renderer with the brand fonts (the images and the licensed fo
 Drive, rep-only guide and section-divider slides included) was added with `scripts/add-flyer-version.mjs --asset
 deckedupitch --label Slide` (`--label` names a deck's page images "Slide n"). Version 3 (22 Dec 2026, "with speaker notes-tk3", 42 slides) was added with
 `scripts/add-deck-version.mjs`: each page of that PDF is a slide with a "Speaker notes" strip under it, so the slides
-were cut out as the page images and the notes (on 5 slides) read from the strips into `asset_files.meta.notes`.
+were cut out as the page images and the notes (on 5 slides) read from the strips into `asset_files.meta.notes`. Version 4
+(22 Dec 2026, "tk4", 51 slides, no speaker notes) was added with `scripts/add-flyer-version.mjs --label Slide`.
 **Speaker notes** (owner, 22 Dec 2026: *"Include areas in the presentation that show the speaker notes"*): a deck
 whose slides carry notes shows a **Speaker notes** box under the viewer for the slide being shown ("No speaker notes
-on this slide" otherwise; the review viewer reports the page with `onPage`), and All slides marks the slides that have
+on this slide" otherwise; hidden for a version with no notes at all; the review viewer reports the page with `onPage`), and All slides marks the slides that have
 notes. The asset API returns `notes` on those pages.
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design

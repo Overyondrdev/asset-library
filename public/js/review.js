@@ -172,7 +172,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     S.view = null;
     layout(true);
     // The page (slide) now shown, for the page around the viewer (a deck's speaker notes, README "Decks").
-    try { const v = vOf(S.version); onPage({ page: S.page, total: v.pages.length, notes: (v.pages[S.page - 1] || {}).notes || '', current: !!v.current, version: v.version }); } catch { /* never breaks the viewer */ }
+    try { const v = vOf(S.version); onPage({ page: S.page, total: v.pages.length, notes: (v.pages[S.page - 1] || {}).notes || '', anyNotes: v.pages.some((x) => x.notes), current: !!v.current, version: v.version }); } catch { /* never breaks the viewer */ }
   }
 
   // ------------------------------------------------------------------ zoom (owner, 8 Dec 2026: "The 100% button doesn't do anything")
