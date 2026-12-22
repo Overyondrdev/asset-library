@@ -9,7 +9,8 @@
 //
 //   CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… node scripts/add-flyer-version.mjs --file <pdf> [--name <name.pdf>] --remote
 //   node scripts/add-flyer-version.mjs --file <pdf> --dry-run          (renders and writes the SQL only)
-//   Options: --asset <id> (default usedufly1), --note <text> (default "Option 1, version 2").
+//   Options: --asset <id> (default usedufly1), --note <text> (default "Option 1, version 2"), --label Slide (a deck's
+//   pages are labelled "Slide 1" …; default "Page").
 //
 // It writes what Manage asset → Upload a new version writes (src/assets.js newVersion), plus page images, with the
 // seed's identity ("system (seed)", as scripts/add-flyer-options.mjs):
@@ -37,6 +38,7 @@ const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : nu
 const FILE = opt('--file');
 const ASSET = opt('--asset') || 'usedufly1';
 const NOTE = opt('--note') || 'Option 1, version 2';
+const LABEL = opt('--label') || 'Page'; // what each page image is called: "Slide" for a deck (README "Decks")
 const STAGING = args.includes('--staging');
 const REMOTE = args.includes('--remote') || STAGING;
 const DRY = args.includes('--dry-run') || !REMOTE;
@@ -117,7 +119,7 @@ insert('asset_versions', {
 });
 previews.forEach((p, i) => {
   const u = i === 0 ? up.preview : up[`page${i + 1}`];
-  insert('asset_files', { id: `${ASSET}v${nextNo}p${i + 1}`, asset_id: ASSET, kind: 'page', label: `Page ${i + 1}`, key: u.key, name: u.name, type: 'image/webp', size: u.size, meta: JSON.stringify({ page: i + 1, width: p.width, height: p.height, version: VID }), sort: i + 1, created_by: BY, created_at: NOW });
+  insert('asset_files', { id: `${ASSET}v${nextNo}p${i + 1}`, asset_id: ASSET, kind: 'page', label: `${LABEL} ${i + 1}`, key: u.key, name: u.name, type: 'image/webp', size: u.size, meta: JSON.stringify({ page: i + 1, width: p.width, height: p.height, version: VID }), sort: i + 1, created_by: BY, created_at: NOW });
 });
 // 3. Make it current, as restoreVersion does; only while the version it replaces is still current.
 sql.push(`UPDATE assets SET current_version_id = ${q(VID)}, width = ${width}, height = ${height}, format = 'application/pdf', orientation = ${q(orientation)}, sha256 = ${q(sha(pdf))}, is_vector = 0, updated_by = ${q(BY)}, updated_at = ${q(NOW)} WHERE id = ${q(ASSET)} AND current_version_id = ${q(current)} AND ${q(current)} != ${q(VID)};`);

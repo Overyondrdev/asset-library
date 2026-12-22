@@ -302,7 +302,9 @@ it in the viewer, ready to comment. `#all-slides` and `#slide-<n>` on the asset 
 the viewer says Slide instead of Page (toolbar, filter, comment labels). The **Yondr Education Pitch Deck**
 (`deckedupitch`, the Deck Builder's published template, version 2, rep-only guide slides left out) was added on 21 Dec
 2026 with the one-off `scripts/add-deck-review.mjs` as a draft open for feedback: its 34 slides were rendered by the
-Deck Builder's own renderer with the brand fonts (the images and the licensed fonts are not in this repository).
+Deck Builder's own renderer with the brand fonts (the images and the licensed fonts are not in this repository). Its version 2 (22 Dec 2026, the owner's 38-slide PDF from
+Drive, rep-only guide and section-divider slides included) was added with `scripts/add-flyer-version.mjs --asset
+deckedupitch --label Slide` (`--label` names a deck's page images "Slide n").
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
