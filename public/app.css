@@ -1271,3 +1271,11 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .sl-notes-text p { margin: 0 0 6px; line-height: 1.5; }
 .sl-notes-none { margin: 0; }
 .sl-has-notes { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--stone); color: var(--muted, #5b5b52); }
+
+/* Export feedback (owner, 22 Dec 2026): the dialog */
+.rv-export { max-width: 560px; }
+.rv-ex-f { border: 0; padding: 0; margin: 12px 0; display: grid; gap: 6px; }
+.rv-ex-f legend { font-weight: 700; margin-bottom: 4px; }
+.rv-ex-f label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.rv-ex-foot { flex-wrap: wrap; gap: 8px; }
+.rv-ex-foot .btn svg { width: 16px; height: 16px; }

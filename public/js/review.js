@@ -12,6 +12,7 @@
 import { $, $$, closeX, confirmDialog, hooks, html, openDialog, raw, render, state, toast } from './core.js';
 import { review as API } from './review-api.js';
 import * as M from './review-model.js';
+import { agentReport, humanReport, pickItems } from './review-export.js';
 
 const SVG = (d, w = 18) => `<svg class="i" viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -28,6 +29,7 @@ const I = {
   compare: SVG('<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>'),
   chat: SVG('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   more: SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+  exportIc: SVG('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>'),
   close: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
   caret: SVG('<path d="m7 10 5 5 5-5"/>', 14),
   up: SVG('<path d="M7 10v10H4V10zM7 10l4-7c1.5 0 2.5 1 2.2 2.6L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"/>', 16),
@@ -705,6 +707,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     render(panel, html`<div class="rv-lv">
       <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments${S.loaded ? html` <span class="rv-ph-n">${openCount} open</span>` : ''}</h2>
         ${S.loaded && !S.failed ? dd('email', { label: S.digestMe ? 'Daily digest' : 'Each update', aria: 'Your emails about comments', items: [['each', 'Email me each update'], ['digest', 'One daily digest']], value: S.digestMe ? 'digest' : 'each', onPick: setDigest, cls: 'rv-email', icon: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 16) }) : ''}
+        ${S.loaded && !S.failed && S.items.length ? html`<button type="button" class="rv-icon" data-export aria-label="Export feedback" title="Export feedback">${raw(I.exportIc)}</button>` : ''}
         <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button></div>
       <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
       <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
@@ -823,6 +826,85 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <span class="rv-card-msg">${snippet(it.message, 160)}</span>
       <span class="rv-card-meta small">${cardChip(it)}${it.assignee_person ? html`<span class="rv-card-as">${avatar(it.assignee_person, 'xs')} ${it.assigned_to_me ? 'You' : nameOf(it.assignee_person.name)}</span>` : ''}${it.reactions && it.reactions.agree ? html`<span>${raw(I.up)} ${it.reactions.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}${gkey === 'earlier' && it.anchor.version ? html`<span>v${ver(it.anchor.version)}</span>` : ''}${(it.carried || []).includes(S.version) ? html`<span>from v${ver(it.anchor.version)}</span>` : ''}</span>
     </button>`;
+  }
+  // ---- export (owner, 22 Dec 2026): a report for people (HTML) and one for an agent (Markdown + JSON), of all feedback or
+  // only what I agreed with, for the version being viewed. js/review-export.js builds them; this gathers the threads and
+  // the page pictures (only pages with comments) and hands over a file.
+  function exportDialog() {
+    const onThis = (it) => M.onVersion(it, S.version, current.id);
+    const count = (scope, status) => pickItems(S.items, { scope, status, keep: onThis }).length;
+    const v = vOf(S.version);
+    const { dlg, close } = openDialog(html`<div class="dlg rv-export"><div class="dlg-head"><h2 id="rv-ex-h">Export feedback</h2>${closeX}</div>
+      <p class="small muted">${a.title}, v${v.version}${v.current ? ' (current)' : ''}. Two reports: one for people to read, one for an agent to implement.</p>
+      <fieldset class="rv-ex-f"><legend>Which feedback</legend>
+        <label><input type="radio" name="ex-scope" value="all" checked /> All feedback <span class="muted small" data-ex-n="all"></span></label>
+        <label><input type="radio" name="ex-scope" value="agreed" /> Only feedback I agreed with <span class="muted small" data-ex-n="agreed"></span></label></fieldset>
+      <fieldset class="rv-ex-f"><legend>Status</legend>
+        <label><input type="radio" name="ex-status" value="all" checked /> Every status (resolved ones as context)</label>
+        <label><input type="radio" name="ex-status" value="open" /> Open comments only</label></fieldset>
+      <p class="small" data-ex-sum aria-live="polite"></p>
+      <div class="dlg-foot rv-ex-foot"><button type="button" class="btn" data-ex="human">${raw(I.exportIc)} Report for people (.html)</button><button type="button" class="btn primary" data-ex="agent">${raw(I.exportIc)} Report for an agent (.md)</button></div></div>`, { labelledBy: 'rv-ex-h' });
+    const val = (n) => (dlg.querySelector(`[name="${n}"]:checked`) || {}).value;
+    const sum = dlg.querySelector('[data-ex-sum]');
+    const refresh = () => {
+      const st = val('ex-status');
+      dlg.querySelector('[data-ex-n="all"]').textContent = `(${count('all', st)})`;
+      dlg.querySelector('[data-ex-n="agreed"]').textContent = `(${count('agreed', st)})`;
+      const n = count(val('ex-scope'), st);
+      sum.textContent = n ? `${plural(n, 'comment')} will be in the report.` : 'No comments match: choose another option.';
+      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n; });
+    };
+    dlg.addEventListener('change', refresh);
+    refresh();
+    dlg.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', async () => {
+      const kind = b.dataset.ex;
+      const scope = val('ex-scope'); const status = val('ex-status');
+      const list = pickItems(S.items, { scope, status, keep: onThis });
+      dlg.querySelectorAll('[data-ex]').forEach((x) => { x.disabled = true; });
+      try {
+        sum.textContent = `Gathering ${plural(list.length, 'conversation')}…`;
+        const threads = new Map();
+        const queue = [...list];
+        const work = async () => { while (queue.length) { const it = queue.shift(); try { threads.set(it.id, await API.thread(it.id)); } catch { threads.set(it.id, { comments: [] }); } } };
+        await Promise.all([work(), work(), work(), work()]);
+        const pages = v.pages.map((p) => ({ label: p.label }));
+        if (kind === 'human') {
+          const want = [...new Set(list.filter((it) => it.anchor).map((it) => it.anchor.page || 1))];
+          let done = 0;
+          for (const k of want) {
+            sum.textContent = `Adding the pictures (${++done} of ${want.length})…`;
+            const pg = v.pages[k - 1];
+            if (pg && pg.src) pages[k - 1].image = await pictureOf(pg.src).catch(() => null);
+          }
+        }
+        const ctx = { asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
+          items: list, threads, numbers: S.numbers, pages, scope, status, by: (S.me && S.me.name) || '', now: new Date().toISOString() };
+        const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+        const stamp = new Date().toISOString().slice(0, 10);
+        if (kind === 'human') saveFile(humanReport(ctx), `${slug}-feedback-${stamp}.html`, 'text/html');
+        else saveFile(agentReport(ctx), `${slug}-feedback-for-agent-${stamp}.md`, 'text/markdown');
+        sum.textContent = `Saved: ${plural(list.length, 'comment')}.`;
+        say(`${kind === 'human' ? 'Report for people' : 'Report for an agent'} saved.`);
+      } catch (ex) { sum.textContent = ''; toast(ex.message || 'The report could not be made.', { error: true }); }
+      finally { refresh(); }
+    }));
+    return close;
+  }
+  /** A page picture as a JPEG data URL (up to 1,400 px wide), for the report for people. */
+  async function pictureOf(src) {
+    const res = await fetch(src, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('picture');
+    const bmp = await createImageBitmap(await res.blob());
+    const w = Math.min(1400, bmp.width); const h = Math.round((bmp.height * w) / bmp.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+  function saveFile(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+    const link = document.createElement('a');
+    link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   /** Can this person resolve this comment from the list (owner, 22 Dec 2026: without opening it)? The server decides. */
   function quickCan(it) { return S.loaded && !S.frozen && M.isOpen(it) && (S.canManage || !!it.assigned_to_me || !!it.mine); }
@@ -1117,6 +1199,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (t.closest('[data-show-all]')) { S.only = null; drawPanel(); drawMarkers(); return; }
     if (t.closest('[data-clear-filters]')) { Object.assign(S, { q: '', person: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE }); drawPanel(); drawMarkers(); $('[data-q]', panel)?.focus(); return; }
     if (t.closest('[data-more-list]')) { S.limit += PAGE_SIZE; drawListBody(); return; }
+    if (t.closest('[data-export]')) { exportDialog(); return; }
     if (t.closest('[data-bulk-on]')) { S.bulk = true; S.picked.clear(); drawPanel(); $('[data-pick]', panel)?.focus(); return; }
     if (t.closest('[data-bulk-off]')) { S.bulk = false; S.picked.clear(); drawPanel(); $('[data-bulk-on]', panel)?.focus(); return; }
     if (t.closest('[data-pick-all]')) { listed().slice(0, S.limit).forEach((x) => S.picked.add(x.id)); drawPanel(); $('[data-pick-all]', panel)?.focus(); return; }

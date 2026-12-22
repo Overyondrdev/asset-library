@@ -590,6 +590,17 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
+- **Export feedback** (owner, 22 Dec 2026: *"export the feedback as a report for humans to read and a report for an
+  agent to implement it … the option to export all feedback or just the feedback that I have agreed with"*): the
+  comments panel's export button opens **Export feedback** for the version being viewed. Choose **All feedback** or
+  **Only feedback I agreed with** (your Agree vote) and **Every status** or **Open comments only**, then
+  **Report for people (.html)**: a standalone page (prints to PDF) with a summary, contents, each page or slide's
+  picture with numbered markers and area boxes, and every comment with its kind, status, exact spot in words, votes and
+  who cast them, assignee and full thread; or **Report for an agent (.md)**: how to use it and the rules (open comments
+  to do, resolved and won't-change ones as context, unanswered questions to list, keep the brand, never invent facts,
+  report back per comment), every change page by page with its exact spot and thread, then all of it as JSON
+  (coordinates as fractions of the page). Only the comments you can see; one thread request per comment and one
+  picture per page with comments. Builders: `public/js/review-export.js` (pure; `test/review-export.test.js`).
 - **Resolve without opening, and in groups** (owner, 22 Dec 2026: *"resolve comments … without having to click on the
   specific feedback. I also need a group resolve"*): each open comment you may resolve (Brand admins and owners: any;
   others: their own and those assigned to them; the feedback tool decides) has a round ✓ on its row in the list.
