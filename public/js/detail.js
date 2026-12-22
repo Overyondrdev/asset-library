@@ -73,6 +73,7 @@ export async function assetView(main, id) {
     ${statusBanner(d)}
     ${reviewable ? html`<div class="detail-head">${head}</div>
       <div class="rv-host" data-rv-host></div>
+      ${isDeck(a, d.pages) && hasNotes(d) ? html`<section class="sl-notes" data-sl-notes aria-labelledby="sl-notes-h"><h2 class="sl-notes-h" id="sl-notes-h">Speaker notes</h2><div data-sl-notes-body aria-live="polite"></div></section>` : ''}
       ${(d.pages && d.pages.length) || drawn ? '' : stageBar}` : ''}
     <div class="detail${reviewable ? ' is-reviewed' : ''}">
       <div>
@@ -124,7 +125,13 @@ export async function assetView(main, id) {
   const root = $('[data-view-root]', main);
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d) : null;
+  // A deck's speaker notes (owner, 22 Dec 2026): under the viewer, for the slide being shown.
+  const notesBody = $('[data-sl-notes-body]', root);
+  const showNotes = ({ page, total, notes }) => {
+    if (!notesBody) return;
+    render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
+  };
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes }) : null;
   // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
   // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
@@ -133,7 +140,7 @@ export async function assetView(main, id) {
   // it in the viewer to comment. #all-slides opens it straight away; #slide-<n> opens a slide.
   if (isDeck(a, d.pages) && rv) {
     const n = d.pages.length;
-    const slides = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, slide ${i + 1} of ${n}` }));
+    const slides = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, slide ${i + 1} of ${n}`, notes: !!p.notes }));
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const toViewer = (k) => {
       if (k) rv.goPage(k);
@@ -319,9 +326,13 @@ export async function runWorkflow(d, action, btn) {
 }
 
 /** Mount the review viewer for an asset page (any type; README "Asset review"). */
-function mountFor(host, d) {
+/** Does any version of this deck have speaker notes on its slides? */
+function hasNotes(d) { return ((d.review && d.review.versions) || []).some((v) => (v.pages || []).some((p) => p.notes)); }
+
+function mountFor(host, d, extra = {}) {
   const a = d.asset;
   return mountReview(host, d, {
+    ...extra,
     // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
     publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
     afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },

@@ -18,10 +18,10 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
     <p class="sl-help">All ${n} slides. Choose one to open it and comment on it.</p>
     <ol class="sl-grid">${slides.map((s, i) => {
       const c = counts.get(i + 1) || 0;
-      const label = `Slide ${i + 1} of ${n}${c ? `, ${c} open comment${c === 1 ? '' : 's'}` : ''}. Open to comment`;
+      const label = `Slide ${i + 1} of ${n}${c ? `, ${c} open comment${c === 1 ? '' : 's'}` : ''}${s.notes ? ', has speaker notes' : ''}. Open to comment`;
       return html`<li><button type="button" class="sl-tile${i + 1 === current ? ' is-current' : ''}" data-slide="${i + 1}" aria-label="${label}">
         <img src="${s.src}" alt="" loading="lazy" decoding="async" />
-        <span class="sl-meta"><b>${i + 1}</b>${c ? html`<span class="sl-count" title="${c} open comment${c === 1 ? '' : 's'}">${c}</span>` : ''}</span></button></li>`;
+        <span class="sl-meta"><b>${i + 1}</b>${c ? html`<span class="sl-count" title="${c} open comment${c === 1 ? '' : 's'}">${c}</span>` : ''}${s.notes ? html`<span class="sl-has-notes">Notes</span>` : ''}</span></button></li>`;
     })}</ol>
   </div>`, { labelledBy: 'sl-h', className: 'slides-all' });
   $$('[data-slide]', dlg).forEach((b) => b.addEventListener('click', () => { const k = +b.dataset.slide; close(); onPick(k); }));
