@@ -1254,3 +1254,12 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .sl-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .sl-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--ink); color: var(--white); font-size: 11px; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .sl-tile img { transition: none; } }
+
+/* Resolve from the list (owner, 22 Dec 2026): a round check on each open comment you may resolve, without opening it */
+.rv-quickable { position: relative; }
+.rv-quickable .rv-card { padding-right: 46px; }
+.rv-quick { position: absolute; top: 8px; right: 8px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--stone); background: var(--white); color: var(--ink); cursor: pointer; }
+.rv-quick svg { width: 16px; height: 16px; }
+.rv-quick:hover, .rv-quick:focus-visible { background: var(--lichen, #daff6b); border-color: var(--ink); }
+.rv-quick:disabled { opacity: .5; cursor: default; }
+.rv-bulkrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
