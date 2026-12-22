@@ -83,7 +83,7 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  * publishAsset/afterPublish/assetStatus: the library's side of Publish. (Feedback about the site itself is in the site's
  * footer, never in the review: owner, 8 Dec 2026.)
  */
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status } = {}) {
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {} } = {}) {
   const a = d.asset;
   // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
   const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
@@ -171,6 +171,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     });
     S.view = null;
     layout(true);
+    // The page (slide) now shown, for the page around the viewer (a deck's speaker notes, README "Decks").
+    try { const v = vOf(S.version); onPage({ page: S.page, total: v.pages.length, notes: (v.pages[S.page - 1] || {}).notes || '', current: !!v.current, version: v.version }); } catch { /* never breaks the viewer */ }
   }
 
   // ------------------------------------------------------------------ zoom (owner, 8 Dec 2026: "The 100% button doesn't do anything")

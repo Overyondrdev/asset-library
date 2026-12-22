@@ -135,7 +135,7 @@ export function reviewVersions(a, versions, pageFiles, olderPreviews, downloadab
   const out = [];
   for (const v of versions) {
     const pages = pageFiles.filter((f) => pageVersionOf(f.meta, a.current_version_id) === v.id)
-      .map((f) => ({ id: f.id, label: f.label, src: `/files/f/${f.id}`, width: f.meta.width || null, height: f.meta.height || null }));
+      .map((f) => ({ id: f.id, label: f.label, src: `/files/f/${f.id}`, width: f.meta.width || null, height: f.meta.height || null, ...(f.meta.notes ? { notes: String(f.meta.notes) } : {}) }));
     const current = v.id === a.current_version_id;
     if (!pages.length && (v.preview_key || v.thumb_key || v.original_type === 'image/svg+xml') && (current || olderPreviews)) {
       // Vectors show as their original only once published; before that, as their preview (never the original file).
@@ -242,7 +242,7 @@ export async function detail(env, user, id, ctx) {
     asset: full(a), share_path: assetPath(a), version: version ? versionView(version) : null,
     tags: tags.results.map((t) => t.tag), collections: cols.results,
     files: download ? allFiles.filter((f) => f.kind !== 'page') : [],
-    pages: allFiles.filter((f) => f.kind === 'page' && isCurrentPage(f.meta, a.current_version_id)).map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null })),
+    pages: allFiles.filter((f) => f.kind === 'page' && isCurrentPage(f.meta, a.current_version_id)).map((f) => ({ id: f.id, label: f.label, type: f.type, width: f.meta.width || null, height: f.meta.height || null, ...(f.meta.notes ? { notes: String(f.meta.notes) } : {}) })),
     // Asset review (README "Asset review"): every version the viewer can show, with its pages; and the feedback project.
     review: {
       project: 'assets',
