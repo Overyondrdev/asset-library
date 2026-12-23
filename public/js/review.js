@@ -12,7 +12,7 @@
 import { $, $$, closeX, confirmDialog, hooks, html, openDialog, raw, render, state, toast } from './core.js';
 import { review as API } from './review-api.js';
 import * as M from './review-model.js';
-import { agentReport, humanReport, pickItems } from './review-export.js';
+import { agentReport, humanReport, orderChanges, orderReportHtml, orderReportMd, pickItems } from './review-export.js';
 
 const SVG = (d, w = 18) => `<svg class="i" viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -87,7 +87,7 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  */
 // start: how the viewer opens (owner, 23 Dec 2026: in review, viewing and commenting lead; once published, viewing,
 // downloading and the rules lead and comments step back). { panel, tool, markup }; a ?comment= link always opens the panel.
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {} } = {}) {
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {}, slideOrder = null, pageOrder = null } = {}) {
   const a = d.asset;
   // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
   const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
@@ -106,6 +106,11 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   };
   let wideOpen = S.panel || start.panel !== false; // the panel's state on wide screens (see onMq)
   const vOf = (id) => versions.find((v) => v.id === id) || current;
+  // A deck's review order (owner, 23 Dec 2026): previous / next and the position follow it on the current version.
+  // pageOrder() gives the original slide numbers in order, or null; slides keep their numbers (comments stay put).
+  const seq = () => { const o = pageOrder && S.version === current.id && !S.compare ? pageOrder() : null; return Array.isArray(o) && o.length === maxPages() ? o : null; };
+  const posOf = (p) => { const o = seq(); return o ? o.indexOf(p) + 1 : p; };
+  const step = (d) => { const o = seq(); if (!o) return goPage(S.page + d); const i = o.indexOf(S.page) + d; if (i >= 0 && i < o.length) goPage(o[i]); };
   const pagesOf = (vid) => vOf(vid).pages;
   const maxPages = () => Math.max(...(S.compare ? [S.compareWith, S.version] : [S.version]).map((v) => pagesOf(v).length));
   const writable = () => S.loaded && !S.failed && !S.frozen;
@@ -854,6 +859,10 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <fieldset class="rv-ex-f"><legend>Status</legend>
         <label><input type="radio" name="ex-status" value="all" checked /> Every status (resolved ones as context)</label>
         <label><input type="radio" name="ex-status" value="open" /> Open comments only</label></fieldset>
+      <fieldset class="rv-ex-f" data-ex-orderf hidden><legend>Slide order changes</legend>
+        <label><input type="radio" name="ex-what" value="both" checked /> Feedback and the slide order changes</label>
+        <label><input type="radio" name="ex-what" value="feedback" /> Feedback only</label>
+        <label><input type="radio" name="ex-what" value="order" /> Slide order changes only</label></fieldset>
       <p class="small" data-ex-sum aria-live="polite"></p>
       <div class="dlg-foot rv-ex-foot"><button type="button" class="btn" data-ex="human">${raw(I.exportIc)} Report for people (.html)</button><button type="button" class="btn primary" data-ex="agent">${raw(I.exportIc)} Report for an agent (.md)</button></div></div>`, { labelledBy: 'rv-ex-h' });
     const val = (n) => (dlg.querySelector(`[name="${n}"]:checked`) || {}).value;
@@ -862,16 +871,27 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       const st = val('ex-status');
       dlg.querySelector('[data-ex-n="all"]').textContent = `(${count('all', st)})`;
       dlg.querySelector('[data-ex-n="agreed"]').textContent = `(${count('agreed', st)})`;
-      const n = count(val('ex-scope'), st);
-      sum.textContent = n ? `${plural(n, 'comment')} will be in the report.` : 'No comments match: choose another option.';
-      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n; });
+      // A deck whose order changed in the review: with the feedback, on its own, or not (owner, 23 Dec 2026).
+      const moved = orderState ? orderChanges(orderState.order).length : 0;
+      dlg.querySelector('[data-ex-orderf]').hidden = !moved;
+      const what = moved ? val('ex-what') : 'feedback';
+      const n = what === 'order' ? 0 : count(val('ex-scope'), st);
+      const withOrder = moved && what !== 'feedback';
+      dlg.querySelectorAll('.rv-ex-f:not([data-ex-orderf])').forEach((f) => { f.disabled = what === 'order'; });
+      sum.textContent = what === 'order' ? `The ${plural(moved, 'moved slide')}, from their place in the upload to their place now.`
+        : n ? `${plural(n, 'comment')}${withOrder ? ` and the ${plural(moved, 'moved slide')}` : ''} will be in the report.` : withOrder ? `No comments match; the report will have the ${plural(moved, 'moved slide')}.` : 'No comments match: choose another option.';
+      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n && !withOrder; });
     };
+    // A deck's slide order and its change log (fetched once for the version shown).
+    let orderState = null;
+    if (slideOrder) slideOrder(v.id).then((o) => { orderState = o; refresh(); });
     dlg.addEventListener('change', refresh);
     refresh();
     dlg.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', async () => {
       const kind = b.dataset.ex;
       const scope = val('ex-scope'); const status = val('ex-status');
-      const list = pickItems(S.items, { scope, status, keep: onThis });
+      const what = orderState && orderChanges(orderState.order).length ? val('ex-what') : 'feedback';
+      const list = what === 'order' ? [] : pickItems(S.items, { scope, status, keep: onThis });
       dlg.querySelectorAll('[data-ex]').forEach((x) => { x.disabled = true; });
       try {
         sum.textContent = `Gathering ${plural(list.length, 'conversation')}…`;
@@ -889,13 +909,21 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
             if (pg && pg.src) pages[k - 1].image = await pictureOf(pg.src).catch(() => null);
           }
         }
-        const ctx = { asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
+        // A deck's slide order and its change log go with the feedback (owner, 23 Dec 2026).
+        const order = what === 'feedback' ? null : (orderState || (slideOrder ? await slideOrder(v.id) : null));
+        const ctx = { slideOrder: order, asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
           items: list, threads, numbers: S.numbers, pages, scope, status, by: (S.me && S.me.name) || '', now: new Date().toISOString() };
         const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
         const stamp = new Date().toISOString().slice(0, 10);
-        if (kind === 'human') saveFile(humanReport(ctx), `${slug}-feedback-${stamp}.html`, 'text/html');
-        else saveFile(agentReport(ctx), `${slug}-feedback-for-agent-${stamp}.md`, 'text/markdown');
-        sum.textContent = `Saved: ${plural(list.length, 'comment')}.`;
+        if (what === 'order') {
+          if (kind === 'human') saveFile(orderReportHtml(ctx), `${slug}-slide-order-${stamp}.html`, 'text/html');
+          else saveFile(orderReportMd(ctx), `${slug}-slide-order-for-agent-${stamp}.md`, 'text/markdown');
+          sum.textContent = 'Saved: the slide order changes.';
+        } else {
+          if (kind === 'human') saveFile(humanReport(ctx), `${slug}-feedback-${stamp}.html`, 'text/html');
+          else saveFile(agentReport(ctx), `${slug}-feedback-for-agent-${stamp}.md`, 'text/markdown');
+          sum.textContent = `Saved: ${plural(list.length, 'comment')}.`;
+        }
         say(`${kind === 'human' ? 'Report for people' : 'Report for an agent'} saved.`);
       } catch (ex) { sum.textContent = ''; toast(ex.message || 'The report could not be made.', { error: true }); }
       finally { refresh(); }
@@ -1437,9 +1465,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-tg rv-zoom" role="group" aria-label="Zoom">${tb('data-zoom="out"', 'Zoom out', '−', I.minus)}
         ${dd('zoom', { label: `${pct}%`, aria: `Zoom ${pct}%: choose a zoom level`, items: ZOOMS, value: zoomValue(), onPick: setZoom, up: true, dark: true, cls: 'rv-pct' })}
         ${tb('data-zoom="in"', 'Zoom in', '+', I.plus)}</div>
-      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="${U}"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous ${u} ([)" title="Previous ${u} ([)"${S.page <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
-        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">${U} </span>${S.page} / ${n}</span>
-        <button type="button" class="rv-tb" data-page="1" aria-label="Next ${u} (])" title="Next ${u} (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
+      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="${U}"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous ${u} ([)" title="Previous ${u} ([)"${posOf(S.page) <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
+        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">${U} </span>${posOf(S.page)} / ${n}${seq() && posOf(S.page) !== S.page ? html`<span class="rv-pgo" title="Original ${u} number"> (${u} ${S.page})</span>` : ''}</span>
+        <button type="button" class="rv-tb" data-page="1" aria-label="Next ${u} (])" title="Next ${u} (])"${posOf(S.page) >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
       <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
       ${S.version !== current.id ? html`<div class="rv-tg rv-vchip-g"><span class="rv-vchip">Viewing v${vOf(S.version).version} · <button type="button" class="rv-vchip-back" data-back-current>Back to current</button></span></div>` : ''}
       <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}</div>
@@ -1466,7 +1494,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const keep = (sel) => { const x = $(sel, toolbar); if (x) x.focus(); };
     if (b.dataset.tool) { setTool(b.dataset.tool); keep(`[data-tool="${b.dataset.tool}"]`); }
     else if (b.dataset.zoom) { stepZoom(b.dataset.zoom === 'in' ? 1 : -1); keep(`[data-zoom="${b.dataset.zoom}"]`); }
-    else if (b.dataset.page) { goPage(S.page + +b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
+    else if (b.dataset.page) { step(+b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
     else if (b.hasAttribute('data-markup')) { setMarkup(!S.markup); keep('[data-markup]'); }
     else if (b.hasAttribute('data-more')) toggleMenu($('[data-more-pop]', toolbar), b);
     else if (b.dataset.setver) { hideMenus(); chooseVersion(b.dataset.setver); keep('[data-more]'); }
@@ -1749,8 +1777,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (k === '+' || k === '=') { e.preventDefault(); stepZoom(1); return; }
     if (k === '-' || k === '_') { e.preventDefault(); stepZoom(-1); return; }
     if (k === '0') { e.preventDefault(); fitNow(); return; }
-    if (k === '[') { e.preventDefault(); goPage(S.page - 1); return; }
-    if (k === ']') { e.preventDefault(); goPage(S.page + 1); return; }
+    if (k === '[') { e.preventDefault(); step(-1); return; }
+    if (k === ']') { e.preventDefault(); step(1); return; }
     if (k === 'm') { e.preventDefault(); setMarkup(!S.markup); return; }
     if (k === 'f') { e.preventDefault(); setFull(!S.full); return; }
     if (k === '?') { e.preventDefault(); shortcuts(); return; }
@@ -1806,6 +1834,17 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     /** Show page (slide) n, 1-based (the deck's All slides view). */
     goPage: (n) => goPage(n),
     /** Open the comments panel (the published page's "Comments" link). */
+    /** Download a deck's slide order changes on their own ('human' .html | 'agent' .md), from All slides. */
+    downloadOrder(kind, order) {
+      const v = vOf(current.id);
+      const ctx = { asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version }, slideOrder: order, now: new Date().toISOString() };
+      const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (kind === 'human') saveFile(orderReportHtml(ctx), `${slug}-slide-order-${stamp}.html`, 'text/html');
+      else saveFile(orderReportMd(ctx), `${slug}-slide-order-for-agent-${stamp}.md`, 'text/markdown');
+    },
+    /** The deck's order changed (thumbnails, All slides): redraw the page position. */
+    orderChanged: () => drawToolbar(),
     /** Hide the comments panel. */
     closeComments: () => setPanel(false),
     /** Whether the comments panel is open. */

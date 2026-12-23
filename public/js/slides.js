@@ -1,34 +1,94 @@
 // "All slides" for decks (owner, 21 Dec 2026: "a slide by slide view and a see all slides view which can be clicked on
 // and then commented on"): a dialog with every slide in order, its number and how many open comments it has. Choosing
 // a slide closes the dialog and shows it in the review viewer (one slide at a time, zoom, click to comment).
-// Images only (the page images the app already serves). CSP-clean: no style attributes.
-import { $$, closeX, html, openDialog } from './core.js';
+// Also brochures' All pages (owner, 23 Dec 2026: "view all pages and then clicking on a page should show the individual
+// page"): unit 'Page', and onClose when the dialog closes without a choice.
+// Slide order (owner, 23 Dec 2026): with `order` (the review's order, src/deckorder.js) the slides show in that order and
+// can be dragged to a new place straight away (no mode to switch on; ← / → on a focused slide for the keyboard). The
+// changes are shown and downloaded as the net result only: each moved slide's place in the upload and its place now.
+// Slides keep their original numbers. Images only. CSP-clean: no style attributes.
+import { $, $$, closeX, fmtDate, html, openDialog, render, toast } from './core.js';
+import { changeLine, lastChange, orderChanges } from './review-export.js';
 
 /** A deck with slides to page through: a deck-type asset with at least two page images. */
 export const isDeck = (asset, pages) => !!asset && asset.type === 'deck' && Array.isArray(pages) && pages.length >= 2;
 
 /**
- * Open All slides. `slides`: [{ src, alt }] in order; `counts`: Map slide → open comments; `current`: the slide shown in
- * the viewer; `onPick(n)` gets the chosen slide (1-based). Returns { dlg, close }.
+ * Open All slides. `slides`: [{ src, alt }] in original order; `counts`: Map slide → open comments; `current`: the slide
+ * shown in the viewer; `onPick(n)` gets the chosen slide (original number). `order`: { state, change(body) →
+ * Promise<state>, onChange(state), download(kind) } for decks. Returns { dlg, close }.
  */
-// Also brochures' All pages (owner, 23 Dec 2026: "view all pages and then clicking on a page should show the individual
-// page"): unit 'Page', and onClose when the dialog closes without a choice.
-export function openSlides({ title, slides, counts = new Map(), current = 1, onPick = () => {}, onClose = () => {}, unit = 'Slide', portrait = false }) {
+export function openSlides({ title, slides, counts = new Map(), current = 1, onPick = () => {}, onClose = () => {}, unit = 'Slide', portrait = false, order = null }) {
   const n = slides.length; const u = unit.toLowerCase();
+  const S = { st: order ? order.state : null, busy: false, drag: null, changesOpen: false };
+  const ord = () => (S.st && Array.isArray(S.st.order) && S.st.order.length === n ? S.st.order : Array.from({ length: n }, (_, i) => i + 1));
   const { dlg, close } = openDialog(html`<div class="sl">
     <div class="dlg-head"><h2 id="sl-h">${title}</h2>${closeX}</div>
-    <p class="sl-help">All ${n} ${u}s. Choose one to see it on its own.</p>
-    <ol class="sl-grid${portrait ? ' is-portrait' : ''}">${slides.map((s, i) => {
-      const c = counts.get(i + 1) || 0;
-      const label = `${unit} ${i + 1} of ${n}${c ? `, ${c} open comment${c === 1 ? '' : 's'}` : ''}${s.notes ? ', has speaker notes' : ''}. Open it`;
-      return html`<li><button type="button" class="sl-tile${i + 1 === current ? ' is-current' : ''}" data-slide="${i + 1}" aria-label="${label}">
-        <img src="${s.src}" alt="" loading="lazy" decoding="async" />
-        <span class="sl-meta"><b>${i + 1}</b>${c ? html`<span class="sl-count" title="${c} open comment${c === 1 ? '' : 's'}">${c}</span>` : ''}${s.notes ? html`<span class="sl-has-notes">Notes</span>` : ''}</span></button></li>`;
-    })}</ol>
+    <div data-sl-body></div>
   </div>`, { labelledBy: 'sl-h', className: 'slides-all' });
+  const body = $('[data-sl-body]', dlg);
   let picked = false;
-  $$('[data-slide]', dlg).forEach((b) => b.addEventListener('click', () => { const k = +b.dataset.slide; picked = true; close(); onPick(k); }));
+
+  function draw(focusSel) {
+    const o = ord(); const st = S.st; const canEdit = !!(st && st.can_edit);
+    const changes = orderChanges(o); const last = lastChange(st);
+    render(body, html`
+      <div class="sl-bar">
+        <p class="sl-help">All ${n} ${u}s${order ? ' in the review\'s order' : ''}. Choose one to see it on its own${canEdit ? `, or drag it to a new place` : ''}.</p>
+        ${order && canEdit && changes.length ? html`<button type="button" class="btn sm ghost" data-sl-reset>Reset to the original order</button>` : ''}
+      </div>
+      ${order && changes.length ? html`<details class="sl-changes" data-sl-changes${S.changesOpen ? ' open' : ''}>
+        <summary><b>${changes.length} ${changes.length === 1 ? u : `${u}s`} moved</b>${last ? html` <span class="muted small">· last change by ${last.by}, ${fmtDate(last.at)}</span>` : ''}</summary>
+        <ul>${changes.map((c) => html`<li>${changeLine(c, unit)}</li>`)}</ul>
+        <p class="sl-dl small">Download the order changes: <button type="button" class="linkish" data-sl-dl="human">for people (.html)</button> · <button type="button" class="linkish" data-sl-dl="agent">for an agent (.md)</button></p>
+      </details>` : ''}
+      <ol class="sl-grid${portrait ? ' is-portrait' : ''}${canEdit ? ' can-drag' : ''}" data-sl-grid>${o.map((k, pos) => {
+        const s = slides[k - 1]; const c = counts.get(k) || 0; const moved = k !== pos + 1;
+        const label = `${unit} ${k}${moved ? `, now position ${pos + 1}` : ''} of ${n}${c ? `, ${c} open comment${c === 1 ? '' : 's'}` : ''}${s.notes ? ', has speaker notes' : ''}`;
+        return html`<li class="sl-item" data-pos="${pos + 1}"${canEdit ? html` draggable="true" data-drag="${k}"` : ''}>
+          <button type="button" class="sl-tile${k === current ? ' is-current' : ''}" data-slide="${k}" aria-label="${label}. Open it${canEdit ? '; Alt and the arrow keys move it' : ''}">
+            <img src="${s.src}" alt="" loading="lazy" decoding="async" draggable="false" />
+            <span class="sl-meta"><b>${pos + 1}</b>${moved ? html`<span class="sl-orig">${unit} ${k}</span>` : ''}${c ? html`<span class="sl-count" title="${c} open comment${c === 1 ? '' : 's'}">${c}</span>` : ''}${s.notes ? html`<span class="sl-has-notes">Notes</span>` : ''}</span></button>
+        </li>`;
+      })}</ol>`);
+    if (focusSel) { const f = $(focusSel, body); if (f) f.focus(); }
+  }
+
+  async function change(b, focusSel) {
+    if (S.busy || !order) return;
+    S.busy = true;
+    try { S.st = await order.change({ ...b, expect: ord() }); if (order.onChange) order.onChange(S.st); }
+    catch (e) {
+      if (e && e.status === 409 && e.data && e.data.order) { S.st = e.data; if (order.onChange) order.onChange(S.st); toast('Someone changed the order meanwhile: this is the latest.'); }
+      else toast((e && e.message) || 'The order couldn\'t be saved.', { error: true });
+    } finally { S.busy = false; draw(focusSel); }
+  }
+
+  // The change list stays closed unless someone opens it (owner, 23 Dec 2026), and stays as they left it.
+  body.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-sl-changes]')) S.changesOpen = e.target.open; }, true);
+  body.addEventListener('click', (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.hasAttribute('data-sl-reset')) { change({ action: 'reset' }); return; }
+    if (t.dataset.slDl && order && order.download) { order.download(t.dataset.slDl, S.st); return; }
+    if (t.dataset.slide) { const k = +t.dataset.slide; picked = true; close(); onPick(k); }
+  });
+  // Keyboard: Alt + arrow moves the focused slide one place.
+  body.addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-slide]');
+    if (!t || !e.altKey || !S.st || !S.st.can_edit || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const k = +t.dataset.slide; const pos = ord().indexOf(k) + 1;
+    const to = pos + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
+    if (to >= 1 && to <= n) change({ action: 'move', slide: k, to }, `[data-slide="${k}"]`);
+  });
+  // Drag and drop: drop a slide on another to take its place.
+  body.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-drag]'); if (!li) return; S.drag = +li.dataset.drag; li.classList.add('is-dragging'); try { e.dataTransfer.setData('text/plain', String(S.drag)); e.dataTransfer.effectAllowed = 'move'; } catch { /* ignore */ } });
+  body.addEventListener('dragend', (e) => { const li = e.target.closest('[data-drag]'); if (li) li.classList.remove('is-dragging'); $$('.is-over', body).forEach((x) => x.classList.remove('is-over')); S.drag = null; });
+  body.addEventListener('dragover', (e) => { const li = e.target.closest('[data-pos]'); if (!li || S.drag == null) return; e.preventDefault(); $$('.is-over', body).forEach((x) => x !== li && x.classList.remove('is-over')); li.classList.add('is-over'); });
+  body.addEventListener('drop', (e) => { const li = e.target.closest('[data-pos]'); if (!li || S.drag == null) return; e.preventDefault(); const k = S.drag; S.drag = null; change({ action: 'move', slide: k, to: +li.dataset.pos }); });
+
   dlg.addEventListener('close', () => { if (!picked) onClose(); });
+  draw();
   const cur = dlg.querySelector('.sl-tile.is-current') || dlg.querySelector('.sl-tile');
   if (cur) requestAnimationFrame(() => { cur.scrollIntoView({ block: 'nearest' }); cur.focus({ preventScroll: true }); });
   return { dlg, close };

@@ -59,6 +59,18 @@ function counts(items) {
   return { status: by(statusLabel), kind: by(kindLabel), open: items.filter(isOpen).length, agreedByMe: items.filter((it) => (it.reactions || {}).mine > 0).length };
 }
 
+/**
+ * The net slide order changes (owner, 23 Dec 2026: "where the slide started when the deck was first uploaded and where
+ * it moved to … the interim steps aren't necessary"): one entry per slide not in its uploaded place, by new position.
+ */
+export function orderChanges(order) {
+  return (Array.isArray(order) ? order : []).map((slide, i) => ({ slide, from: slide, to: i + 1 })).filter((c) => c.from !== c.to);
+}
+export const changeLine = (c, unit = 'Slide') => `${unit} ${c.slide}: position ${c.from} in the upload, now position ${c.to}`;
+/** The last change: who and when (the order's state from src/deckorder.js). */
+export const lastChange = (o) => { const l = o && o.log && o.log.length ? o.log[o.log.length - 1] : null; return l ? { by: l.by || 'someone', at: l.at } : null; };
+const hasOrder = (o) => orderChanges(o && o.order).length > 0;
+
 function scopeText({ scope, status }) {
   return `${scope === 'agreed' ? 'Only the feedback you agreed with' : 'All feedback'}${status === 'open' ? ', open comments only' : ', every status'}`;
 }
@@ -101,6 +113,15 @@ function votesText(r = {}) {
   return parts.join(' · ') || 'No votes';
 }
 
+/** The person report's Slide order section: the net changes (upload place → place now) and the full order. */
+function orderHtml(o, unit) {
+  const u = unit.toLowerCase(); const ch = orderChanges(o.order); const last = lastChange(o);
+  return `<section id="slide-order"><h2>Slide order</h2>
+<p>${ch.length} of ${o.order.length} ${u}s are in a new place compared with the upload${last ? ` (last change by ${esc(last.by)}, ${esc(day(last.at))})` : ''}. Numbers in this report are the original ${u} numbers.</p>
+<table class="ord"><thead><tr><th>${esc(unit)}</th><th>Place in the upload</th><th>Place now</th></tr></thead><tbody>${ch.map((c) => `<tr><td>${esc(unit)} ${c.slide}</td><td>${c.from}</td><td>${c.to}</td></tr>`).join('')}</tbody></table>
+<h3>The full order now</h3><ol class="order">${o.order.map((k, i) => `<li>${esc(unit)} ${k}${k !== i + 1 ? ' <b>· moved</b>' : ''}</li>`).join('')}</ol></section>`;
+}
+
 export function humanReport(ctx) {
   const { asset, url, version, items, threads = new Map(), numbers, pages = [], by = '', now = new Date().toISOString() } = ctx;
   const unit = unitOf(asset);
@@ -116,7 +137,7 @@ body{font:15px/1.5 -apple-system,"Segoe UI",Inter,Arial,sans-serif;color:#1e1e1e
 main{max-width:980px;margin:0 auto;padding:32px 20px 64px}
 h1{font-size:30px;margin:0 0 4px}h2{font-size:22px;margin:40px 0 12px;padding-top:12px;border-top:2px solid #1e1e1e}h3{font-size:16px;margin:0}
 .muted{color:#5b5b52}.sum{display:flex;flex-wrap:wrap;gap:24px;margin:16px 0}.sum ul{margin:4px 0;padding-left:18px}
-.toc{columns:2;padding-left:18px}.toc-h{border:0;margin-top:24px}.page{position:relative;margin:8px 0 16px;border:1px solid #d8d8cc;border-radius:8px;overflow:hidden;background:#fff}
+.toc{columns:2;padding-left:18px}.order{columns:3;padding-left:22px}.ord{border-collapse:collapse;margin:8px 0 16px}.ord th,.ord td{border:1px solid #d8d8cc;padding:6px 12px;text-align:left}.ord th{background:#f4f6ea}.toc-h{border:0;margin-top:24px}.page{position:relative;margin:8px 0 16px;border:1px solid #d8d8cc;border-radius:8px;overflow:hidden;background:#fff}
 .page img{display:block;width:100%;height:auto}.pin{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#1e1e1e;color:#fff;font:700 12px/24px Arial,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
 .pin.done{background:#6b7363}.box{position:absolute;border:2px solid #1e1e1e;border-radius:3px;background:rgba(218,255,107,.25)}
 .c{border:1px solid #d8d8cc;border-radius:10px;padding:14px 16px;margin:12px 0;background:#fff;break-inside:avoid}
@@ -131,7 +152,8 @@ ${markerRules(items)}
 <p class="muted">${esc(version ? `Version ${version.version}${version.note ? `: ${version.note}` : ''}` : '')} · ${esc(scopeText(ctx))} · exported ${esc(day(now))}${by ? ` by ${esc(by)}` : ''}${url ? ` · <a href="${esc(url)}">open in the Asset Library</a>` : ''}</p>
 <div class="sum"><div><b>${items.length}</b> comments, <b>${c.open}</b> open${c.agreedByMe ? `, <b>${c.agreedByMe}</b> you agreed with` : ''}</div><div>By status<ul>${statusRows}</ul></div><div>By kind<ul>${kindRows}</ul></div></div>
 <p class="muted">Numbers match the comment numbers in the Asset Library. Each ${unit.toLowerCase()} shows where its comments were left; dark markers are open, grey ones resolved or closed.</p>
-<h2 class="toc-h">Contents</h2><ul class="toc">${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
+<h2 class="toc-h">Contents</h2><ul class="toc">${hasOrder(ctx.slideOrder) ? '<li><a href="#slide-order">Slide order</a></li>' : ''}${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
+${hasOrder(ctx.slideOrder) ? orderHtml(ctx.slideOrder, unit) : ''}
 ${groups.map(([k, list]) => `<section id="${anchorId(k)}"><h2>${esc(label(k))}</h2>
 ${k && pages[k - 1] && pages[k - 1].image ? `<div class="page"><img src="${pages[k - 1].image}" alt="${esc(label(k))}">${markers(list, numbers)}</div>` : ''}
 ${list.map((it) => `<article class="c"><header><span class="n">#${esc(numbers.get(it.id) || '')}</span><h3>${esc(it.author_name || 'A colleague')}</h3><span class="muted">${esc(day(it.created_at))}</span>
@@ -169,6 +191,36 @@ export function itemRecord(it, { numbers, threads = new Map(), pages = [], unit 
   };
 }
 
+/** The agent report's Slide order lines: what to move, then the full order (original numbers). */
+function orderMd(o, unit) {
+  const u = unit.toLowerCase(); const ch = orderChanges(o.order);
+  return [`The reviewers changed the order: move these ${u}s (place in the upload → place now):`, '',
+    ...ch.map((c) => `- ${changeLine(c, unit)}`), '',
+    `The full order, first to last (original ${u} numbers): ${o.order.join(', ')}.`, `Every ${u} number in this file, and in the comments, is the original one.`, ''];
+}
+const orderJson = (o) => ({ order: o.order, moved: orderChanges(o.order).map((c) => ({ slide: c.slide, upload_position: c.from, new_position: c.to })) });
+
+/** The slide order changes on their own, for people (HTML): owner, 23 Dec 2026 ("an option to download with or
+ *  separately from the feedback log"). */
+export function orderReportHtml({ asset, version, slideOrder: o, url, now = new Date().toISOString() }) {
+  const unit = unitOf(asset);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(asset.title)}: slide order changes</title><style>
+body{font:15px/1.5 -apple-system,"Segoe UI",Inter,Arial,sans-serif;color:#1e1e1e;background:#fafaf5;margin:0}main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:28px 0 8px}.muted{color:#5b5b52}.order{columns:3;padding-left:22px}
+.ord{border-collapse:collapse;margin:8px 0 16px}.ord th,.ord td{border:1px solid #d8d8cc;padding:6px 12px;text-align:left}.ord th{background:#f4f6ea}
+</style></head><body><main><p class="muted">Yondr Asset Library · slide order changes</p><h1>${esc(asset.title)}</h1>
+<p class="muted">${version ? `Version ${esc(version.version)}` : ''} · exported ${esc(day(now))}${url ? ` · <a href="${esc(url)}">open in the Asset Library</a>` : ''}</p>
+${hasOrder(o) ? orderHtml(o, unit).replace('<h2>Slide order</h2>', '') : `<p>The ${unit.toLowerCase()}s are in the order they were uploaded.</p>`}</main></body></html>`;
+}
+/** The slide order changes on their own, for an agent (Markdown + JSON). */
+export function orderReportMd({ asset, version, slideOrder: o, url, now = new Date().toISOString() }) {
+  const unit = unitOf(asset);
+  const lines = [`# Slide order changes: ${md(asset.title)}`, '', `- Asset: ${md(asset.title)} (\`${asset.id}\`)${url ? ` · ${url}` : ''}`, `- Version: ${version ? `v${version.version}` : 'current'}`, `- Exported ${day(now)} from the Yondr Asset Library`, ''];
+  if (hasOrder(o)) lines.push('## What to change', '', ...orderMd(o, unit), '```json', JSON.stringify({ asset: { id: asset.id, title: asset.title }, version: version ? { id: version.id, number: version.version } : null, exported: now, slide_order: orderJson(o) }, null, 2), '```', '');
+  else lines.push(`The ${unit.toLowerCase()}s are in the order they were uploaded: nothing to change.`, '');
+  return lines.join('\n');
+}
+
 export function agentReport(ctx) {
   const { asset, url, version, items, threads = new Map(), numbers, pages = [], now = new Date().toISOString() } = ctx;
   const unit = unitOf(asset);
@@ -193,8 +245,13 @@ export function agentReport(ctx) {
     '5. Keep the Yondr brand: its fonts, colours, layout and voice. Never invent statistics, quotes or sources; if a comment needs a fact that is not here, ask.',
     '6. When you are done, report back per comment number: done, done differently (and why), or not done (and why).',
     '',
-    `## Changes, ${u} by ${u}`,
   ];
+  const o = ctx.slideOrder;
+  if (hasOrder(o)) {
+    lines.push('## Slide order', '');
+    lines.push(...orderMd(o, unit));
+  }
+  lines.push(`## Changes, ${u} by ${u}`);
   for (const [k, list] of groups) {
     lines.push('', `### ${label(k)}`);
     for (const it of list) {
@@ -212,7 +269,7 @@ export function agentReport(ctx) {
     }
   }
   lines.push('', '## The same, as JSON', '', 'Coordinates are fractions of the page (0 to 1). `open: false` means context only.', '', '```json',
-    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, comments: records }, null, 2),
+    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, ...(hasOrder(o) ? { slide_order: orderJson(o) } : {}), comments: records }, null, 2),
     '```', '');
   return lines.join('\n');
 }

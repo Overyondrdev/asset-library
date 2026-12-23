@@ -88,7 +88,7 @@ export async function assetView(main, id) {
           </div>
           <span class="swatch-label" data-bglabel></span>
         </div>`;
-  const viewer = html`${views}<div class="rv-host" data-rv-host></div>
+  const viewer = html`${views}${deck ? html`<div class="ap-deck"><nav class="ap-thumbs" data-thumbs aria-label="Slides"></nav><div class="rv-host" data-rv-host></div></div>` : html`<div class="rv-host" data-rv-host></div>`}
       ${isDeck(a, d.pages) && hasNotes(d) ? html`<section class="sl-notes" data-sl-notes aria-labelledby="sl-notes-h"><h2 class="sl-notes-h" id="sl-notes-h">Speaker notes</h2><div data-sl-notes-body aria-live="polite"></div></section>` : ''}
       ${(d.pages && d.pages.length) || drawn ? '' : stageBar}`;
   const rules = a.use_when || a.dont_use ? html`<section class="card ap-rules" aria-labelledby="ap-rules-h"><h2 class="h3" id="ap-rules-h">${ready ? 'The rules' : 'How it will be used'}</h2>
@@ -140,13 +140,20 @@ export async function assetView(main, id) {
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
   // A deck's speaker notes (owner, 22 Dec 2026): under the viewer, for the slide being shown.
   const notesBody = $('[data-sl-notes-body]', root);
+  let thumbsAt = 1; let drawThumbs = () => {};
   const showNotes = ({ page, total, notes, anyNotes }) => {
+    if (page !== thumbsAt) { thumbsAt = page; drawThumbs(); }
     if (!notesBody) return;
     // Only a version whose slides carry notes shows the box (a later export may have none).
     notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
     render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
   };
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
+  // A deck's review order (src/deckorder.js), shared by the thumbnails, All slides, previous / next and the export.
+  const deckOrder = { st: null };
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, {
+    // The export carries a deck's slide order and its change log (src/deckorder.js).
+    pageOrder: deck ? () => (deckOrder.st ? deckOrder.st.order : null) : null,
+    slideOrder: a.type === 'deck' ? (versionId) => api(`assets/${a.id}/order?version=${encodeURIComponent(versionId || '')}`).catch(() => null) : null, onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
   // Show comments / Hide comments: every place that opens them also closes them (owner, 23 Dec 2026).
   $('[data-show-comments]', root)?.addEventListener('click', () => rv && (rv.commentsOpen() ? rv.closeComments() : rv.openComments()));
   // "Read more" only when the two-line summary is actually cut off.
@@ -171,10 +178,51 @@ export async function assetView(main, id) {
       if (host) host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
       setHash(k ? `#${unit}-${k}` : '');
     };
-    const all = () => {
+    // ---- a deck's thumbnails beside the slide-by-slide viewer (owner, 23 Dec 2026: drag and drop to reorder there too)
+    async function loadOrder() { deckOrder.st = await api(`assets/${a.id}/order?version=${encodeURIComponent(a.current_version_id || '')}`).catch(() => null); orderChanged(deckOrder.st); }
+    function changeOrder(body) { return api(`assets/${a.id}/order`, { method: 'POST', body: { version: deckOrder.st && deckOrder.st.version, ...body } }); }
+    function orderChanged(st) { if (st) deckOrder.st = st; drawThumbs(); rv.orderChanged(); }
+    const thumbsEl = $('[data-thumbs]', root);
+    let tBusy = false; let tDrag = null;
+    async function tMove(k, to, focus) {
+      if (tBusy || !deckOrder.st) return; tBusy = true;
+      try { orderChanged(await changeOrder({ action: 'move', slide: k, to, expect: deckOrder.st.order })); }
+      catch (e) { if (e && e.status === 409 && e.data && e.data.order) { orderChanged(e.data); toast('Someone changed the order meanwhile: this is the latest.'); } else showError(e); }
+      finally { tBusy = false; if (focus) $(`[data-tgo="${k}"]`, thumbsEl)?.focus(); }
+    }
+    drawThumbs = () => {
+      if (!thumbsEl) return;
+      const st = deckOrder.st; const o = st && st.order && st.order.length === n ? st.order : tiles.map((_, i) => i + 1);
+      const canEdit = !!(st && st.can_edit); const moved = o.filter((k, i) => k !== i + 1).length;
+      render(thumbsEl, html`<p class="ap-thumbs-h"><b>Slides</b>${moved ? html`<span class="pill warn">${moved} moved</span>` : ''}</p>
+        <ol class="ap-tlist">${o.map((k, i) => html`<li${canEdit ? html` draggable="true" data-tdrag="${k}"` : ''} data-tpos="${i + 1}"${k === thumbsAt ? ' class="is-here"' : ''}>
+          <button type="button" class="ap-thumb" data-tgo="${k}" aria-label="Slide ${k}${k !== i + 1 ? `, now position ${i + 1}` : ''} of ${n}${canEdit ? '. Drag to move, or Alt and the arrow keys' : ''}"${k === thumbsAt ? ' aria-current="true"' : ''}>
+            <img src="${tiles[k - 1].src}" alt="" loading="lazy" decoding="async" draggable="false" /><span class="ap-tn">${i + 1}${k !== i + 1 ? html`<small>Slide ${k}</small>` : ''}</span></button></li>`)}</ol>`);
+      const here = $('.is-here', thumbsEl); if (here) here.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    if (thumbsEl) {
+      thumbsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-tgo]'); if (b) rv.goPage(+b.dataset.tgo); });
+      thumbsEl.addEventListener('keydown', (e) => {
+        const b = e.target.closest('[data-tgo]'); if (!b || !e.altKey || !deckOrder.st || !deckOrder.st.can_edit || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault(); const k = +b.dataset.tgo; const pos = deckOrder.st.order.indexOf(k) + 1; const to = pos + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+        if (to >= 1 && to <= n) tMove(k, to, true);
+      });
+      thumbsEl.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-tdrag]'); if (!li) return; tDrag = +li.dataset.tdrag; li.classList.add('is-dragging'); try { e.dataTransfer.setData('text/plain', String(tDrag)); e.dataTransfer.effectAllowed = 'move'; } catch { /* ignore */ } });
+      thumbsEl.addEventListener('dragend', (e) => { const li = e.target.closest('[data-tdrag]'); if (li) li.classList.remove('is-dragging'); $$('.is-over', thumbsEl).forEach((x) => x.classList.remove('is-over')); tDrag = null; });
+      thumbsEl.addEventListener('dragover', (e) => { const li = e.target.closest('[data-tpos]'); if (!li || tDrag == null) return; e.preventDefault(); $$('.is-over', thumbsEl).forEach((x) => x !== li && x.classList.remove('is-over')); li.classList.add('is-over'); });
+      thumbsEl.addEventListener('drop', (e) => { const li = e.target.closest('[data-tpos]'); if (!li || tDrag == null) return; e.preventDefault(); const k = tDrag; tDrag = null; tMove(k, +li.dataset.tpos); });
+      drawThumbs(); loadOrder();
+    }
+    const all = async () => {
       pressed('all'); setHash(deck ? '#all-slides' : '#all-pages');
       const portrait = !!(tiles[0].width && tiles[0].height && tiles[0].height > tiles[0].width);
-      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
+      // Decks: the review's slide order and its log (src/deckorder.js); if it can't be read, the original order.
+      let order = null;
+      if (deck) {
+        if (!deckOrder.st) await loadOrder();
+        if (deckOrder.st) order = { state: deckOrder.st, change: changeOrder, onChange: orderChanged, download: (kind, st) => rv.downloadOrder(kind, st) };
+      }
+      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, order, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
     };
     const book = () => {
       pressed('book');

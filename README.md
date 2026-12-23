@@ -618,6 +618,21 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
   (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
   the rules, with rights and details under the viewer.
+- **Slide order during a deck's review** (owner, 23 Dec 2026: *"see the slides in their order and adjust the order"*,
+  then *"drag and drop from the all slides view … thumbnails on the side … drag and droppable … The log only needs to
+  tell me where the slide started when the deck was first uploaded and where it moved to … an option to download with or
+  separately from the feedback log"*). **All slides** shows the slides in the review's order and they drag straight to a
+  new place (Alt + arrow keys on a focused slide). **Slide by slide** has the thumbnails beside the slide, in the same
+  order: click to go, drag to move (Alt + arrow keys); previous / next and the position ("2 / 42 (slide 5)") follow the
+  order. Slides keep their original numbers, so comments stay on the right slide. One order per version, shared by
+  everyone reviewing; while in review anyone who can see the deck may change it, once published Brand admins and owners
+  only; a change from an older view answers 409 with the latest. **The changes** are the net result only: each moved
+  slide's place in the upload and its place now (All slides: "n slides moved", Reset to the original order, and
+  **Download the order changes** for people .html or an agent .md). **Export feedback** for a deck with changes asks:
+  feedback and the slide order changes, feedback only, or the slide order changes only. The stored files never change.
+  Data: `deck_orders` and the append-only `deck_order_log` (every move, kept for the record; `src/deckorder.js`,
+  `GET/POST /api/assets/:id/order`; audited `asset.slide_order`; SCHEMA_VERSION 8). Builders: `orderChanges`,
+  `orderReportHtml`, `orderReportMd` in `public/js/review-export.js`.
 - **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
   clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
   file do you need?** and lists them by purpose, each with what it's for (the page's rules carry the don'ts; the panel's

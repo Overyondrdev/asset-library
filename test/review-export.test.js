@@ -2,7 +2,7 @@
 // reports (for people, for an agent) carrying everything needed to understand and implement the feedback.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentReport, humanReport, itemRecord, pickItems, spotText } from '../public/js/review-export.js';
+import { agentReport, humanReport, itemRecord, orderChanges, orderReportHtml, orderReportMd, pickItems, spotText } from '../public/js/review-export.js';
 
 const items = [
   { id: 11, type: 'content', status: 'new', message: 'Change the headline to "Be here now."', author_name: 'Val V.', created_at: '2026-12-21T10:00:00Z', anchor: { page: 2, x: 0.1, y: 0.2, w: 0.5, h: 0.1, version: 'v2' }, reactions: { agree: 2, disagree: 0, mine: 1, people: [{ name: 'Cy S.', value: 1 }, { name: 'Ada O.', value: 1 }] } },
@@ -63,4 +63,28 @@ test('the report for an agent: instructions, every change with its exact spot an
 test('itemRecord: page items for flyers, slides for decks', () => {
   assert.equal(itemRecord(items[0], { numbers, unit: 'Page' }).page, 2);
   assert.equal(itemRecord(items[0], { numbers, unit: 'Slide' }).slide, 2);
+});
+
+test('a deck\'s slide order: only the net changes (place in the upload → place now), in both reports and on their own', async () => {
+  const slideOrder = { changed: true, order: [1, 3, 2], log: [{ at: '2026-12-23T09:00:00Z', by: 'Zed Interim', action: 'move', slide: 2, from: 2, to: 3 }, { at: '2026-12-23T10:00:00Z', by: 'Bea Brand-admin', action: 'move', slide: 3, from: 3, to: 2 }] };
+  assert.deepEqual(orderChanges([1, 3, 2]), [{ slide: 3, from: 3, to: 2 }, { slide: 2, from: 2, to: 3 }]);
+  assert.deepEqual(orderChanges([1, 2, 3]), []);
+  const c = ctx({ slideOrder, pages: [{ label: 'Slide 1' }, { label: 'Slide 2' }, { label: 'Slide 3' }] });
+  const h = humanReport(c);
+  assert.ok(h.includes('id="slide-order"') && h.includes('<td>Slide 3</td><td>3</td><td>2</td>') && h.includes('last change by Bea Brand-admin'));
+  assert.ok(!h.includes('Zed Interim'), 'the interim steps are not listed');
+  const md = agentReport(c);
+  assert.match(md, /## Slide order[\s\S]*- Slide 3: position 3 in the upload, now position 2\n- Slide 2: position 2 in the upload, now position 3/);
+  assert.match(md, /The full order, first to last \(original slide numbers\): 1, 3, 2\./);
+  const json = JSON.parse(md.slice(md.indexOf('```json') + 7, md.lastIndexOf('```')));
+  assert.deepEqual(json.slide_order, { order: [1, 3, 2], moved: [{ slide: 3, upload_position: 3, new_position: 2 }, { slide: 2, upload_position: 2, new_position: 3 }] });
+  // Changed and put back: nothing to report.
+  assert.ok(!agentReport(ctx({ slideOrder: { changed: false, order: [1, 2, 3], log: slideOrder.log } })).includes('## Slide order'));
+  // On their own.
+  const oh = orderReportHtml(c);
+  assert.ok(oh.startsWith('<!doctype html>') && oh.includes('<td>Slide 2</td><td>2</td><td>3</td>') && !oh.includes('Change the headline'));
+  const om = orderReportMd(c);
+  assert.match(om, /^# Slide order changes: Pitch deck/);
+  assert.match(om, /- Slide 3: position 3 in the upload, now position 2/);
+  assert.equal(JSON.parse(om.slice(om.indexOf('```json') + 7, om.lastIndexOf('```'))).slide_order.order.join(','), '1,3,2');
 });
