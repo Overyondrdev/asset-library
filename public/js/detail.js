@@ -429,13 +429,23 @@ function downloadPanel(el, d) {
   const bestHex = ((a.best_on || []).map((b) => BACKGROUNDS[b]).find(Boolean) || BACKGROUNDS.white).hex.toLowerCase();
   const alts = d.files.filter((f) => f.kind !== 'font');
   const formats = [
-    ...(kind === 'logo' ? [['png', 'PNG'], ['jpeg', 'JPG'], ['svg', 'SVG']] : kind === 'image' ? [['jpeg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['original', `Original ${fmtLabel(v && v.original_type)}`]] : v ? [['original', fmtLabel(v.original_type) || 'Original']] : []),
+    ...(kind === 'logo' ? [['png', 'PNG'], ['jpeg', 'JPG'], ['svg', 'SVG']] : kind === 'image' ? [['jpeg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['original', `Original ${fmtLabel(v && v.original_type)}`]] : v ? [['original', (a.meta && a.meta.original_label) || fmtLabel(v.original_type) || 'Original']] : []),
     ...alts.map((f) => [`f:${f.id}`, f.label]),
   ];
   const sizes = kind === 'logo' ? LOGO_SIZES : PHOTO_SIZES;
   const s = { fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
   const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
   const altOf = (id) => alts.find((f) => `f:${f.id}` === id);
+  // Files with a stated purpose (owner, 23 Dec 2026: "explain to users which to download for what purpose and make it
+  // clear so that nothing is used incorrectly"): each file says what it is for (meta.use) and what not to use it for
+  // (meta.not); the main file's come from the asset (meta.original_use / original_not). Then the panel asks "Which file do
+  // you need?" and lists them by purpose instead of by format.
+  const purpose = (k) => {
+    if (k === 'original') return { use: (a.meta && a.meta.original_use) || '', not: (a.meta && a.meta.original_not) || '' };
+    const f = altOf(k);
+    return { use: (f && f.meta && f.meta.use) || '', not: (f && f.meta && f.meta.not) || '' };
+  };
+  const guided = kind === 'file' && formats.some(([k]) => purpose(k).use);
   const resizable = () => (kind === 'logo' && ['png', 'jpeg'].includes(s.fmt)) || (kind === 'image' && ['jpeg', 'png', 'webp'].includes(s.fmt));
 
   const applySize = (id) => {
@@ -498,7 +508,10 @@ function downloadPanel(el, d) {
         <span class="cway" aria-current="true"><span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>${a.variant || a.title}</span>
         ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link><span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>${r.variant || r.title}</a>`)}
       </div></div>` : ''}
-      ${formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
+      ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
+        ${formats.map(([k, l]) => radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset'))}</div>
+        ${purpose(s.fmt).not ? html`<p class="dl-not" data-dl-not><b>Don't use it for:</b> ${purpose(s.fmt).not}</p>` : ''}</div>` : ''}
+      ${!guided && formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, null, s.fmt === k, ''))}</div>
         <p class="hint">${alt ? `${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}: an approved file from the brand team.` : FMT_HINT[s.fmt] || ''}</p></div>` : ''}
       ${resizable() ? html`<div class="field"><span class="label" id="dl-size">Size</span><div class="presets" role="radiogroup" aria-labelledby="dl-size">
