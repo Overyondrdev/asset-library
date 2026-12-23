@@ -698,7 +698,7 @@ html.no-fb-tab { --tab-room: 0px; }
 .rv-pg { padding: 0 4px; font: 400 13px/1 var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rv-toolbar .rv-sel { height: 32px; max-width: 150px; padding: 0 8px; border-radius: 999px; border: 1px solid rgb(244 249 209 / .3); background: transparent; color: inherit; font: 400 13px/1 var(--text); }
 .rv-toolbar .rv-sel option { color: var(--ink); }
-.rv-count { display: none; }
+.rv-count { display: inline-flex; gap: 4px; }
 .rv-count b { font-variant-numeric: tabular-nums; }
 
 /* Menus (the toolbar's More; the thread's status and more) */
@@ -776,7 +776,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 6
 .rv-ph { display: flex; align-items: center; gap: 8px; }
 .rv-ph h2 { margin: 0 auto 0 0; font-size: 1.25rem; display: flex; align-items: baseline; gap: 10px; }
 .rv-ph-n { font: 400 13px/1 var(--text); color: var(--sub); }
-.rv-sheet-x { display: none; }
+.rv-sheet-x { display: inline-grid; } /* Hide comments, on every screen (owner, 23 Dec 2026) */
 .rv-seg { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--paper); border: 1px solid var(--mist); }
 .rv-seg [role=radio] { flex: 1 1 auto; min-height: 32px; padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--sub); font: 400 13px/1 var(--text); white-space: nowrap; }
 .rv-seg [role=radio]:hover { color: var(--forest); }
@@ -943,7 +943,7 @@ html.rv-noscroll { overflow: hidden; }
 .rv-pct .rv-ddb { min-width: 74px; justify-content: center; font-variant-numeric: tabular-nums; }
 .rv-status.vbtn { min-height: 32px; font-size: 13px; }
 .rv-status.st-in_progress { background: #dce8ff; border-color: #b9cdf5; color: #1d3f8a; }
-.rv-countg { display: none; }
+.rv-countg { display: flex; } /* Show / hide comments, on every screen (owner, 23 Dec 2026) */
 @media (max-width: 999px) { .rv-countg { display: flex; } }
 
 /* The round header: one line, expanding into the details drawer. */

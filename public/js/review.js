@@ -87,7 +87,7 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  */
 // start: how the viewer opens (owner, 23 Dec 2026: in review, viewing and commenting lead; once published, viewing,
 // downloading and the rules lead and comments step back). { panel, tool, markup }; a ?comment= link always opens the panel.
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, start = {} } = {}) {
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {} } = {}) {
   const a = d.asset;
   // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
   const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
@@ -711,7 +711,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments${S.loaded ? html` <span class="rv-ph-n">${openCount} open</span>` : ''}</h2>
         ${S.loaded && !S.failed ? dd('email', { label: S.digestMe ? 'Daily digest' : 'Each update', aria: 'Your emails about comments', items: [['each', 'Email me each update'], ['digest', 'One daily digest']], value: S.digestMe ? 'digest' : 'each', onPick: setDigest, cls: 'rv-email', icon: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 16) }) : ''}
         ${S.loaded && !S.failed && S.items.length ? html`<button type="button" class="rv-icon" data-export aria-label="Export feedback" title="Export feedback">${raw(I.exportIc)}</button>` : ''}
-        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button></div>
+        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Hide comments" title="Hide comments">${raw(I.close)}</button></div>
       <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
       <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
       <div data-fbar>${filterBar()}</div>
@@ -993,7 +993,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <span class="rv-grow"></span>
         <div class="menu rv-menuwrap"><button type="button" class="rv-icon" data-more-menu aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">${raw(I.more)}</button>
           <div class="menu-pop rv-ddpop" role="menu" data-thread-more hidden>${more.map(([k, l, ic]) => html`<button type="button" role="menuitem" data-act="${k}">${raw(ic)} ${l}</button>`)}</div></div>
-        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button>
+        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Hide comments" title="Hide comments">${raw(I.close)}</button>
       </div>
       <div class="rv-tv-actions">
         ${menu.length ? html`<div class="menu rv-menuwrap"><button type="button" class="vbtn rv-ddb rv-status st-${st}" data-status-menu aria-haspopup="menu" aria-expanded="false" aria-label="Status: ${stateLabel(it)}. Change status"><span>${stateLabel(it)}</span>${raw(I.chevron)}</button>
@@ -1432,7 +1432,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
       ${S.version !== current.id ? html`<div class="rv-tg rv-vchip-g"><span class="rv-vchip">Viewing v${vOf(S.version).version} · <button type="button" class="rv-vchip-back" data-back-current>Back to current</button></span></div>` : ''}
       <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}</div>
-      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open" title="Comments">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>
+      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="${S.panel ? 'Hide' : 'Show'} comments (${openCount} open)" title="${S.panel ? 'Hide comments' : 'Show comments'}">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>
       <div class="rv-tg"><div class="menu rv-more">
         <button type="button" class="rv-tb" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More: versions, compare, shortcuts, tutorial" title="More: versions, compare, shortcuts, tutorial">${raw(I.more)}</button>
         <div class="menu-pop rv-ddpop rv-up" role="menu" aria-label="More" data-more-pop hidden>
@@ -1491,6 +1491,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     scrim.hidden = !(on && narrow());
     document.documentElement.classList.toggle('rv-sheet-open', on && narrow());
     drawToolbar();
+    onPanel(on);
     if (on && narrow() && focus) ($('#rv-tv-h', panel) || $('.rv-seg [aria-checked="true"]', panel) || panel).focus();
     if (!on && narrow() && focus) $('[data-panel-toggle]', toolbar)?.focus();
     requestAnimationFrame(() => layout());
@@ -1784,6 +1785,10 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     /** Show page (slide) n, 1-based (the deck's All slides view). */
     goPage: (n) => goPage(n),
     /** Open the comments panel (the published page's "Comments" link). */
+    /** Hide the comments panel. */
+    closeComments: () => setPanel(false),
+    /** Whether the comments panel is open. */
+    commentsOpen: () => S.panel,
     openComments: () => { setPanel(true); root.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
     /** Open comments per page on the current version: Map page → count. */
     pageCounts() {

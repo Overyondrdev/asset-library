@@ -114,7 +114,7 @@ export async function assetView(main, id) {
             ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
             ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
         </div></section>` : ''}`;
-  const feedbackLine = html`<p class="ap-fb small" data-fb-line>Spotted a problem with it? <button type="button" class="linkish" data-show-comments>Show comments</button></p>`;
+  const feedbackLine = html`<p class="ap-fb small" data-fb-line>Spotted a problem with it? <button type="button" class="linkish" data-show-comments aria-expanded="false">Show comments</button></p>`;
 
   render(main, html`<div class="wrap ap ${ready ? 'ap-ready' : 'ap-review'}" data-view-root data-stage="${ready ? 'ready' : 'review'}">
     <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
@@ -146,8 +146,9 @@ export async function assetView(main, id) {
     notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
     render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
   };
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {} }) : null;
-  $('[data-show-comments]', root)?.addEventListener('click', () => rv && rv.openComments());
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
+  // Show comments / Hide comments: every place that opens them also closes them (owner, 23 Dec 2026).
+  $('[data-show-comments]', root)?.addEventListener('click', () => rv && (rv.commentsOpen() ? rv.closeComments() : rv.openComments()));
   // "Read more" only when the two-line summary is actually cut off.
   { const more = $('[data-desc-more]', root); const lead = $('[data-desc] .lead', root); if (more && lead) requestAnimationFrame(() => { more.hidden = lead.scrollHeight <= lead.clientHeight + 1; }); }
   $('[data-desc-more]', root)?.addEventListener('click', (e) => { const open = $('[data-desc]', root).classList.toggle('is-open'); e.currentTarget.setAttribute('aria-expanded', String(open)); e.currentTarget.textContent = open ? 'Show less' : 'Read more'; });

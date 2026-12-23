@@ -651,9 +651,9 @@ test('phones: a two-row toolbar with every tool; a tapped marker opens the threa
   const h = (await tb.boundingBox()).height;
   expect(h).toBeLessThan(110); // at most two rows
   await shot(page, '10-phone-toolbar');
-  await page.getByRole('button', { name: /^Comments: \d+ open$/ }).tap();
+  await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).tap();
   await expect(panel(page)).toBeVisible();
-  await panel(page).getByRole('button', { name: 'Close comments' }).tap();
+  await panel(page).getByRole('button', { name: 'Hide comments' }).tap();
   await expect(panel(page)).toBeHidden();
   const first = page.locator('[data-mk]').first();
   const tapped = Number(await first.getAttribute('data-mk'));
@@ -686,7 +686,7 @@ for (const width of [375, 768, 1280]) {
     await round(page).locator('[data-round-toggle]').click();
     await expectCleanLayout(page, `round drawer at ${width}`, NO_TAB);
     await round(page).locator('[data-round-toggle]').click();
-    if (width < 1000) await page.getByRole('button', { name: /^Comments: \d+ open$/ }).click();
+    if (width < 1000) await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).click();
     await openFromCard(page, ids.headline);
     await expectCleanLayout(page, `thread at ${width}`, NO_TAB);
     await shot(page, `11-layout-thread-${width}`);
