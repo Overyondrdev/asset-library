@@ -13,6 +13,11 @@ import { changeLine, lastChange, orderChanges } from './review-export.js';
 /** A deck with slides to page through: a deck-type asset with at least two page images. */
 export const isDeck = (asset, pages) => !!asset && asset.type === 'deck' && Array.isArray(pages) && pages.length >= 2;
 
+const BASE = 220; const ZMIN = 10; const ZMAX = 250;
+const clampZ = (z) => Math.max(ZMIN, Math.min(ZMAX, Math.round(Number(z) || 100)));
+function readZoom() { try { return clampZ(localStorage.getItem('slides.zoom') || 100); } catch { return 100; } }
+function saveZoom(z) { try { localStorage.setItem('slides.zoom', String(z)); } catch { /* private mode */ } }
+
 /**
  * Open All slides. `slides`: [{ src, alt }] in original order; `counts`: Map slide → open comments; `current`: the slide
  * shown in the viewer; `onPick(n)` gets the chosen slide (original number). `order`: { state, change(body) →
@@ -20,7 +25,7 @@ export const isDeck = (asset, pages) => !!asset && asset.type === 'deck' && Arra
  */
 export function openSlides({ title, slides, counts = new Map(), current = 1, onPick = () => {}, onClose = () => {}, unit = 'Slide', portrait = false, order = null }) {
   const n = slides.length; const u = unit.toLowerCase();
-  const S = { st: order ? order.state : null, busy: false, drag: null, changesOpen: false };
+  const S = { st: order ? order.state : null, busy: false, drag: null, changesOpen: false, zoom: readZoom() };
   const ord = () => (S.st && Array.isArray(S.st.order) && S.st.order.length === n ? S.st.order : Array.from({ length: n }, (_, i) => i + 1));
   const { dlg, close } = openDialog(html`<div class="sl">
     <div class="dlg-head"><h2 id="sl-h">${title}</h2>${closeX}</div>
@@ -37,6 +42,14 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
         <p class="sl-help">All ${n} ${u}s${order ? ' in the review\'s order' : ''}. Choose one to see it on its own${canEdit ? `, or drag it to a new place` : ''}.</p>
         ${order && canEdit && changes.length ? html`<button type="button" class="btn sm ghost" data-sl-reset>Reset to the original order</button>` : ''}
       </div>
+      <div class="sl-zoom" role="group" aria-label="Slide size">
+        <label class="sl-zoom-l" for="sl-zr">Size</label>
+        <button type="button" class="sl-zb" data-zstep="-1" aria-label="Smaller">−</button>
+        <input id="sl-zr" type="range" min="${ZMIN}" max="${ZMAX}" step="1" value="${S.zoom}" data-zrange aria-valuetext="${S.zoom}%" />
+        <button type="button" class="sl-zb" data-zstep="1" aria-label="Larger">+</button>
+        <span class="sl-zn"><input type="number" class="input" min="${ZMIN}" max="${ZMAX}" step="5" value="${S.zoom}" data-znum aria-label="Size in percent" />%</span>
+        <button type="button" class="btn sm" data-zfit title="Size the ${u}s so all of them fit">Fit all ${n}</button>
+      </div>
       ${order && changes.length ? html`<details class="sl-changes" data-sl-changes${S.changesOpen ? ' open' : ''}>
         <summary><b>${changes.length} ${changes.length === 1 ? u : `${u}s`} moved</b>${last ? html` <span class="muted small">· last change by ${last.by}, ${fmtDate(last.at)}</span>` : ''}</summary>
         <ul>${changes.map((c) => html`<li>${changeLine(c, unit)}</li>`)}</ul>
@@ -51,8 +64,41 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
             <span class="sl-meta"><b>${pos + 1}</b>${moved ? html`<span class="sl-orig">${unit} ${k}</span>` : ''}${c ? html`<span class="sl-count" title="${c} open comment${c === 1 ? '' : 's'}">${c}</span>` : ''}${s.notes ? html`<span class="sl-has-notes">Notes</span>` : ''}</span></button>
         </li>`;
       })}</ol>`);
+    applyZoom();
     if (focusSel) { const f = $(focusSel, body); if (f) f.focus(); }
   }
+
+  // ---- zoom (owner, 23 Dec 2026: "a zoom so people can see the slides in different sizes … zoom all the way out and see
+  // all the slides … a slider … type a number and fit to modal"). 100% = 220 px wide tiles; remembered in this browser.
+  function applyZoom(fromNum = false) {
+    const grid = $('[data-sl-grid]', body); if (!grid) return;
+    const w = Math.round(BASE * S.zoom / 100);
+    grid.style.setProperty('--sl-w', `${w}px`);
+    grid.classList.toggle('is-small', w < 120);
+    grid.classList.toggle('is-tiny', w < 70);
+    const r = $('[data-zrange]', body); const num = $('[data-znum]', body);
+    if (r && +r.value !== S.zoom) r.value = S.zoom;
+    if (r) r.setAttribute('aria-valuetext', `${S.zoom}%`);
+    if (num && !fromNum) num.value = S.zoom;
+  }
+  function setZoom(z, fromNum = false) { S.zoom = clampZ(z); saveZoom(S.zoom); applyZoom(fromNum); }
+  /** The largest size at which every slide fits in the grid's area without scrolling. */
+  function fitZoom() {
+    const grid = $('[data-sl-grid]', body); if (!grid) return;
+    const W = grid.clientWidth - 6; const H = grid.clientHeight - 6;
+    const ratio = portrait ? 816 / 528 : 9 / 16;
+    for (let w = Math.floor(BASE * ZMAX / 100); w >= Math.ceil(BASE * ZMIN / 100); w--) {
+      const gap = w < 120 ? 8 : 14; const label = w < 70 ? 16 : w < 120 ? 20 : 30;
+      const cols = Math.max(1, Math.floor((W + gap) / (w + gap))); const rows = Math.ceil(n / cols);
+      if (rows * (w * ratio + label) + (rows - 1) * gap <= H) { setZoom(Math.floor((w / BASE) * 100)); return; }
+    }
+    setZoom(ZMIN);
+  }
+  body.addEventListener('input', (e) => {
+    if (e.target.matches('[data-zrange]')) setZoom(+e.target.value);
+    else if (e.target.matches('[data-znum]') && e.target.value !== '') { const z = +e.target.value; if (z >= ZMIN && z <= ZMAX) setZoom(z, true); }
+  });
+  body.addEventListener('change', (e) => { if (e.target.matches('[data-znum]')) { setZoom(+e.target.value || 100); e.target.value = S.zoom; } });
 
   async function change(b, focusSel) {
     if (S.busy || !order) return;
@@ -69,6 +115,8 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
   body.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-sl-reset')) { change({ action: 'reset' }); return; }
+    if (t.hasAttribute('data-zfit')) { fitZoom(); return; }
+    if (t.dataset.zstep) { setZoom(S.zoom + (+t.dataset.zstep) * (S.zoom < 40 ? 5 : 10)); return; }
     if (t.dataset.slDl && order && order.download) { order.download(t.dataset.slDl, S.st); return; }
     if (t.dataset.slide) { const k = +t.dataset.slide; picked = true; close(); onPick(k); }
   });
