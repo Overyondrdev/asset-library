@@ -1365,3 +1365,20 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 /* All pages for brochures: portrait tiles */
 .sl-grid.is-portrait { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
 .sl-grid.is-portrait .sl-tile img { aspect-ratio: 528 / 816; object-fit: contain; }
+/* Each file's details: an info button on its option, shown on hover or focus, kept open by a click or tap (owner, 23 Dec 2026) */
+.dl-opt { position: relative; }
+.dl-opt > .preset { width: 100%; padding-right: 44px; }
+.dl-info { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--sub); cursor: pointer; }
+.dl-info .i { width: 17px; height: 17px; }
+.dl-info:hover, .dl-info:focus-visible, .dl-info[aria-expanded="true"] { background: var(--mist); color: var(--forest); }
+.dl-info:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+.dl-opt:has(> .preset[aria-checked="true"]) .dl-info { color: var(--lichen); }
+.dl-opt:has(> .preset[aria-checked="true"]) .dl-info:hover, .dl-opt:has(> .preset[aria-checked="true"]) .dl-info[aria-expanded="true"] { background: rgb(244 249 209 / .18); color: var(--lichen); }
+.dl-pop { display: none; position: absolute; z-index: 20; top: calc(100% - 4px); right: 0; left: 0; padding: 12px 14px; border-radius: 12px; background: var(--forest); color: var(--offwhite); box-shadow: 0 16px 36px -12px rgb(0 0 0 / .45); font-size: 13px; }
+.dl-opt:has(> .dl-info:focus-visible) .dl-pop, .dl-pop[data-open] { display: block; }
+/* Hover only where there is a real pointer: on touch screens a tap would leave it stuck open */
+@media (hover: hover) { .dl-opt:has(> .dl-info:hover) .dl-pop { display: block; } }
+.dl-pop-h { margin: 0 0 6px; font-weight: 600; color: var(--lichen); }
+.dl-pop .kv { margin: 0; grid-template-columns: max-content 1fr; gap: 3px 12px; }
+.dl-pop .kv dt { color: rgb(244 249 209 / .7); }
+.dl-pop .kv dd { margin: 0; overflow-wrap: anywhere; color: var(--offwhite); }
