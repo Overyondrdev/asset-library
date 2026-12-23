@@ -618,6 +618,10 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
   (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
   the rules, with rights and details under the viewer.
+- **All slides: size** (owner, 23 Dec 2026: *"a zoom so people can see the slides in different sizes … zoom all the way out
+  and see all the slides … a slider … type a number and fit to modal"*): a Size slider (10–250%, 100% = 220 px tiles),
+  − / + buttons, a typed percentage, and **Fit all n**, which picks the largest size at which every slide fits in the
+  dialog without scrolling. Remembered in the browser (`slides.zoom`); small sizes keep only the slide number.
 - **Comments from earlier versions** (owner, 23 Dec 2026: *"the feedback that I already resolved is showing back up … any new
   feedback still needs to be shown"*): resolved comments stay resolved on every version. On a new version, comments still
   open from earlier versions fold into one line ("n open comments from earlier versions · Show") under the new version's
