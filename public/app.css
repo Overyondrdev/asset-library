@@ -1284,3 +1284,51 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .dl-card .dl-files { grid-template-columns: 1fr; }
 .dl-files .preset span { white-space: normal; }
 .dl-not { margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid #f0dc8c; background: var(--warn-bg); color: var(--warn); font-size: 13px; line-height: 1.4; }
+
+/* Asset page by stage (owner, 23 Dec 2026): ready to use = view, download and the rules lead; in review = view and comment lead */
+.ap .detail-head { margin-bottom: 14px; }
+.ap .lead { margin: 10px 0 0; }
+.ap-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 4px; font-size: 14px; color: var(--sub); }
+.ap-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px 4px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
+.ap-pill .i { width: 16px; height: 16px; }
+.ap-stage.is-ready .ap-pill { background: var(--forest); color: var(--lichen); }
+.ap-stage.is-review .ap-pill { background: var(--lichen); color: var(--forest); }
+.ap-stage-acts { display: inline-flex; gap: 6px; margin-left: auto; }
+.ap-family, .ap-views { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; }
+.ap-views { margin: 0 0 10px; }
+.ap-views-h { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sub); margin-right: 4px; }
+.ap-view { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: inherit; font-size: 14px; cursor: pointer; }
+.ap-view:hover { border-color: var(--forest); }
+.ap-view:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.ap-top { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+.ap-after { margin-top: 24px; }
+.ap-side { display: grid; gap: 16px; }
+.ap-side > .card, .ap-side .dl .card { margin: 0; }
+.ap-ready .ap-side .dl { position: static; }
+.ap-review .ap-side .dl { position: sticky; top: 88px; }
+.ap-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 16px; align-items: start; }
+.ap-more > .card { margin: 0; }
+.ap-rules .h3 { margin-bottom: 6px; }
+.ap-rules-h { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 14px 0 6px; }
+.ap-rules-h.do .i { color: var(--ok); } .ap-rules-h.dont .i { color: var(--danger); }
+.ap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
+.ap-list li { display: flex; gap: 8px; align-items: flex-start; }
+.ap-list .i { flex: none; width: 16px; height: 16px; margin-top: 2px; }
+.ap-list.do .i { color: var(--ok); } .ap-list.dont .i { color: var(--danger); }
+.ap-fb p { margin: 2px 0 10px; }
+@media (max-width: 1100px) { .ap-top { grid-template-columns: minmax(0, 1fr) 340px; } }
+@media (max-width: 900px) {
+  .ap-top { grid-template-columns: minmax(0, 1fr); }
+  .ap-review .ap-side .dl { position: static; }
+  .ap-stage-acts { margin-left: 0; }
+}
+/* Ready to use: the viewer is for looking; the review tools and the review-round strip appear with the comments */
+.ap-ready .rv:not(.panel-open) .rv-tools, .ap-ready .rv:not(.panel-open) [data-rv-strip], .ap-ready .rv:not(.panel-open) .rv-tg:has(> [data-markup]) { display: none; }
+/* …and the Comments button (with its count) is always on its toolbar */
+.ap-ready .rv-countg { display: flex; } .ap-ready .rv-count { display: inline-flex; gap: 4px; }
+/* With the comments open, they get the width: Download and the rules move below, side by side */
+@media (min-width: 900px) {
+  .ap-ready .ap-top:has(.rv.panel-open) { grid-template-columns: minmax(0, 1fr); }
+  .ap-ready .ap-top:has(.rv.panel-open) .ap-side { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+}
+.ap-ready .rv:not(.panel-open) [data-rv-notice] { display: none; }
