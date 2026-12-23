@@ -152,8 +152,9 @@ ${markerRules(items)}
 <p class="muted">${esc(version ? `Version ${version.version}${version.note ? `: ${version.note}` : ''}` : '')} · ${esc(scopeText(ctx))} · exported ${esc(day(now))}${by ? ` by ${esc(by)}` : ''}${url ? ` · <a href="${esc(url)}">open in the Asset Library</a>` : ''}</p>
 <div class="sum"><div><b>${items.length}</b> comments, <b>${c.open}</b> open${c.agreedByMe ? `, <b>${c.agreedByMe}</b> you agreed with` : ''}</div><div>By status<ul>${statusRows}</ul></div><div>By kind<ul>${kindRows}</ul></div></div>
 <p class="muted">Numbers match the comment numbers in the Asset Library. Each ${unit.toLowerCase()} shows where its comments were left; dark markers are open, grey ones resolved or closed.</p>
-<h2 class="toc-h">Contents</h2><ul class="toc">${hasOrder(ctx.slideOrder) ? '<li><a href="#slide-order">Slide order</a></li>' : ''}${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
+<h2 class="toc-h">Contents</h2><ul class="toc">${hasOrder(ctx.slideOrder) ? '<li><a href="#slide-order">Slide order</a></li>' : ''}${(ctx.conversation || []).length ? '<li><a href="#conversation">General conversation</a></li>' : ''}${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
 ${hasOrder(ctx.slideOrder) ? orderHtml(ctx.slideOrder, unit) : ''}
+${(ctx.conversation || []).length ? `<section id="conversation"><h2>General conversation</h2><p class="muted">Messages about the asset as a whole, not one spot.</p><ol class="replies">${ctx.conversation.map((m) => `<li><b>${esc(m.author_name || 'Someone')}</b> <span class="muted">${esc(day(m.created_at))}</span>${para(m.body)}</li>`).join('')}</ol></section>` : ''}
 ${groups.map(([k, list]) => `<section id="${anchorId(k)}"><h2>${esc(label(k))}</h2>
 ${k && pages[k - 1] && pages[k - 1].image ? `<div class="page"><img src="${pages[k - 1].image}" alt="${esc(label(k))}">${markers(list, numbers)}</div>` : ''}
 ${list.map((it) => `<article class="c"><header><span class="n">#${esc(numbers.get(it.id) || '')}</span><h3>${esc(it.author_name || 'A colleague')}</h3><span class="muted">${esc(day(it.created_at))}</span>
@@ -251,6 +252,10 @@ export function agentReport(ctx) {
     lines.push('## Slide order', '');
     lines.push(...orderMd(o, unit));
   }
+  if ((ctx.conversation || []).length) {
+    lines.push('## General conversation (context)', '', 'Messages about the asset as a whole. Use them to understand intent; act only on the comments below unless a message clearly asks for a change.', '',
+      ...ctx.conversation.map((m) => `- ${m.author_name || 'Someone'} (${day(m.created_at)}): ${md(m.body).replace(/\n+/g, ' ')}`), '');
+  }
   lines.push(`## Changes, ${u} by ${u}`);
   for (const [k, list] of groups) {
     lines.push('', `### ${label(k)}`);
@@ -269,7 +274,7 @@ export function agentReport(ctx) {
     }
   }
   lines.push('', '## The same, as JSON', '', 'Coordinates are fractions of the page (0 to 1). `open: false` means context only.', '', '```json',
-    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, ...(hasOrder(o) ? { slide_order: orderJson(o) } : {}), comments: records }, null, 2),
+    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, ...(hasOrder(o) ? { slide_order: orderJson(o) } : {}), ...((ctx.conversation || []).length ? { conversation: ctx.conversation.map((m) => ({ author: m.author_name || null, date: day(m.created_at), text: md(m.body) })) } : {}), comments: records }, null, 2),
     '```', '');
   return lines.join('\n');
 }
