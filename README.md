@@ -602,6 +602,10 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   viewer with its comments panel, then the rules, details and the download note. Both: the viewing options as one row
   above the viewer and the Edition / Colour switch in the head. The panel no longer reopens itself when the window
   crosses the narrow breakpoint.
+  Every control that shows the comments also hides them (owner, 23 Dec 2026): the toolbar's comments button (on every
+  screen, "Show comments" / "Hide comments" with the open count), the panel's "Hide comments" button (desktop too), and
+  the ready page's "Show comments" link, which reads "Hide comments" while they are open (`mountReview` `onPanel`,
+  `closeComments()`, `commentsOpen()`).
   Second pass (owner, 23 Dec 2026): the Edition / Colour switch fills and ticks the one you're viewing; key facts (format,
   edition, version) as tags and the description clamped to two lines with "Read more" when cut off; the viewing options
   are one switch with the default first (Page by page · All pages · Booklet; decks Slide by slide · All slides) and the
