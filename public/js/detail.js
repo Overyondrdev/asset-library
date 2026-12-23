@@ -61,22 +61,27 @@ export async function assetView(main, id) {
       ? html`<div class="ap-stage is-review" data-stage-line data-workflow data-feedback-draft><span class="ap-pill">${ICON.chat} In review</span><span>Click the spot on the design your comment is about. Downloads open once it's published.</span>
           ${workflowActions(d).length ? html`<span class="ap-stage-acts">${workflowActions(d).map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</span>` : ''}</div>`
       : statusBanner(d);
-  const viewOpts = isDeck(a, d.pages) ? [
-    ['data-slides', 'one', '<rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/>', 'Slide by slide'],
-    ['data-slides', 'all', '<rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/>', 'All slides'],
-  ] : isBooklet(d.pages) ? [
-    ['data-booklet', 'book', '<path d="M12 6c-2-1.3-5-2-8-2v14c3 0 6 .7 8 2 2-1.3 5-2 8-2V4c-3 0-6 .7-8 2z"/><path d="M12 6v14"/>', 'Booklet'],
-    ['data-booklet', 'all', '<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>', 'All pages'],
-    ['data-booklet', 'pages', '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/>', 'Page by page'],
+  // The ways to see it (owner, 23 Dec 2026: show which one is being viewed; the default first, left to right; All pages
+  // then a page shows that page on its own). The default is the viewer below; the others open over the page.
+  const deck = isDeck(a, d.pages); const booklet = !deck && isBooklet(d.pages);
+  const defaultView = deck ? 'one' : 'pages';
+  const viewOpts = deck ? [
+    ['one', '<rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/>', 'Slide by slide'],
+    ['all', '<rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/>', 'All slides'],
+  ] : booklet ? [
+    ['pages', '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/>', 'Page by page'],
+    ['all', '<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>', 'All pages'],
+    ['book', '<path d="M12 6c-2-1.3-5-2-8-2v14c3 0 6 .7 8 2 2-1.3 5-2 8-2V4c-3 0-6 .7-8 2z"/><path d="M12 6v14"/>', 'Booklet'],
   ] : [];
-  const views = viewOpts.length ? html`<div class="ap-views" role="group" aria-labelledby="ap-views-h"><span class="ap-views-h" id="ap-views-h">${ready ? 'View it' : 'View and comment'}</span>
-      ${viewOpts.map(([attr, v, path, label]) => html`<button type="button" class="ap-view" ${raw(`${attr}="${v}"`)}><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${raw(path)}</svg>${label}</button>`)}
+  const views = viewOpts.length ? html`<div class="ap-views" role="group" aria-label="How to view it">
+      ${viewOpts.map(([v, path, label]) => html`<button type="button" class="ap-view" data-view="${v}" aria-pressed="${String(v === defaultView)}"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${raw(path)}</svg>${label}</button>`)}
     </div>` : '';
   const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant && !sameFamily.length ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
         ${stageLine}
+        ${keyFacts(a, d)}
         ${familySwitch(d)}
-        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
+        ${a.description ? html`<div class="ap-desc" data-desc><p class="lead">${a.description}</p><button type="button" class="linkish small" data-desc-more aria-expanded="false" hidden>Read more</button></div>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
@@ -87,8 +92,8 @@ export async function assetView(main, id) {
       ${isDeck(a, d.pages) && hasNotes(d) ? html`<section class="sl-notes" data-sl-notes aria-labelledby="sl-notes-h"><h2 class="sl-notes-h" id="sl-notes-h">Speaker notes</h2><div data-sl-notes-body aria-live="polite"></div></section>` : ''}
       ${(d.pages && d.pages.length) || drawn ? '' : stageBar}`;
   const rules = a.use_when || a.dont_use ? html`<section class="card ap-rules" aria-labelledby="ap-rules-h"><h2 class="h3" id="ap-rules-h">${ready ? 'The rules' : 'How it will be used'}</h2>
-      <h3 class="ap-rules-h do">${ICON.check} Use it for</h3>${lines(a.use_when).length ? html`<ul class="ap-list do">${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No guidance yet.</p>`}
-      <h3 class="ap-rules-h dont">${ICON.x} Don't use it for</h3>${lines(a.dont_use).length ? html`<ul class="ap-list dont">${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No restrictions recorded.</p>`}
+      <h3 class="ap-rules-h">Use it for</h3>${lines(a.use_when).length ? html`<ul class="ap-list do">${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No guidance yet.</p>`}
+      <h3 class="ap-rules-h">Don't use it for</h3>${lines(a.dont_use).length ? html`<ul class="ap-list dont">${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No restrictions recorded.</p>`}
     </section>` : '';
   const rights = hasRights ? html`<section class="card rights ${a.contains_minors ? 'minors' : ''}" aria-labelledby="r-h"><h2 id="r-h" class="h3">Credit and usage rights</h2>
           <dl class="kv">
@@ -109,22 +114,19 @@ export async function assetView(main, id) {
             ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
             ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
         </div></section>` : ''}`;
-  const feedbackCard = html`<section class="card ap-fb" aria-labelledby="ap-fb-h"><h2 class="h3" id="ap-fb-h">Feedback</h2>
-      <p class="small muted">Spotted a problem with it? Comments go to the brand team.</p>
-      <button type="button" class="btn block" data-show-comments>${ICON.chat} Show comments</button></section>`;
+  const feedbackLine = html`<p class="ap-fb small" data-fb-line>Spotted a problem with it? <button type="button" class="linkish" data-show-comments>Show comments</button></p>`;
 
   render(main, html`<div class="wrap ap ${ready ? 'ap-ready' : 'ap-review'}" data-view-root data-stage="${ready ? 'ready' : 'review'}">
     <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
     ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
     <div class="detail-head">${head}</div>
     ${ready ? html`<div class="ap-top">
-        <div class="ap-main">${viewer}</div>
+        <div class="ap-main">${viewer}${feedbackLine}<div class="ap-more">${rights}${brand}${detailsCard(d)}</div></div>
         <aside class="ap-side" aria-label="Download and rules">
           <div class="dl" id="dl-panel" tabindex="-1" data-dl></div>
-          ${rules}${rights}${feedbackCard}
+          ${rules}
         </aside>
-      </div>
-      <div class="ap-more">${brand}${detailsCard(d)}</div>`
+      </div>`
     : html`${viewer}
       <div class="ap-top ap-after">
         <div class="ap-main">${rules}<div class="ap-more">${brand}${rights}${detailsCard(d)}</div></div>
@@ -146,44 +148,42 @@ export async function assetView(main, id) {
   };
   const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {} }) : null;
   $('[data-show-comments]', root)?.addEventListener('click', () => rv && rv.openComments());
+  // "Read more" only when the two-line summary is actually cut off.
+  { const more = $('[data-desc-more]', root); const lead = $('[data-desc] .lead', root); if (more && lead) requestAnimationFrame(() => { more.hidden = lead.scrollHeight <= lead.clientHeight + 1; }); }
+  $('[data-desc-more]', root)?.addEventListener('click', (e) => { const open = $('[data-desc]', root).classList.toggle('is-open'); e.currentTarget.setAttribute('aria-expanded', String(open)); e.currentTarget.textContent = open ? 'Show less' : 'Read more'; });
   // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
   // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
   // (js/booklet.js); #brochure and #all-pages open it straight away, and the address follows the view.
   // Decks (js/slides.js): Slide by slide is the review viewer below; All slides shows every slide, and choosing one opens
   // it in the viewer to comment. #all-slides opens it straight away; #slide-<n> opens a slide.
-  if (isDeck(a, d.pages) && rv) {
-    const n = d.pages.length;
-    const slides = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, slide ${i + 1} of ${n}`, notes: !!p.notes }));
+  if ((deck || booklet) && rv) {
+    const n = d.pages.length; const unit = deck ? 'slide' : 'page';
+    const tiles = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, ${unit} ${i + 1} of ${n}`, width: p.width, height: p.height, notes: !!p.notes }));
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const setHash = (h) => { try { history.replaceState(history.state, '', `${location.pathname}${location.search}${h}`); } catch { /* ignore */ } };
+    const pressed = (v) => $$('[data-view]', root).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
     const toViewer = (k) => {
+      pressed(defaultView);
       if (k) rv.goPage(k);
       const host = $('[data-rv-host]', root);
-      if (!host) return;
-      host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
-      const f = host.querySelector('[tabindex="0"], button');
-      if (f) f.focus({ preventScroll: true });
-      try { history.replaceState(history.state, '', `${location.pathname}${location.search}${k ? `#slide-${k}` : ''}`); } catch { /* ignore */ }
+      if (host) host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      setHash(k ? `#${unit}-${k}` : '');
     };
     const all = () => {
-      try { history.replaceState(history.state, '', `${location.pathname}${location.search}#all-slides`); } catch { /* ignore */ }
-      openSlides({ title: a.title, slides, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k) });
+      pressed('all'); setHash(deck ? '#all-slides' : '#all-pages');
+      const portrait = !!(tiles[0].width && tiles[0].height && tiles[0].height > tiles[0].width);
+      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
     };
-    $$('[data-slides]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.slides === 'all' ? all() : toViewer(rv.state.page))));
-    const m = /^#slide-(\d+)$/.exec(location.hash);
-    if (location.hash === '#all-slides') requestAnimationFrame(all);
+    const book = () => {
+      pressed('book');
+      openBooklet({ title: a.title, pages: tiles, view: 'book', onView: (v) => { if (!v) { pressed(defaultView); setHash(''); } else setHash(v === 'all' ? '#brochure-spreads' : '#brochure'); } });
+    };
+    $$('[data-view]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.view === 'all' ? all() : b.dataset.view === 'book' ? book() : toViewer(rv.state.page))));
+    const m = /^#(?:slide|page)-(\d+)$/.exec(location.hash);
+    if (location.hash === '#all-slides' || location.hash === '#all-pages') requestAnimationFrame(all);
+    else if (booklet && /^#brochure/.test(location.hash)) requestAnimationFrame(book);
     else if (m && +m[1] >= 1 && +m[1] <= n) requestAnimationFrame(() => toViewer(+m[1]));
-  } else if (isBooklet(d.pages)) {
-    const n = d.pages.length;
-    const pages = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, page ${i + 1} of ${n}`, width: p.width, height: p.height }));
-    const hashFor = { book: '#brochure', all: '#all-pages' };
-    const flip = (view) => openBooklet({ title: a.title, pages, view, onView: (v) => {
-      try { history.replaceState(history.state, '', location.pathname + location.search + (hashFor[v] || '')); } catch { /* ignore */ }
-    } });
-    // Page by page is the review viewer below (one page at a time, zoom, comments): scroll to it.
-    const toPages = () => { const host = $('[data-rv-host]', root); if (host) { host.scrollIntoView({ block: 'start', behavior: 'smooth' }); const f = host.querySelector('button, [tabindex="0"]'); if (f) f.focus({ preventScroll: true }); } };
-    $$('[data-booklet]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.booklet === 'pages' ? toPages() : flip(b.dataset.booklet))));
-    if (location.hash === '#brochure' || location.hash === '#all-pages') requestAnimationFrame(() => flip(location.hash === '#all-pages' ? 'all' : 'book'));
   }
 
   // Stage background
@@ -419,6 +419,18 @@ const FMT_HINT = {
 const BG_CHOICES = ['transparent', 'white', 'paper', 'off-white', 'lichen', 'dark-green', 'off-black', 'black'];
 const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCase() === String(hex).toLowerCase()) || {}).label || hex;
 
+/** The key points at a glance (owner, 23 Dec 2026: the summary was too long for the key points): format and size, the
+ * edition, the version and when it was published or updated, from the asset's details. */
+function keyFacts(a, d) {
+  const m = a.meta || {};
+  const facts = [
+    m.format || (d.version && d.version.width && a.type !== 'flyer' ? `${d.version.width} × ${d.version.height} px` : ''),
+    m.language || '',
+    m.version || '',
+    a.status === 'published' ? '' : a.updated_at ? `Updated ${fmtDate(a.updated_at)}` : '', // published: the stage line says when
+  ].filter(Boolean);
+  return facts.length ? html`<ul class="ap-facts" aria-label="Key facts">${facts.map((f) => html`<li>${f}</li>`)}</ul>` : '';
+}
 /** The other members of the family (other colours of a logo, other language editions of a brochure), in the page head so
  * each one links to the others, drafts included (owner, 23 Dec 2026). */
 function familySwitch(d) {
@@ -426,9 +438,13 @@ function familySwitch(d) {
   const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
   if (!siblings.length) return '';
   const dots = !!(a.is_vector || (a.colors || []).length);
-  return html`<div class="ap-family" role="group" aria-labelledby="ap-fam-h"><span class="ap-views-h" id="ap-fam-h">${dots ? 'Colour' : 'Edition'}</span>
-    <span class="cway" aria-current="true">${dots ? html`<span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>` : ''}${a.variant || a.title}</span>
-    ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link>${dots ? html`<span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>` : ''}${r.variant || r.title}</a>`)}
+  const dot = (hex) => (dots ? html`<span class="dot" data-bg="${hex || '#fff'}" aria-hidden="true"></span>` : '');
+  // Which one you're looking at is filled and ticked (owner, 23 Dec 2026: "isn't clear which one I'm looking at").
+  return html`<div class="ap-family" role="group" aria-labelledby="ap-fam-h"><span class="ap-label" id="ap-fam-h">${dots ? 'Colour' : 'Edition'}</span>
+    <span class="ap-seg">
+      <span class="ap-ed is-current" aria-current="page">${ICON.check}${dot((a.colors[0] || {}).hex)}${a.variant || a.title}<span class="sr"> (this one)</span></span>
+      ${siblings.map((r) => html`<a class="ap-ed" href="${assetPath(r)}" data-link>${dot(r.hex)}${r.variant || r.title}</a>`)}
+    </span>
   </div>`;
 }
 /**
