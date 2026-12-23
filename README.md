@@ -593,6 +593,16 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
+- **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
+  clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
+  file do you need?** and lists them by purpose, each with what it's for, and shows **Don't use it for:** under the one
+  chosen. An extra file's purpose is `meta.use` / `meta.not` (Manage asset or a script); the main file's label and purpose
+  are the asset's `meta.original_label` / `original_use` / `original_not`. Without them the panel shows Format as before.
+  Used by the phone free schools brochures (US `brochurepfs8f`, UK `brochurepfs8uk2`): **Digital PDF** (the main file,
+  for screens), **Digital brochure (HTML)** (the page-turning viewer as one file: header without review wording, no web
+  fonts; HTML always downloads, never runs in the library), **Print-ready PDF** and **Print specifications (PDF)** (the
+  printer's package, under the file names the specifications give; 23 Dec 2026). The UK's earlier copy of the same print
+  PDF was archived (soft) in favour of that name.
 - **Export feedback** (owner, 22 Dec 2026: *"export the feedback as a report for humans to read and a report for an
   agent to implement it … the option to export all feedback or just the feedback that I have agreed with"*): the
   comments panel's export button opens **Export feedback** for the version being viewed. Choose **All feedback** or
