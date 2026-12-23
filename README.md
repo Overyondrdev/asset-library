@@ -992,9 +992,11 @@ for the asset-page steps, then returns). People who saw version 1 get the new st
 | 6 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
 
 Minor steps (v2, `major: false`: in the "New" mini tour where their part of the page is there, not the full tour):
-**See it your way** ("Page by page, all pages at once, or as a booklet. The view you are in is filled.") on decks and
+**See it your way** ("Slide by slide, or every slide at once (brochures also turn like a booklet). The view you are in is filled.") on decks and
 brochures, and **Reorder a deck** ("Drag the slide thumbnails, or the slides in All slides, to change the order. The
 changes go with the feedback.") on decks.
+Asset-page steps wait until their target has stopped moving (`settle` in `public/app.js`: fonts, "Read more", thumbnails
+and comments arrive after the first draw) so the highlight lines up (owner, 23 Dec 2026).
 
 **A new feature:** add a step with `since: TOUR_VERSION + 1` and bump `TOUR_VERSION`: people who saw the tour get a mini
 tour of only the new steps, once. `major: false` keeps a step out of the full tour (put its text in this README).
