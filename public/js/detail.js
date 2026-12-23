@@ -546,7 +546,7 @@ function downloadPanel(el, d) {
 
       ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset'))}</div>
-        ${purpose(s.fmt).not ? html`<p class="dl-not" data-dl-not><b>Don't use it for:</b> ${purpose(s.fmt).not}</p>` : ''}</div>` : ''}
+</div>` : ''}
       ${!guided && formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, null, s.fmt === k, ''))}</div>
         <p class="hint">${alt ? `${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}: an approved file from the brand team.` : FMT_HINT[s.fmt] || ''}</p></div>` : ''}

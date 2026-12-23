@@ -610,8 +610,8 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   the rules, with rights and details under the viewer.
 - **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
   clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
-  file do you need?** and lists them by purpose, each with what it's for, and shows **Don't use it for:** under the one
-  chosen. An extra file's purpose is `meta.use` / `meta.not` (Manage asset or a script); the main file's label and purpose
+  file do you need?** and lists them by purpose, each with what it's for (the page's rules carry the don'ts; the panel's
+  own "Don't use it for" box was removed, owner, 23 Dec 2026). An extra file's purpose is `meta.use` / `meta.not` (Manage asset or a script); the main file's label and purpose
   are the asset's `meta.original_label` / `original_use` / `original_not`. Without them the panel shows Format as before.
   Used by the phone free schools brochures (US `brochurepfs8f`, UK `brochurepfs8uk2`): **Digital PDF** (the main file,
   for screens), **Digital brochure (HTML)** (the page-turning viewer as one file: header without review wording, no web
