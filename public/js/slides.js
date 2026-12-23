@@ -20,7 +20,7 @@ export const isDeck = (asset, pages) => !!asset && asset.type === 'deck' && Arra
  */
 export function openSlides({ title, slides, counts = new Map(), current = 1, onPick = () => {}, onClose = () => {}, unit = 'Slide', portrait = false, order = null }) {
   const n = slides.length; const u = unit.toLowerCase();
-  const S = { st: order ? order.state : null, busy: false, drag: null };
+  const S = { st: order ? order.state : null, busy: false, drag: null, changesOpen: false };
   const ord = () => (S.st && Array.isArray(S.st.order) && S.st.order.length === n ? S.st.order : Array.from({ length: n }, (_, i) => i + 1));
   const { dlg, close } = openDialog(html`<div class="sl">
     <div class="dlg-head"><h2 id="sl-h">${title}</h2>${closeX}</div>
@@ -37,7 +37,7 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
         <p class="sl-help">All ${n} ${u}s${order ? ' in the review\'s order' : ''}. Choose one to see it on its own${canEdit ? `, or drag it to a new place` : ''}.</p>
         ${order && canEdit && changes.length ? html`<button type="button" class="btn sm ghost" data-sl-reset>Reset to the original order</button>` : ''}
       </div>
-      ${order && changes.length ? html`<details class="sl-changes" data-sl-changes>
+      ${order && changes.length ? html`<details class="sl-changes" data-sl-changes${S.changesOpen ? ' open' : ''}>
         <summary><b>${changes.length} ${changes.length === 1 ? u : `${u}s`} moved</b>${last ? html` <span class="muted small">· last change by ${last.by}, ${fmtDate(last.at)}</span>` : ''}</summary>
         <ul>${changes.map((c) => html`<li>${changeLine(c, unit)}</li>`)}</ul>
         <p class="sl-dl small">Download the order changes: <button type="button" class="linkish" data-sl-dl="human">for people (.html)</button> · <button type="button" class="linkish" data-sl-dl="agent">for an agent (.md)</button></p>
@@ -64,6 +64,8 @@ export function openSlides({ title, slides, counts = new Map(), current = 1, onP
     } finally { S.busy = false; draw(focusSel); }
   }
 
+  // The change list stays closed unless someone opens it (owner, 23 Dec 2026), and stays as they left it.
+  body.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-sl-changes]')) S.changesOpen = e.target.open; }, true);
   body.addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
     if (t.hasAttribute('data-sl-reset')) { change({ action: 'reset' }); return; }
