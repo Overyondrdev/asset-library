@@ -593,6 +593,15 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
+- **The page follows the asset's stage** (owner, 23 Dec 2026: in review, viewing and commenting lead; once approved,
+  viewing, downloading and the rules lead and comments step back). **Ready to use** (published, downloadable): a "Ready
+  to use" badge; the viewer opens clean (no markers, the Pan tool, no review tools or round strip, comments panel
+  closed; `mountReview(..., { start: { panel, tool, markup } })`), with Download, the rules ("Use it for" / "Don't use it
+  for"), the rights and a Feedback box beside it; opening the comments (toolbar button or "Show comments") brings the
+  markers and tools back and moves Download below. **In review**: an "In review" badge with the workflow buttons, the
+  viewer with its comments panel, then the rules, details and the download note. Both: the viewing options as one row
+  above the viewer and the Edition / Colour switch in the head. The panel no longer reopens itself when the window
+  crosses the narrow breakpoint.
 - **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
   clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
   file do you need?** and lists them by purpose, each with what it's for, and shows **Don't use it for:** under the one
