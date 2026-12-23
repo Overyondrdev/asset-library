@@ -1382,3 +1382,49 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .dl-pop .kv { margin: 0; grid-template-columns: max-content 1fr; gap: 3px 12px; }
 .dl-pop .kv dt { color: rgb(244 249 209 / .7); }
 .dl-pop .kv dd { margin: 0; overflow-wrap: anywhere; color: var(--offwhite); }
+
+/* Comments as a right-side tab (owner, 23 Dec 2026): closed, a slim tab on the viewer's right edge opens them; open, the
+   panel's "Hide" closes them. And a calmer panel: one header row, search with a Filter button, filters folded. */
+.rv-body { position: relative; }
+/* The tab looks and moves like the feedback tool's "Give feedback" tab (owner, 23 Dec 2026), which steps aside on asset
+   pages: fixed to the window's right edge, Dark Green with Lichen capitals, sliding in a little on hover. */
+.rv-tab { display: none; position: fixed; right: 0; top: 50%; z-index: 60; flex-direction: column; align-items: center; gap: 10px;
+  padding: 16px 11px 18px; border: 0; border-radius: 14px 0 0 14px; background: #1c300b; color: #daff6b; cursor: pointer; font: inherit;
+  box-shadow: 0 0 0 2px #f4f9d1, 0 0 0 3.5px rgb(18 33 10 / .35), -10px 14px 34px -8px rgb(0 0 0 / .5);
+  transform: translate(4px, -50%); transition: transform .25s cubic-bezier(.2, .7, .2, 1), padding .25s; }
+.rv:not(.panel-open) .rv-tab { display: flex; }
+.rv.is-full .rv-tab { z-index: 90; }
+.rv-tab:hover, .rv-tab:focus-visible { transform: translate(0, -50%); padding-right: 13px; }
+.rv-tab:focus-visible { outline: 2px solid #daff6b; outline-offset: 2px; }
+.rv-tab svg { width: 18px; height: 18px; }
+.rv-tab-l { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: 700; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+.rv-tab-n { min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; border-radius: 11px; background: #daff6b; color: #1c300b; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .rv-tab { transition: none; } }
+/* Panel header: title, count, options menu, Hide */
+.rv-ph { gap: 6px; min-width: 0; }
+.rv-ph h2 { margin: 0; font-size: 1.15rem; }
+.rv-ph-n { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--mist); color: var(--forest); font: 600 12px/1 var(--text); white-space: nowrap; }
+.rv-grow { flex: 1; }
+.rv-pmore .rv-ddb { width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 50%; }
+.rv-pmore .rv-ddb > span:empty, .rv-pmore .rv-ddb > svg:last-child { display: none; }
+.rv-pmore .rv-ddpop { right: 0; left: auto; min-width: 230px; }
+.rv-hide { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 0 12px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: 400 13px/1 var(--text); cursor: pointer; white-space: nowrap; }
+.rv-hide:hover { border-color: var(--forest); background: var(--mist); }
+.rv-hide:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.rv-sheet-x { display: none !important; }
+/* Search + Filter on one row; filters folded under it */
+.rv-findrow { display: flex; gap: 8px; align-items: center; }
+.rv-findrow .rv-search { flex: 1; min-width: 0; margin: 0; }
+.rv-filt { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: 400 13px/1 var(--text); cursor: pointer; white-space: nowrap; }
+.rv-filt:hover, .rv-filt[aria-expanded="true"] { border-color: var(--forest); background: var(--mist); }
+.rv-filt.is-set { border-color: var(--forest); font-weight: 600; }
+.rv-filt:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+#rv-fbar[hidden] { display: none; }
+.rv-tabs { margin-top: 2px; }
+.rv-bulkrow { display: flex; align-items: center; gap: 6px; }
+.rv-dot { color: var(--sub); }
+@media (max-width: 640px) {
+  .ap-views { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .ap-view { flex: 1 0 auto; padding: 6px 10px; font-size: 13px; gap: 6px; white-space: nowrap; justify-content: center; }
+  .ap-view .i { width: 16px; height: 16px; }
+}

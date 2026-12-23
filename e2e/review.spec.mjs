@@ -298,6 +298,8 @@ test('dropdowns are the site component (menu button + .menu-pop), never a native
   await expect(round(page)).toContainText('Go to the current round');
   await round(page).getByRole('button', { name: 'Go to the current round' }).click();
   await expect(round(page)).toContainText('Round 3');
+  // The filters are folded under the Filter button (owner, 23 Dec 2026).
+  await panel(page).locator('[data-filters-toggle]').click();
   // Keyboard: open, arrow, Escape.
   await page.locator('[data-dd-btn="group"]').focus();
   await page.keyboard.press('Enter');
@@ -489,7 +491,7 @@ test('status: Resolve, the status menu (In progress, Back to Open, Won’t chang
 test('bulk and fast triage: the brand team selects several and resolves, assigns or moves them; R and A from the keyboard', async ({ browser }) => {
   const page = await pageAs(browser, P.admin, LAPTOP);
   await open(page);
-  await panel(page).getByRole('button', { name: /Select several/ }).click();
+  await panel(page).getByRole('button', { name: 'Select', exact: true }).click();
   const picks = panel(page).locator('[data-pick]');
   await expect(picks.first()).toBeVisible();
   for (let i = 0; i < 3; i++) await picks.nth(i).check();

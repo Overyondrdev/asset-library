@@ -606,6 +606,12 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   screen, "Show comments" / "Hide comments" with the open count), the panel's "Hide comments" button (desktop too), and
   the ready page's "Show comments" link, which reads "Hide comments" while they are open (`mountReview` `onPanel`,
   `closeComments()`, `commentsOpen()`).
+  Comments are a right-side tab (owner, 23 Dec 2026): closed, a "Comments" tab styled like the feedback tool's "Give
+  feedback" tab (fixed to the window's right edge, Dark Green with Lichen capitals, the open count; that tab steps aside on
+  asset pages) opens the panel; the panel's "Hide" closes it. The panel: one header row (Comments, the open count, a ⋯
+  menu with the email choice and Export feedback, Hide), search with a Filter button (page, person, type, round and
+  grouping folded under it, with the number set), the status tabs, Select · Resolve all only when two or more are open,
+  and plain empty states (no comments yet / no open comments / no comments match).
   Second pass (owner, 23 Dec 2026): the Edition / Colour switch fills and ticks the one you're viewing; key facts (format,
   edition, version) as tags and the description clamped to two lines with "Read more" when cut off; the viewing options
   are one switch with the default first (Page by page · All pages · Booklet; decks Slide by slide · All slides) and the
