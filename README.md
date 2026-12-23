@@ -602,6 +602,12 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   viewer with its comments panel, then the rules, details and the download note. Both: the viewing options as one row
   above the viewer and the Edition / Colour switch in the head. The panel no longer reopens itself when the window
   crosses the narrow breakpoint.
+  Second pass (owner, 23 Dec 2026): the Edition / Colour switch fills and ticks the one you're viewing; key facts (format,
+  edition, version) as tags and the description clamped to two lines with "Read more" when cut off; the viewing options
+  are one switch with the default first (Page by page · All pages · Booklet; decks Slide by slide · All slides) and the
+  one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
+  (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
+  the rules, with rights and details under the viewer.
 - **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
   clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
   file do you need?** and lists them by purpose, each with what it's for, and shows **Don't use it for:** under the one
