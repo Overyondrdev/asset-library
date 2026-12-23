@@ -253,6 +253,21 @@ function chooseVertical(v) {
 // people get a mini tour of the new steps once); major: false keeps it out of the full tour (put its text in the README).
 const TOUR_VERSION = 2; // 2: comments and conversation, file details, views, deck order (23 Dec 2026)
 let tourStart = null;
+/** Wait until the page has stopped moving under `sel` (fonts, "Read more", thumbnails and comments arrive after the
+ *  first draw), so the tour's highlight lines up with its target (owner, 23 Dec 2026: "this isn't lined up"). */
+async function settle(sel, { max = 2500, step = 80 } = {}) {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready.catch(() => {});
+  let last = ''; let same = 0;
+  for (let t = 0; t < max; t += step) {
+    const el = document.querySelector(sel); const r = el && el.getBoundingClientRect();
+    const key = r ? `${Math.round(r.top + window.scrollY)}:${Math.round(r.left)}:${Math.round(r.width)}:${Math.round(r.height)}:${document.documentElement.scrollHeight}` : '';
+    same = key && key === last ? same + 1 : 0; last = key;
+    if (same >= 3) return true;
+    await new Promise((res) => setTimeout(res, step));
+  }
+  return true;
+}
+const settled = (sel, before) => async () => { const ok = await before(); if (ok === false) return false; await settle(sel); return ok; };
 /** Open the first published asset for the asset-page steps (its download panel and review toolbar). */
 async function tourAsset() {
   if (assetIdFromPath(location.pathname)) return true;
@@ -279,11 +294,11 @@ async function tourDeck() {
 }
 const TOUR_STEPS = [
   { id: 'find', target: '.y-sb-search', title: 'Find any asset', body: 'Search by name, or pick your vertical in the sidebar. Press / anywhere.', since: 1 },
-  { id: 'download', target: '[data-dl]', before: tourAsset, title: 'Download the right file', body: 'Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download.', since: 1 },
-  { id: 'views', target: '.ap-views', before: tourDeck, title: 'See it your way', body: 'Page by page, all pages at once, or as a booklet. The view you are in is filled.', since: 2, major: false },
-  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: tourAsset, title: 'Comment on the spot', body: 'Click the asset to comment on that spot. Reply, agree, or @mention a colleague.', since: 1 },
-  { id: 'comments', target: '.rv-tab, .rv-ptabs', before: tourAsset, title: 'Comments and conversation', body: 'Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu.', since: 2 },
-  { id: 'order', target: '[data-thumbs]', before: tourDeck, title: 'Reorder a deck', body: 'Drag the slide thumbnails, or the slides in All slides, to change the order. The changes go with the feedback.', since: 2, major: false },
+  { id: 'download', target: '[data-dl]', before: settled('[data-dl]', tourAsset), title: 'Download the right file', body: 'Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download.', since: 1 },
+  { id: 'views', target: '.ap-views', before: settled('.ap-views', tourDeck), title: 'See it your way', body: 'Slide by slide, or every slide at once (brochures also turn like a booklet). The view you are in is filled.', since: 2, major: false },
+  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: settled('[data-rv-host]', tourAsset), title: 'Comment on the spot', body: 'Click the asset to comment on that spot. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'comments', target: '.rv-tab, .rv-ptabs', before: settled('[data-rv-host]', tourAsset), title: 'Comments and conversation', body: 'Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu.', since: 2 },
+  { id: 'order', target: '[data-thumbs]', before: settled('[data-thumbs]', tourDeck), title: 'Reorder a deck', body: 'Drag the slide thumbnails, or the slides in All slides, to change the order. The changes go with the feedback.', since: 2, major: false },
   { id: 'collections', target: '[data-y-id="collections"]', title: 'Keep your favourites', body: 'Save the assets you use most in a collection.', since: 1 },
   { id: 'upload', target: '.y-sb-action', roles: ['contributor'], title: 'Add new assets', body: 'Upload here. A Brand admin approves them before anyone sees them.', since: 1 },
   { id: 'manage', target: '[data-y-id="manage"]', roles: ['admin'], title: 'Approve uploads', body: 'New uploads and review rounds wait here for your approval.', since: 1 },
