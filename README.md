@@ -298,7 +298,10 @@ On 22 Dec 2026 (owner's request) the UK edition was replaced by the package with
 `brochurepfs8uk` was archived (audited `asset.archive`; Restore brings it back). Its photos on pages 1, 2, 3, 4 and 6 are
 unlicensed stock comps: it stays a draft, internal only, with that blocker first in "Don't use it for…". The package's
 HTML viewer was not uploaded (the library never runs uploaded HTML; the booklet viewer does the same from the page
-images).
+images). Its version 2 (23 Dec 2026, the tk3 package: the official UK school photos) was added with
+`scripts/add-flyer-version.mjs --asset brochurepfs8uk2`, with the package's print master attached as an extra file
+"Print-ready PDF" (kind `format`; downloads once published, like every file of a draft); the comps blocker was taken
+out of "Don't use it for…" and the tag `comp photos` removed (audited `asset.edit`, `asset.file_add`).
 
 **Decks** (owner, 21 Dec 2026: *"a slide by slide view and a see all slides view which can be clicked on and then
 commented on"*): a deck-type asset with 2 or more page images gets **See it as: Slide by slide · All slides** under its
