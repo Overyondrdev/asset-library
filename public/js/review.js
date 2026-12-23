@@ -85,7 +85,9 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  * publishAsset/afterPublish/assetStatus: the library's side of Publish. (Feedback about the site itself is in the site's
  * footer, never in the review: owner, 8 Dec 2026.)
  */
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {} } = {}) {
+// start: how the viewer opens (owner, 23 Dec 2026: in review, viewing and commenting lead; once published, viewing,
+// downloading and the rules lead and comments step back). { panel, tool, markup }; a ?comment= link always opens the panel.
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, start = {} } = {}) {
   const a = d.asset;
   // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
   const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
@@ -94,14 +96,15 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   if (!current) return null;
   const S = {
     version: current.id, compare: false, compareWith: (versions.find((v) => !v.current) || {}).id || null,
-    page: 1, tool: 'comment', markup: true, filter: 'open', person: '', sort: 'number', items: [], numbers: new Map(),
+    page: 1, tool: start.tool || 'comment', markup: start.markup !== false, filter: 'open', person: '', sort: 'number', items: [], numbers: new Map(),
     me: null, scope: 'own', canManage: false, isAdmin: false, canPublish: false, review: null, digest: null, frozen: false,
     loaded: false, failed: false, view: null, fitS: 1, sel: null, thread: null, only: null, draft: null, hover: null, cross: null,
-    panel: !narrow(), space: false, placing: null, full: false,
+    panel: !narrow() && (start.panel !== false || new URLSearchParams(location.search).has('comment')), space: false, placing: null, full: false,
     // v4: zoom fit mode, panel search/filters/group, paging, bulk selection, rounds, the email preference.
     fitMode: 'screen', kind: 'design', q: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE, bulk: false, picked: new Set(),
     rounds: [], digestMe: false, drawer: false,
   };
+  let wideOpen = S.panel || start.panel !== false; // the panel's state on wide screens (see onMq)
   const vOf = (id) => versions.find((v) => v.id === id) || current;
   const pagesOf = (vid) => vOf(vid).pages;
   const maxPages = () => Math.max(...(S.compare ? [S.compareWith, S.version] : [S.version]).map((v) => pagesOf(v).length));
@@ -1477,6 +1480,13 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   function setCompare(on) { if (!S.compareWith) return; S.compare = on; buildPanes(); drawPanel(); say(on ? `Comparing v${vOf(S.compareWith).version} with v${vOf(S.version).version}.` : 'Compare off.'); }
   function setPanel(on, { focus = true } = {}) {
     S.panel = on;
+    if (!narrow()) wideOpen = on;
+    if (on && !S.markup) { S.markup = true; drawMarkers(); }
+    // A page that opens on Pan (published: viewing first) gets the comment tool while the comments are open.
+    if (start.tool === 'hand' && !narrow()) {
+      const t = on ? (S.tool === 'hand' ? 'comment' : S.tool) : 'hand';
+      if (t !== S.tool) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); }
+    }
     root.classList.toggle('panel-open', on);
     scrim.hidden = !(on && narrow());
     document.documentElement.classList.toggle('rv-sheet-open', on && narrow());
@@ -1735,7 +1745,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   document.addEventListener('keyup', onKeyUp);
   const ro = new ResizeObserver(() => { if (!root.isConnected) { cleanup(); return; } layout(!!S.fitMode); });
   const mqNarrow = matchMedia('(max-width: 999px)');
-  const onMq = () => setPanel(!mqNarrow.matches, { focus: false });
+  // Narrow → wide reopens the panel only if it was open on wide before (or the page opens with it), so a published page's
+  // clean view stays clean when the window is resized.
+  const onMq = () => { if (mqNarrow.matches) { wideOpen = S.panel; setPanel(false, { focus: false }); } else setPanel(wideOpen, { focus: false }); };
   mqNarrow.addEventListener('change', onMq);
   function cleanup() {
     document.removeEventListener('keydown', onKey);
@@ -1771,6 +1783,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     reload,
     /** Show page (slide) n, 1-based (the deck's All slides view). */
     goPage: (n) => goPage(n),
+    /** Open the comments panel (the published page's "Comments" link). */
+    openComments: () => { setPanel(true); root.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
     /** Open comments per page on the current version: Map page → count. */
     pageCounts() {
       const m = new Map();

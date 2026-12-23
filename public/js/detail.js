@@ -49,63 +49,48 @@ export async function assetView(main, id) {
   const drawn = !!(d.review.versions[0] && d.review.versions[0].drawn);
   const reviewable = true;
   siteFeedbackTab(false);
-  const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
+  // Two layouts, by stage (owner, 23 Dec 2026: "When an asset is in review the review and view options are the most
+  // important things to highlight but once it's approved and ready to use the view, download and rules options are far
+  // more important than the comments"). Ready (published and downloadable): the viewer opens clean (no comment markers, the
+  // Pan tool, comments panel closed) with Download, the rules and the rights beside it. In review: the viewer with its
+  // comments panel is the page; the rules and details follow, and downloads say when they open.
+  const ready = a.status === 'published' && d.can.download !== false;
+  const stageLine = ready
+    ? html`<div class="ap-stage is-ready" data-stage-line><span class="ap-pill">${ICON.check} Ready to use</span><span>Approved${a.published_at ? ` and published ${fmtDate(a.published_at)}` : ''}. Choose the file you need and follow its rules.</span></div>`
+    : a.status === 'draft' && a.feedback_open
+      ? html`<div class="ap-stage is-review" data-stage-line data-workflow data-feedback-draft><span class="ap-pill">${ICON.chat} In review</span><span>Click the spot on the design your comment is about. Downloads open once it's published.</span>
+          ${workflowActions(d).length ? html`<span class="ap-stage-acts">${workflowActions(d).map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</span>` : ''}</div>`
+      : statusBanner(d);
+  const viewOpts = isDeck(a, d.pages) ? [
+    ['data-slides', 'one', '<rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/>', 'Slide by slide'],
+    ['data-slides', 'all', '<rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/>', 'All slides'],
+  ] : isBooklet(d.pages) ? [
+    ['data-booklet', 'book', '<path d="M12 6c-2-1.3-5-2-8-2v14c3 0 6 .7 8 2 2-1.3 5-2 8-2V4c-3 0-6 .7-8 2z"/><path d="M12 6v14"/>', 'Booklet'],
+    ['data-booklet', 'all', '<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>', 'All pages'],
+    ['data-booklet', 'pages', '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/>', 'Page by page'],
+  ] : [];
+  const views = viewOpts.length ? html`<div class="ap-views" role="group" aria-labelledby="ap-views-h"><span class="ap-views-h" id="ap-views-h">${ready ? 'View it' : 'View and comment'}</span>
+      ${viewOpts.map(([attr, v, path, label]) => html`<button type="button" class="ap-view" ${raw(`${attr}="${v}"`)}><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${raw(path)}</svg>${label}</button>`)}
+    </div>` : '';
+  const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant && !sameFamily.length ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
-        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}
-        ${isDeck(a, d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="sl-open-h"><span class="bk-open-h" id="sl-open-h">See it as</span>
-          <button type="button" class="bk-opt" data-slides="one"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/></svg><span><b>Slide by slide</b><small>One slide at a time, zoom and comment</small></span></button>
-          <button type="button" class="bk-opt" data-slides="all"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/><path d="M3 20h18"/></svg><span><b>All slides</b><small>Every slide at once; choose one to comment</small></span></button>
-        </div>` : isBooklet(d.pages) ? html`<div class="bk-open" role="group" aria-labelledby="bk-open-h"><span class="bk-open-h" id="bk-open-h">See it as</span>
-          <button type="button" class="bk-opt" data-booklet="book">${ICON.book}<span><b>Booklet</b><small>Turn the pages like the printed piece</small></span></button>
-          <button type="button" class="bk-opt" data-booklet="all"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span><b>All pages</b><small>Every spread in one view</small></span></button>
-          <button type="button" class="bk-opt" data-booklet="pages"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span><b>Page by page</b><small>One page at a time, zoom and comment</small></span></button>
-        </div>` : ''}`;
+        ${stageLine}
+        ${familySwitch(d)}
+        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
           </div>
           <span class="swatch-label" data-bglabel></span>
         </div>`;
-
-  render(main, html`<div class="wrap" data-view-root>
-    <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
-    ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
-    ${statusBanner(d)}
-    ${reviewable ? html`<div class="detail-head">${head}</div>
-      <div class="rv-host" data-rv-host></div>
+  const viewer = html`${views}<div class="rv-host" data-rv-host></div>
       ${isDeck(a, d.pages) && hasNotes(d) ? html`<section class="sl-notes" data-sl-notes aria-labelledby="sl-notes-h"><h2 class="sl-notes-h" id="sl-notes-h">Speaker notes</h2><div data-sl-notes-body aria-live="polite"></div></section>` : ''}
-      ${(d.pages && d.pages.length) || drawn ? '' : stageBar}` : ''}
-    <div class="detail${reviewable ? ' is-reviewed' : ''}">
-      <div>
-        ${reviewable ? '' : html`${head}
-        ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
-          ${d.version && (d.version.has_preview || isLogo)
-            ? html`<span class="stage-img-wrap"><img src="${isLogo && d.can.download !== false ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
-            : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
-        </figure>
-        ${stageBar}`}`}
-        ${d.can.download === false ? '' : html`<a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>`}
-
-        <div class="guide">
-          ${a.use_when || a.dont_use ? html`
-            <div class="card do"><h3>${ICON.check} Use this when…</h3>${lines(a.use_when).length ? html`<ul>${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted">No guidance yet.</p>`}</div>
-            <div class="card dont"><h3>${ICON.x} Don't use it for…</h3>${lines(a.dont_use).length ? html`<ul>${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted">No guidance yet.</p>`}</div>` : ''}
-        </div>
-
-        ${(a.best_on || []).length ? html`<section class="card section" aria-labelledby="bo-h"><h2 id="bo-h" class="h3">Best on</h2>
-          <div class="best-on">${a.best_on.map((b) => html`<span class="b"><span class="dot" data-bg="${BACKGROUNDS[b].hex}"></span>${BACKGROUNDS[b].label}</span>`)}</div></section>` : ''}
-
-        ${isLogo ? html`<section class="card" aria-labelledby="cs-h"><h2 id="cs-h" class="h3">Clear space and minimum size</h2>
-          <dl class="kv"><dt>Clear space</dt><dd>${a.clear_space && !/^see /i.test(a.clear_space) ? a.clear_space : guideButton()}</dd>
-          <dt>Minimum size</dt><dd>${a.min_size && !/^see /i.test(a.min_size) ? a.min_size : guideButton()}</dd></dl></section>` : ''}
-
-        ${(a.colors || []).length ? html`<section class="card" aria-labelledby="col-h"><h2 id="col-h" class="h3">Colour codes</h2><div class="colors">
-          ${a.colors.map((c) => html`<div class="color"><span class="sw" data-bg="${c.hex || '#fff'}" aria-hidden="true"></span><div><b>${c.name}</b><div class="codes">
-            ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
-            ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
-        </div></section>` : ''}
-
-        ${hasRights ? html`<section class="card rights ${a.contains_minors ? 'minors' : ''}" aria-labelledby="r-h"><h2 id="r-h" class="h3">Credit and usage rights</h2>
+      ${(d.pages && d.pages.length) || drawn ? '' : stageBar}`;
+  const rules = a.use_when || a.dont_use ? html`<section class="card ap-rules" aria-labelledby="ap-rules-h"><h2 class="h3" id="ap-rules-h">${ready ? 'The rules' : 'How it will be used'}</h2>
+      <h3 class="ap-rules-h do">${ICON.check} Use it for</h3>${lines(a.use_when).length ? html`<ul class="ap-list do">${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No guidance yet.</p>`}
+      <h3 class="ap-rules-h dont">${ICON.x} Don't use it for</h3>${lines(a.dont_use).length ? html`<ul class="ap-list dont">${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No restrictions recorded.</p>`}
+    </section>` : '';
+  const rights = hasRights ? html`<section class="card rights ${a.contains_minors ? 'minors' : ''}" aria-labelledby="r-h"><h2 id="r-h" class="h3">Credit and usage rights</h2>
           <dl class="kv">
             ${a.credit ? html`<dt>Credit</dt><dd>${a.credit}</dd>` : ''}
             ${a.rights_holder ? html`<dt>Rights holder</dt><dd>${a.rights_holder}</dd>` : ''}
@@ -113,12 +98,38 @@ export async function assetView(main, id) {
             <dt>Rights expire</dt><dd>${a.rights_expires ? html`${fmtDate(a.rights_expires)} ${a.expired ? html`<span class="pill danger">Expired</span>` : ''}` : 'No expiry recorded'}</dd>
           </dl>
           ${a.contains_minors ? html`<div class="note">${ICON.warn}<span><b>Contains students.</b> ${a.people_note || 'Check consent before any external use.'}</span></div>` : a.people_note ? html`<div class="note">${ICON.info}<span>${a.people_note}</span></div>` : ''}
-        </section>` : ''}
+        </section>` : '';
+  const brand = html`${(a.best_on || []).length ? html`<section class="card" aria-labelledby="bo-h"><h2 id="bo-h" class="h3">Best on</h2>
+          <div class="best-on">${a.best_on.map((b) => html`<span class="b"><span class="dot" data-bg="${BACKGROUNDS[b].hex}"></span>${BACKGROUNDS[b].label}</span>`)}</div></section>` : ''}
+        ${isLogo ? html`<section class="card" aria-labelledby="cs-h"><h2 id="cs-h" class="h3">Clear space and minimum size</h2>
+          <dl class="kv"><dt>Clear space</dt><dd>${a.clear_space && !/^see /i.test(a.clear_space) ? a.clear_space : guideButton()}</dd>
+          <dt>Minimum size</dt><dd>${a.min_size && !/^see /i.test(a.min_size) ? a.min_size : guideButton()}</dd></dl></section>` : ''}
+        ${(a.colors || []).length ? html`<section class="card" aria-labelledby="col-h"><h2 id="col-h" class="h3">Colour codes</h2><div class="colors">
+          ${a.colors.map((c) => html`<div class="color"><span class="sw" data-bg="${c.hex || '#fff'}" aria-hidden="true"></span><div><b>${c.name}</b><div class="codes">
+            ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
+            ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
+        </div></section>` : ''}`;
+  const feedbackCard = html`<section class="card ap-fb" aria-labelledby="ap-fb-h"><h2 class="h3" id="ap-fb-h">Feedback</h2>
+      <p class="small muted">Spotted a problem with it? Comments go to the brand team.</p>
+      <button type="button" class="btn block" data-show-comments>${ICON.chat} Show comments</button></section>`;
 
-        ${detailsCard(d)}
+  render(main, html`<div class="wrap ap ${ready ? 'ap-ready' : 'ap-review'}" data-view-root data-stage="${ready ? 'ready' : 'review'}">
+    <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
+    ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
+    <div class="detail-head">${head}</div>
+    ${ready ? html`<div class="ap-top">
+        <div class="ap-main">${viewer}</div>
+        <aside class="ap-side" aria-label="Download and rules">
+          <div class="dl" id="dl-panel" tabindex="-1" data-dl></div>
+          ${rules}${rights}${feedbackCard}
+        </aside>
       </div>
-      <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
-    </div>
+      <div class="ap-more">${brand}${detailsCard(d)}</div>`
+    : html`${viewer}
+      <div class="ap-top ap-after">
+        <div class="ap-main">${rules}<div class="ap-more">${brand}${rights}${detailsCard(d)}</div></div>
+        <aside class="ap-side" aria-label="Download"><div class="dl" id="dl-panel" tabindex="-1" data-dl></div></aside>
+      </div>`}
     ${sameFamily.length ? html`<section class="section" aria-labelledby="fam-h"><div class="section-head"><h2 id="fam-h">${isLogo ? 'Other colours of this logo' : 'Other versions'}</h2></div>${relatedGrid(sameFamily)}</section>` : ''}
     ${others.length ? html`<section class="section" aria-labelledby="rel-h"><div class="section-head"><h2 id="rel-h">${a.type === 'photo' ? 'From the same shoot and collection' : 'Related'}</h2></div>${relatedGrid(others)}</section>` : ''}
   </div>`);
@@ -133,7 +144,8 @@ export async function assetView(main, id) {
     notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
     render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
   };
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes }) : null;
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {} }) : null;
+  $('[data-show-comments]', root)?.addEventListener('click', () => rv && rv.openComments());
   // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
   // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
@@ -407,6 +419,18 @@ const FMT_HINT = {
 const BG_CHOICES = ['transparent', 'white', 'paper', 'off-white', 'lichen', 'dark-green', 'off-black', 'black'];
 const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCase() === String(hex).toLowerCase()) || {}).label || hex;
 
+/** The other members of the family (other colours of a logo, other language editions of a brochure), in the page head so
+ * each one links to the others, drafts included (owner, 23 Dec 2026). */
+function familySwitch(d) {
+  const a = d.asset;
+  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
+  if (!siblings.length) return '';
+  const dots = !!(a.is_vector || (a.colors || []).length);
+  return html`<div class="ap-family" role="group" aria-labelledby="ap-fam-h"><span class="ap-views-h" id="ap-fam-h">${dots ? 'Colour' : 'Edition'}</span>
+    <span class="cway" aria-current="true">${dots ? html`<span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>` : ''}${a.variant || a.title}</span>
+    ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link>${dots ? html`<span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>` : ''}${r.variant || r.title}</a>`)}
+  </div>`;
+}
 /**
  * One download panel. Kinds: 'logo' (a vector, rasterised in the browser), 'image' (resized by Cloudflare Images on the
  * server, through the cost guard), 'file' (downloaded as it is). Approved alternate files (Manage asset → Extra files)
@@ -414,19 +438,10 @@ const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCas
  */
 function downloadPanel(el, d) {
   const a = d.asset; const v = d.version;
-  // The other members of the family (other colours of a logo, other language editions of a brochure), shown on drafts
-  // too, so each edition links to the other (owner, 23 Dec 2026: the US brochure offered the UK one, not the reverse).
-  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
-  const dots = !!(a.is_vector || (a.colors || []).length);
-  const famSwitch = () => (siblings.length ? html`<div class="field"><span class="label" id="dl-cw">${dots ? 'Colour' : 'Edition'}</span><div class="cways" role="group" aria-labelledby="dl-cw">
-        <span class="cway" aria-current="true">${dots ? html`<span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>` : ''}${a.variant || a.title}</span>
-        ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link>${dots ? html`<span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>` : ''}${r.variant || r.title}</a>`)}
-      </div></div>` : '');
   if (d.can.download === false) {
     // Not published yet (draft or in review): nobody downloads it, admins and owners included (owner, 8 Dec 2026). The
     // Worker refuses its files and resized copies too (src/assets.js canDownload). Feedback stays in the review.
     render(el, html`<div class="card dl-card" data-not-approved>
-      ${famSwitch()}
       <h2>Not available to download until it's published</h2>
       <p>It is still being reviewed. Leave your feedback on the design; once it is approved and published, it can be downloaded here.</p>
       <button type="button" class="btn primary block" data-rv-start>${ICON.chat} Comment on the design</button>
@@ -512,7 +527,7 @@ function downloadPanel(el, d) {
     const showBg = resizable() && (kind === 'logo' || (both && s.fit === 'pad'));
     render(el, html`<div class="card dl-card">
       <h2>Download</h2>
-      ${famSwitch()}
+
       ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset'))}</div>
         ${purpose(s.fmt).not ? html`<p class="dl-not" data-dl-not><b>Don't use it for:</b> ${purpose(s.fmt).not}</p>` : ''}</div>` : ''}
