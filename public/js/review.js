@@ -123,7 +123,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <div class="rv-peek" data-rv-peek data-overlay hidden aria-hidden="true"></div>
         <div class="rv-compose" data-rv-compose data-overlay role="dialog" aria-modal="false" aria-labelledby="rv-compose-h" hidden></div>
       </div>
-      <button type="button" class="rv-tab" data-panel-toggle aria-controls="rv-panel" aria-expanded="false" aria-label="Show comments"><span class="rv-tab-n" data-tab-n>–</span><span class="rv-tab-l">Comments</span>${raw(SVG('<path d="m15 6-6 6 6 6"/>', 16))}</button>
+      <button type="button" class="rv-tab" data-panel-toggle aria-controls="rv-panel" aria-expanded="false" aria-label="Show comments">${raw('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/></svg>')}<span class="rv-tab-l">Comments</span><span class="rv-tab-n" data-tab-n>–</span></button>
       <aside class="rv-panel" id="rv-panel" data-rv-panel aria-label="Comments on this asset"></aside>
     </div>
     <div class="rv-scrim" data-rv-scrim hidden></div>

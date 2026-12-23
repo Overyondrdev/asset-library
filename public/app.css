@@ -1386,20 +1386,20 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 /* Comments as a right-side tab (owner, 23 Dec 2026): closed, a slim tab on the viewer's right edge opens them; open, the
    panel's "Hide" closes them. And a calmer panel: one header row, search with a Filter button, filters folded. */
 .rv-body { position: relative; }
-.rv-tab { display: none; }
-.rv:not(.panel-open) .rv-body { grid-template-columns: minmax(0, 1fr) 46px; }
+/* The tab looks and moves like the feedback tool's "Give feedback" tab (owner, 23 Dec 2026), which steps aside on asset
+   pages: fixed to the window's right edge, Dark Green with Lichen capitals, sliding in a little on hover. */
+.rv-tab { display: none; position: fixed; right: 0; top: 50%; z-index: 60; flex-direction: column; align-items: center; gap: 10px;
+  padding: 16px 11px 18px; border: 0; border-radius: 14px 0 0 14px; background: #1c300b; color: #daff6b; cursor: pointer; font: inherit;
+  box-shadow: 0 0 0 2px #f4f9d1, 0 0 0 3.5px rgb(18 33 10 / .35), -10px 14px 34px -8px rgb(0 0 0 / .5);
+  transform: translate(4px, -50%); transition: transform .25s cubic-bezier(.2, .7, .2, 1), padding .25s; }
 .rv:not(.panel-open) .rv-tab { display: flex; }
-.rv-tab { flex-direction: column; align-items: center; gap: 10px; height: var(--rv-h); padding: 14px 0; border: 1px solid var(--stone); border-radius: 14px; background: var(--white); color: var(--forest); cursor: pointer; font: inherit; }
-.rv-tab:hover { background: var(--mist); border-color: var(--forest); }
-.rv-tab:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
-.rv-tab-l { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 14px; font-weight: 600; letter-spacing: .02em; }
-.rv-tab-n { min-width: 26px; height: 26px; padding: 0 6px; display: grid; place-items: center; border-radius: 13px; background: var(--forest); color: var(--lichen); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rv-tab .i, .rv-tab svg { width: 16px; height: 16px; margin-top: auto; }
-@media (max-width: 999px) {
-  .rv:not(.panel-open) .rv-body { grid-template-columns: minmax(0, 1fr); }
-  .rv:not(.panel-open) .rv-tab { position: absolute; right: -1px; top: 24px; height: auto; padding: 10px 0 12px; width: 40px; border-radius: 12px 0 0 12px; z-index: 6; box-shadow: -6px 8px 20px -12px rgb(0 0 0 / .4); }
-  .rv-tab svg { display: none; }
-}
+.rv.is-full .rv-tab { z-index: 90; }
+.rv-tab:hover, .rv-tab:focus-visible { transform: translate(0, -50%); padding-right: 13px; }
+.rv-tab:focus-visible { outline: 2px solid #daff6b; outline-offset: 2px; }
+.rv-tab svg { width: 18px; height: 18px; }
+.rv-tab-l { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: 700; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+.rv-tab-n { min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; border-radius: 11px; background: #daff6b; color: #1c300b; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .rv-tab { transition: none; } }
 /* Panel header: title, count, options menu, Hide */
 .rv-ph { gap: 6px; min-width: 0; }
 .rv-ph h2 { margin: 0; font-size: 1.15rem; }
@@ -1423,3 +1423,8 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .rv-tabs { margin-top: 2px; }
 .rv-bulkrow { display: flex; align-items: center; gap: 6px; }
 .rv-dot { color: var(--sub); }
+@media (max-width: 640px) {
+  .ap-views { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .ap-view { flex: 1 0 auto; padding: 6px 10px; font-size: 13px; gap: 6px; white-space: nowrap; justify-content: center; }
+  .ap-view .i { width: 16px; height: 16px; }
+}
