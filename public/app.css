@@ -1331,3 +1331,4 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
   .ap-ready .ap-top:has(.rv.panel-open) { grid-template-columns: minmax(0, 1fr); }
   .ap-ready .ap-top:has(.rv.panel-open) .ap-side { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
 }
+.ap-ready .rv:not(.panel-open) [data-rv-notice] { display: none; }
