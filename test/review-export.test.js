@@ -88,3 +88,13 @@ test('a deck\'s slide order: only the net changes (place in the upload → place
   assert.match(om, /- Slide 3: position 3 in the upload, now position 2/);
   assert.equal(JSON.parse(om.slice(om.indexOf('```json') + 7, om.lastIndexOf('```'))).slide_order.order.join(','), '1,3,2');
 });
+
+test('the general conversation goes into both reports as context', () => {
+  const conversation = [{ author_name: 'Bea Brand-admin', created_at: '2026-12-23T10:00:00Z', body: 'Overall this feels long.\nCan we trim?' }];
+  const h = humanReport(ctx({ conversation }));
+  assert.ok(h.includes('id="conversation"') && h.includes('Overall this feels long.'));
+  const md = agentReport(ctx({ conversation }));
+  assert.match(md, /## General conversation \(context\)[\s\S]*- Bea Brand-admin \(2026-12-23\): Overall this feels long\. Can we trim\?/);
+  assert.equal(JSON.parse(md.slice(md.indexOf('```json') + 7, md.lastIndexOf('```'))).conversation[0].author, 'Bea Brand-admin');
+  assert.ok(!agentReport(ctx()).includes('General conversation'));
+});

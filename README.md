@@ -618,6 +618,13 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
   (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
   the rules, with rights and details under the viewer.
+- **Conversation** (owner, 23 Dec 2026: *"a tab for a running conversation where people can leave comments without having
+  to comment on the asset specifically"*): the comments panel has two tabs, **Comments** (pinned to a spot) and
+  **Conversation** (one running thread for the asset, oldest first, Ctrl + Enter sends). It lives in the feedback tool like
+  every comment: the first message creates one item for the asset with no spot, titled "Conversation" (topic
+  `conversation`, type `other`); every later message is a reply in it. That item is kept out of the comments list and its
+  counts (`isConversation` in `review-model.js`). The same visibility rule as comments; read-only once the review is
+  closed. **Export feedback** adds it to both reports as a "General conversation" section (context for an agent).
 - **Slide order during a deck's review** (owner, 23 Dec 2026: *"see the slides in their order and adjust the order"*,
   then *"drag and drop from the all slides view … thumbnails on the side … drag and droppable … The log only needs to
   tell me where the slide started when the deck was first uploaded and where it moved to … an option to download with or

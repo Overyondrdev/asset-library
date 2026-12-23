@@ -103,6 +103,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     // v4: zoom fit mode, panel search/filters/group, paging, bulk selection, rounds, the email preference.
     fitMode: 'screen', kind: 'design', q: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE, bulk: false, picked: new Set(),
     rounds: [], digestMe: false, drawer: false,
+    tab: 'comments', conv: [], convMsgs: null, convBusy: false,
   };
   let wideOpen = S.panel || start.panel !== false; // the panel's state on wide screens (see onMq)
   const vOf = (id) => versions.find((v) => v.id === id) || current;
@@ -690,7 +691,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   // (Assign, Resolve), the conversation, and the reply box pinned to the bottom.
   function drawPanel() {
     hideMenus();
-    if (S.sel && itemOf(S.sel)) drawThreadView(); else drawListView();
+    if (S.tab === 'conversation') drawConversation(); else if (S.sel && itemOf(S.sel)) drawThreadView(); else drawListView();
   }
   // The list scales to hundreds of comments (owner, 8 Dec 2026): search, filters (status, round, page, person, type,
   // waiting for an answer), group by page / person / status, bulk select for the brand team, a paged list.
@@ -713,15 +714,56 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   function setF(k, v) { S[k] = v; S.limit = PAGE_SIZE; S.only = null; drawListBody(); drawMarkers(); $(`[data-dd-btn="${{ fRound: 'fround', fPage: 'fpage', person: 'fperson', fType: 'ftype', group: 'group' }[k]}"]`, panel)?.focus(); drawFilterBar(); }
   function drawFilterBar() { const fb = $('[data-fbar]', panel); if (fb) { const keep = focusKey(fb); render(fb, filterBar()); refocus(fb, keep); } }
+  // ---- the running conversation (owner, 23 Dec 2026): a second tab in the panel, not tied to a spot on the asset.
+  const convCount = () => S.conv.reduce((n, r) => n + 1 + (r.replies || 0), 0);
+  function panelTabs(openCount) {
+    return html`<div class="rv-ptabs" role="tablist" aria-label="Comments and conversation">
+      <button type="button" role="tab" id="rv-tab-c" aria-selected="${String(S.tab === 'comments')}" data-ptab="comments">Comments${S.loaded ? html` <span class="rv-ph-n" title="${openCount} open">${openCount}</span><span class="sr"> open</span>` : ''}</button>
+      <button type="button" role="tab" id="rv-tab-v" aria-selected="${String(S.tab === 'conversation')}" data-ptab="conversation">Conversation${S.loaded && convCount() ? html` <span class="rv-ph-n">${convCount()}</span>` : ''}</button></div>`;
+  }
+  async function loadConversation() {
+    const threads = new Map();
+    await Promise.all(S.conv.map(async (r) => { try { threads.set(r.id, await API.thread(r.id)); } catch { threads.set(r.id, { comments: [] }); } }));
+    S.convMsgs = M.conversationMessages(S.conv, threads);
+  }
+  function drawConversation() {
+    const msgs = S.convMsgs;
+    render(panel, html`<div class="rv-lv rv-conv">
+      <div class="rv-ph">${panelTabs(M.filterItems(S.items, 'open').length)}<span class="rv-grow"></span>
+        <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
+      <p class="small muted rv-conv-help">A running conversation about this asset for everyone reviewing it. To comment on a spot, use Comments.</p>
+      <div class="rv-conv-list" data-conv-list role="log" aria-live="polite" aria-label="Conversation">
+        ${!S.loaded ? html`<p class="muted small">Loading…</p>` : !msgs ? html`<p class="muted small">Loading the conversation…</p>` : !msgs.length ? html`<div class="rv-empty">${raw(SVG('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>', 28))}<p><b>No messages yet</b></p><p class="small muted">Start the conversation: questions, context or anything not about one spot.</p></div>`
+          : msgs.map((m) => html`<div class="rv-msg${m.mine ? ' is-mine' : ''}">${avatar(m.author, '', m.mine ? myEmail() : '')}<div class="rv-msg-b"><p class="rv-msg-h"><b>${nameOf(m.author_name)}</b> <span class="muted small" title="${new Date(m.created_at).toLocaleString('en-GB')}">${M.ago(m.created_at)}</span></p><p class="rv-msg-t">${m.body}</p></div></div>`)}
+      </div>
+      ${writable() ? html`<form class="rv-conv-form" data-conv-form novalidate><label class="sr" for="rv-conv-in">Message everyone reviewing</label>
+        <textarea id="rv-conv-in" class="input" rows="2" maxlength="5000" placeholder="Write to everyone reviewing…" data-conv-in></textarea>
+        <div class="rv-conv-acts"><span class="small muted">Ctrl + Enter to send</span><button type="submit" class="btn sm primary" data-conv-send>Send</button></div></form>`
+        : html`<p class="small muted">${S.frozen ? 'The review is closed: the conversation is read-only.' : ''}</p>`}
+    </div>`);
+    const list = $('[data-conv-list]', panel); if (list) list.scrollTop = list.scrollHeight;
+    if (S.loaded && !msgs && !S.convBusy) { S.convBusy = true; loadConversation().finally(() => { S.convBusy = false; if (S.tab === 'conversation') drawConversation(); }); }
+  }
+  async function sendMessage(text) {
+    const body = String(text || '').trim(); if (!body) return;
+    try {
+      const root = [...S.conv].sort((x, y) => x.id - y.id)[0];
+      if (root) await API.reply(root.id, { body });
+      else await API.create({ asset: a.id, assetLabel: a.title, type: 'other', title: M.CONVERSATION_TITLE, topic: 'conversation', message: body, url: location.href, path: location.pathname, pageTitle: document.title });
+      await reload({ quiet: true }); S.convMsgs = null; await loadConversation(); drawPanel();
+      $('[data-conv-in]', panel)?.focus();
+      say('Message sent.');
+    } catch (ex) { toast(ex.message || 'The message couldn\'t be sent.', { error: true }); }
+  }
   function drawListView() {
     const openCount = M.filterItems(S.items, 'open').length;
     render(panel, html`<div class="rv-lv">
-      <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments</h2>${S.loaded ? html`<span class="rv-ph-n">${openCount} open</span>` : ''}
+      <div class="rv-ph">${panelTabs(openCount)}
         <span class="rv-grow"></span>
-        ${S.loaded && !S.failed ? dd('pmore', { label: '', aria: 'Comment options: emails and export', items: [['each', 'Email me each update'], ['digest', 'Email me one daily digest'], ...(S.items.length ? [['export', 'Export feedback…']] : [])], value: S.digestMe ? 'digest' : 'each', onPick: (v) => (v === 'export' ? exportDialog() : setDigest(v)), cls: 'rv-pmore', icon: I.more }) : ''}
         <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
       <div class="rv-findrow"><div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
-        <button type="button" class="rv-filt${activeFilters() ? ' is-set' : ''}" data-filters-toggle aria-expanded="${String(!!S.filtersOpen)}" aria-controls="rv-fbar">${raw(SVG('<path d="M4 6h16M7 12h10M10 18h4"/>', 16))}<span>Filter${activeFilters() ? ` · ${activeFilters()}` : ''}</span></button></div>
+        <button type="button" class="rv-filt${activeFilters() ? ' is-set' : ''}" data-filters-toggle aria-expanded="${String(!!S.filtersOpen)}" aria-controls="rv-fbar">${raw(SVG('<path d="M4 6h16M7 12h10M10 18h4"/>', 16))}<span>Filter${activeFilters() ? ` · ${activeFilters()}` : ''}</span></button>
+        ${S.loaded && !S.failed ? dd('pmore', { label: '', aria: 'Comment options: emails and export', items: [['each', 'Email me each update'], ['digest', 'Email me one daily digest'], ...(S.items.length ? [['export', 'Export feedback…']] : [])], value: S.digestMe ? 'digest' : 'each', onPick: (v) => (v === 'export' ? exportDialog() : setDigest(v)), cls: 'rv-pmore', icon: I.more }) : ''}</div>
       <div class="rv-seg rv-tabs" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
       <div data-fbar id="rv-fbar"${S.filtersOpen ? '' : ' hidden'}>${filterBar()}</div>
       ${canGroup() && (S.bulk || shownOpen().length > 1) ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
@@ -879,7 +921,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       const withOrder = moved && what !== 'feedback';
       dlg.querySelectorAll('.rv-ex-f:not([data-ex-orderf])').forEach((f) => { f.disabled = what === 'order'; });
       sum.textContent = what === 'order' ? `The ${plural(moved, 'moved slide')}, from their place in the upload to their place now.`
-        : n ? `${plural(n, 'comment')}${withOrder ? ` and the ${plural(moved, 'moved slide')}` : ''} will be in the report.` : withOrder ? `No comments match; the report will have the ${plural(moved, 'moved slide')}.` : 'No comments match: choose another option.';
+        : n ? `${plural(n, 'comment')}${withOrder ? ` and the ${plural(moved, 'moved slide')}` : ''}${convCount() ? `, plus the conversation (${plural(convCount(), 'message')})` : ''} will be in the report.` : withOrder ? `No comments match; the report will have the ${plural(moved, 'moved slide')}.` : 'No comments match: choose another option.';
       dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n && !withOrder; });
     };
     // A deck's slide order and its change log (fetched once for the version shown).
@@ -911,7 +953,10 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         }
         // A deck's slide order and its change log go with the feedback (owner, 23 Dec 2026).
         const order = what === 'feedback' ? null : (orderState || (slideOrder ? await slideOrder(v.id) : null));
-        const ctx = { slideOrder: order, asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
+        // The general conversation goes with the feedback (owner, 23 Dec 2026), not with the order changes alone.
+        if (what !== 'order' && S.conv.length && !S.convMsgs) await loadConversation();
+        const conversation = what !== 'order' ? (S.convMsgs || []) : [];
+        const ctx = { conversation, slideOrder: order, asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
           items: list, threads, numbers: S.numbers, pages, scope, status, by: (S.me && S.me.name) || '', now: new Date().toISOString() };
         const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
         const stamp = new Date().toISOString().slice(0, 10);
@@ -1228,6 +1273,22 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
 
   // ---- panel events
+  panel.addEventListener('click', (e) => {
+    const tb = e.target.closest('[data-ptab]'); if (!tb) return;
+    S.tab = tb.dataset.ptab; drawPanel(); $(`[data-ptab="${S.tab}"]`, panel)?.focus();
+  });
+  panel.addEventListener('keydown', (e) => {
+    if (e.target.matches('[data-conv-in]') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.closest('form').requestSubmit(); return; }
+    const tb = e.target.closest('[data-ptab]');
+    if (tb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); S.tab = S.tab === 'comments' ? 'conversation' : 'comments'; drawPanel(); $(`[data-ptab="${S.tab}"]`, panel)?.focus(); }
+  });
+  panel.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-conv-form]'); if (!f) return;
+    e.preventDefault(); e.stopPropagation();
+    const ta = $('[data-conv-in]', f); const btn = $('[data-conv-send]', f);
+    if (!ta.value.trim()) { ta.focus(); return; }
+    btn.disabled = true; sendMessage(ta.value).finally(() => { btn.disabled = false; });
+  }, true);
   panel.addEventListener('click', async (e) => {
     const t = e.target;
     const f = t.closest('[data-filter]');
@@ -1728,11 +1789,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   async function reload({ quiet = false } = {}) {
     try {
       const r = await API.load(a.id);
-      S.items = r.items || []; S.scope = r.scope; S.canManage = !!r.can_manage; S.isAdmin = !!r.is_admin;
+      S.conv = (r.items || []).filter(M.isConversation); S.items = (r.items || []).filter((it) => !M.isConversation(it)); S.scope = r.scope; S.canManage = !!r.can_manage; S.isAdmin = !!r.is_admin;
       S.canPublish = !!r.can_publish; S.visibility = r.visibility || 'own'; S.frozen = !!r.frozen;
       S.review = r.review || null; S.digest = r.digest || null; S.me = r.me || null;
       S.rounds = r.rounds || []; S.digestMe = !!r.digest_me;
       S.numbers = M.numberItems(S.items);
+      S.convMsgs = null; // reloaded when the Conversation tab is shown
       S.loaded = true; S.failed = false;
       // Published: the strip above says so (once); the canvas stays clear of notices.
       notice.hidden = true;
