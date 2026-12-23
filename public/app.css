@@ -1382,3 +1382,44 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .dl-pop .kv { margin: 0; grid-template-columns: max-content 1fr; gap: 3px 12px; }
 .dl-pop .kv dt { color: rgb(244 249 209 / .7); }
 .dl-pop .kv dd { margin: 0; overflow-wrap: anywhere; color: var(--offwhite); }
+
+/* Comments as a right-side tab (owner, 23 Dec 2026): closed, a slim tab on the viewer's right edge opens them; open, the
+   panel's "Hide" closes them. And a calmer panel: one header row, search with a Filter button, filters folded. */
+.rv-body { position: relative; }
+.rv-tab { display: none; }
+.rv:not(.panel-open) .rv-body { grid-template-columns: minmax(0, 1fr) 46px; }
+.rv:not(.panel-open) .rv-tab { display: flex; }
+.rv-tab { flex-direction: column; align-items: center; gap: 10px; height: var(--rv-h); padding: 14px 0; border: 1px solid var(--stone); border-radius: 14px; background: var(--white); color: var(--forest); cursor: pointer; font: inherit; }
+.rv-tab:hover { background: var(--mist); border-color: var(--forest); }
+.rv-tab:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.rv-tab-l { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 14px; font-weight: 600; letter-spacing: .02em; }
+.rv-tab-n { min-width: 26px; height: 26px; padding: 0 6px; display: grid; place-items: center; border-radius: 13px; background: var(--forest); color: var(--lichen); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rv-tab .i, .rv-tab svg { width: 16px; height: 16px; margin-top: auto; }
+@media (max-width: 999px) {
+  .rv:not(.panel-open) .rv-body { grid-template-columns: minmax(0, 1fr); }
+  .rv:not(.panel-open) .rv-tab { position: absolute; right: -1px; top: 24px; height: auto; padding: 10px 0 12px; width: 40px; border-radius: 12px 0 0 12px; z-index: 6; box-shadow: -6px 8px 20px -12px rgb(0 0 0 / .4); }
+  .rv-tab svg { display: none; }
+}
+/* Panel header: title, count, options menu, Hide */
+.rv-ph { gap: 6px; min-width: 0; }
+.rv-ph h2 { margin: 0; font-size: 1.15rem; }
+.rv-ph-n { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; background: var(--mist); color: var(--forest); font: 600 12px/1 var(--text); white-space: nowrap; }
+.rv-grow { flex: 1; }
+.rv-pmore .rv-ddb { width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 50%; }
+.rv-pmore .rv-ddb > span:empty, .rv-pmore .rv-ddb > svg:last-child { display: none; }
+.rv-pmore .rv-ddpop { right: 0; left: auto; min-width: 230px; }
+.rv-hide { display: inline-flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px 0 12px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: 400 13px/1 var(--text); cursor: pointer; white-space: nowrap; }
+.rv-hide:hover { border-color: var(--forest); background: var(--mist); }
+.rv-hide:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+.rv-sheet-x { display: none !important; }
+/* Search + Filter on one row; filters folded under it */
+.rv-findrow { display: flex; gap: 8px; align-items: center; }
+.rv-findrow .rv-search { flex: 1; min-width: 0; margin: 0; }
+.rv-filt { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: 400 13px/1 var(--text); cursor: pointer; white-space: nowrap; }
+.rv-filt:hover, .rv-filt[aria-expanded="true"] { border-color: var(--forest); background: var(--mist); }
+.rv-filt.is-set { border-color: var(--forest); font-weight: 600; }
+.rv-filt:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+#rv-fbar[hidden] { display: none; }
+.rv-tabs { margin-top: 2px; }
+.rv-bulkrow { display: flex; align-items: center; gap: 6px; }
+.rv-dot { color: var(--sub); }

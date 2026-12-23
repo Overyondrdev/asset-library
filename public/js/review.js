@@ -123,6 +123,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <div class="rv-peek" data-rv-peek data-overlay hidden aria-hidden="true"></div>
         <div class="rv-compose" data-rv-compose data-overlay role="dialog" aria-modal="false" aria-labelledby="rv-compose-h" hidden></div>
       </div>
+      <button type="button" class="rv-tab" data-panel-toggle aria-controls="rv-panel" aria-expanded="false" aria-label="Show comments"><span class="rv-tab-n" data-tab-n>–</span><span class="rv-tab-l">Comments</span>${raw(SVG('<path d="m15 6-6 6 6 6"/>', 16))}</button>
       <aside class="rv-panel" id="rv-panel" data-rv-panel aria-label="Comments on this asset"></aside>
     </div>
     <div class="rv-scrim" data-rv-scrim hidden></div>
@@ -688,6 +689,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   // The list scales to hundreds of comments (owner, 8 Dec 2026): search, filters (status, round, page, person, type,
   // waiting for an answer), group by page / person / status, bulk select for the brand team, a paged list.
+  /** How many list filters are set beyond the defaults (the Filter button shows it). */
+  function activeFilters() { return [S.person, S.fPage, S.fType, S.fRound !== 'here' && S.rounds.length ? 1 : '', S.group !== 'page' ? 1 : ''].filter(Boolean).length; }
   function filterBar() {
     const people = M.peopleIn(S.items);
     const pages = Math.max(1, ...versions.map((v) => v.pages.length));
@@ -708,14 +711,15 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   function drawListView() {
     const openCount = M.filterItems(S.items, 'open').length;
     render(panel, html`<div class="rv-lv">
-      <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments${S.loaded ? html` <span class="rv-ph-n">${openCount} open</span>` : ''}</h2>
-        ${S.loaded && !S.failed ? dd('email', { label: S.digestMe ? 'Daily digest' : 'Each update', aria: 'Your emails about comments', items: [['each', 'Email me each update'], ['digest', 'One daily digest']], value: S.digestMe ? 'digest' : 'each', onPick: setDigest, cls: 'rv-email', icon: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 16) }) : ''}
-        ${S.loaded && !S.failed && S.items.length ? html`<button type="button" class="rv-icon" data-export aria-label="Export feedback" title="Export feedback">${raw(I.exportIc)}</button>` : ''}
-        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Hide comments" title="Hide comments">${raw(I.close)}</button></div>
-      <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
-      <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
-      <div data-fbar>${filterBar()}</div>
-      ${canGroup() ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
+      <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments</h2>${S.loaded ? html`<span class="rv-ph-n">${openCount} open</span>` : ''}
+        <span class="rv-grow"></span>
+        ${S.loaded && !S.failed ? dd('pmore', { label: '', aria: 'Comment options: emails and export', items: [['each', 'Email me each update'], ['digest', 'Email me one daily digest'], ...(S.items.length ? [['export', 'Export feedback…']] : [])], value: S.digestMe ? 'digest' : 'each', onPick: (v) => (v === 'export' ? exportDialog() : setDigest(v)), cls: 'rv-pmore', icon: I.more }) : ''}
+        <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
+      <div class="rv-findrow"><div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
+        <button type="button" class="rv-filt${activeFilters() ? ' is-set' : ''}" data-filters-toggle aria-expanded="${String(!!S.filtersOpen)}" aria-controls="rv-fbar">${raw(SVG('<path d="M4 6h16M7 12h10M10 18h4"/>', 16))}<span>Filter${activeFilters() ? ` · ${activeFilters()}` : ''}</span></button></div>
+      <div class="rv-seg rv-tabs" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
+      <div data-fbar id="rv-fbar"${S.filtersOpen ? '' : ' hidden'}>${filterBar()}</div>
+      ${canGroup() && (S.bulk || shownOpen().length > 1) ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
           <span class="small"><b data-picked-n>${S.picked.size}</b> selected</span>
           <button type="button" class="link small" data-pick-all>Select all shown</button>
           <span class="rv-grow"></span>
@@ -725,7 +729,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
           <button type="button" class="btn sm ghost" data-bulk-off>Cancel</button></div>
           <form class="rv-inline" data-bulk-assign-form hidden novalidate><label class="small" for="rv-bulk-to">Assign the selected comments to</label>
             <div class="rv-inline-row"><input id="rv-bulk-to" class="input" type="email" data-people autocomplete="off" placeholder="Start typing a name" /><button type="button" class="btn sm ghost" data-bulk-assign-cancel>Cancel</button></div></form>`
-        : html`<button type="button" class="btn sm ghost rv-bulk-on" data-bulk-on>${raw(I.select)} Select to resolve several</button>${shownOpen().length > 1 ? html`<button type="button" class="btn sm ghost" data-resolve-shown>${raw(I.check)} Resolve all ${shownOpen().length} shown</button>` : ''}`}</div>` : ''}
+        : html`<button type="button" class="link small" data-bulk-on>Select</button><span class="rv-dot" aria-hidden="true">·</span><button type="button" class="link small" data-resolve-shown>Resolve all ${shownOpen().length}</button>`}</div>` : ''}
       <div class="rv-list" data-rv-list></div>
     </div>`);
     drawListBody();
@@ -750,8 +754,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const total = list.length;
     if (!total) {
       const first = !S.items.length;
-      render(box, html`<div class="rv-empty">${raw(SVG('<path d="M4 5h16v11H9l-5 4z"/>', 28))}<p><b>${first ? 'No comments yet' : 'Nothing here'}</b></p>
-        <p class="small muted">${first ? (writable() ? 'Click anywhere on the asset to leave the first comment.' : 'Comments left on this asset show here.') : html`No comments match. <button type="button" class="link" data-filter="all">Show all</button>`}</p></div>`);
+      const filtered = S.q || activeFilters();
+      const title = first ? 'No comments yet' : filtered ? 'No comments match' : S.filter === 'open' ? 'No open comments' : 'None here';
+      const hint = first ? (writable() ? 'Click a spot on the design to add the first one.' : 'Comments left on this asset show here.')
+        : filtered ? html`<button type="button" class="link" data-clear-filters>Clear the search and filters</button>`
+          : html`<button type="button" class="link" data-filter="all">See all ${plural(S.items.length, 'comment')}</button>`;
+      render(box, html`<div class="rv-empty">${raw(SVG('<path d="M4 5h16v11H9l-5 4z"/>', 28))}<p><b>${title}</b></p><p class="small muted">${hint}</p></div>`);
       return;
     }
     // Paged: the first S.limit cards; more as you scroll (or with the button).
@@ -760,7 +768,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       : S.group === 'newest' ? [{ key: 'all', title: '', items: page }]
         : M.groupBy(page, S.group, { versionId: S.version, currentId: current.id, pageLabels: vOf(S.version).pages.map((p) => p.label) });
     const keep = focusKey(box);
-    render(box, html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>
+    // The count line only while a search or filter narrows the list (the groups carry their own counts).
+    render(box, html`${S.q || activeFilters() ? html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>` : html`<p class="sr" aria-live="polite">${plural(total, 'comment')} shown</p>`}
       ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
       ${groups.map((g) => html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
       <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}${!S.bulk && quickCan(it) ? ' rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
@@ -1200,6 +1209,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (t.closest('[data-back]')) { deselect(); return; }
     if (t.closest('[data-sheet-close]')) { setPanel(false); return; }
     if (t.closest('[data-show-all]')) { S.only = null; drawPanel(); drawMarkers(); return; }
+    if (t.closest('[data-filters-toggle]')) { S.filtersOpen = !S.filtersOpen; drawPanel(); $('[data-filters-toggle]', panel)?.focus(); return; }
     if (t.closest('[data-clear-filters]')) { Object.assign(S, { q: '', person: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE }); drawPanel(); drawMarkers(); $('[data-q]', panel)?.focus(); return; }
     if (t.closest('[data-more-list]')) { S.limit += PAGE_SIZE; drawListBody(); return; }
     if (t.closest('[data-export]')) { exportDialog(); return; }
@@ -1414,6 +1424,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
 
   // ------------------------------------------------------------------ toolbar: every option visible, grouped, shortcuts in the tooltips
   function drawToolbar() {
+    drawTab();
     const pct = S.view ? Math.round(S.view.s * 100) : 100;
     const n = maxPages();
     const openCount = M.filterItems(S.items, 'open').length;
@@ -1491,12 +1502,22 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     scrim.hidden = !(on && narrow());
     document.documentElement.classList.toggle('rv-sheet-open', on && narrow());
     drawToolbar();
+    drawTab();
     onPanel(on);
     if (on && narrow() && focus) ($('#rv-tv-h', panel) || $('.rv-seg [aria-checked="true"]', panel) || panel).focus();
     if (!on && narrow() && focus) $('[data-panel-toggle]', toolbar)?.focus();
     requestAnimationFrame(() => layout());
   }
   scrim.addEventListener('click', () => setPanel(false));
+  // The right-edge tab (owner, 23 Dec 2026: "comments need to be a right side tab that can be open and closed").
+  $('.rv-tab', root).addEventListener('click', () => setPanel(true));
+  function drawTab() {
+    const tab = $('.rv-tab', root); if (!tab) return;
+    const n = S.loaded ? M.filterItems(S.items, 'open').length : '–';
+    $('[data-tab-n]', tab).textContent = String(n);
+    tab.setAttribute('aria-label', `Show comments (${n} open)`);
+    tab.setAttribute('aria-expanded', String(S.panel));
+  }
   function setFull(on) {
     S.full = on;
     root.classList.toggle('is-full', on);
