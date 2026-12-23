@@ -473,7 +473,7 @@ function downloadPanel(el, d) {
     ...alts.map((f) => [`f:${f.id}`, f.label]),
   ];
   const sizes = kind === 'logo' ? LOGO_SIZES : PHOTO_SIZES;
-  const s = { fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
+  const s = { pop: null, fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
   const altOf = (id) => alts.find((f) => `f:${f.id}` === id);
   // Files with a stated purpose (owner, 23 Dec 2026: "explain to users which to download for what purpose and make it
   // clear so that nothing is used incorrectly"): each file says what it is for (meta.use) and what not to use it for
@@ -485,6 +485,28 @@ function downloadPanel(el, d) {
     return { use: (f && f.meta && f.meta.use) || '', not: (f && f.meta && f.meta.not) || '' };
   };
   const guided = kind === 'file' && formats.some(([k]) => purpose(k).use);
+  // A file's key details for its info popup (owner, 23 Dec 2026: "a mouse over and an info button that shows the details
+  // of the file they are selecting"): what the file is (format, size, name, date) plus the specs stored with it
+  // (meta.specs on an extra file, meta.original_specs on the asset for the main file: [label, value] pairs).
+  const fileRows = (k) => {
+    const rows = [];
+    const add = (label, val) => { if (val && !rows.some((r) => r[0] === label)) rows.push([label, String(val)]); };
+    const specs = (list) => (Array.isArray(list) ? list : []).forEach((r) => Array.isArray(r) && add(r[0], r[1]));
+    if (k === 'original') {
+      if (!v) return rows;
+      add('Format', fmtLabel(v.original_type)); add('File size', fmtBytes(v.original_size));
+      specs(a.meta && a.meta.original_specs);
+      if ((d.pages || []).length > 1) add('Pages', d.pages.length);
+      if (v.width) add((d.pages || []).length > 1 ? 'Page images' : 'Pixels', `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px`);
+      add('File name', v.original_name); add('Version', `v${v.version}`); add('Added', v.created_at ? fmtDate(v.created_at) : '');
+    } else {
+      const f = altOf(k); if (!f) return rows;
+      add('Format', fmtLabel(f.type)); add('File size', fmtBytes(f.size));
+      specs(f.meta && f.meta.specs); add('Details', f.meta && f.meta.note);
+      add('File name', f.name); add('Added', f.created_at ? fmtDate(f.created_at) : '');
+    }
+    return rows;
+  };
   const resizable = () => (kind === 'logo' && ['png', 'jpeg'].includes(s.fmt)) || (kind === 'image' && ['jpeg', 'png', 'webp'].includes(s.fmt));
 
   const applySize = (id) => {
@@ -545,7 +567,9 @@ function downloadPanel(el, d) {
       <h2>Download</h2>
 
       ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
-        ${formats.map(([k, l]) => radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset'))}</div>
+        ${formats.map(([k, l], i) => html`<div class="dl-opt">${radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset')}
+          <button type="button" class="dl-info" data-info="${k}" aria-expanded="${String(s.pop === k)}" aria-controls="dl-pop-${i}" aria-label="Details of ${l}" title="Details">${ICON.info}</button>
+          <div class="dl-pop" id="dl-pop-${i}" role="tooltip"${s.pop === k ? ' data-open' : ''}><p class="dl-pop-h">${l}</p><dl class="kv">${fileRows(k).map(([kk, vv]) => html`<dt>${kk}</dt><dd>${vv}</dd>`)}</dl></div></div>`)}</div>
 </div>` : ''}
       ${!guided && formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, null, s.fmt === k, ''))}</div>
@@ -587,33 +611,17 @@ function downloadPanel(el, d) {
     if (!box) return;
     const btn = $('[data-download]', el); const label = $('[data-dllabel]', el);
     const alt = altOf(s.fmt);
-    // A file as it is: one line (format and size), the full specs behind "Specs" (owner, 23 Dec 2026: "the PDF box should
-    // be the specs of the file which are expandable so that it doesn't take up too much space").
-    const specs = (fmt, size, rows) => {
-      render(box, html`<details class="dl-specs" data-specs ${s.specsOpen ? 'open' : ''}><summary><b>${fmt}</b> · ${fmtBytes(size)}<span class="dl-specs-t">Specs</span></summary>
-        <dl class="kv dl-specs-kv">${rows.filter((r) => r[1]).map(([k, val]) => html`<dt>${k}</dt><dd>${val}</dd>`)}</dl></details>`);
-      $('[data-specs]', box).addEventListener('toggle', (e) => { s.specsOpen = e.currentTarget.open; });
-    };
+    // Files listed by purpose: their details are in each option's info popup, so no box here; the size is on the button.
+    box.hidden = guided;
     if (alt) {
-      specs(fmtLabel(alt.type), alt.size, [['File', alt.label], ['Format', fmtLabel(alt.type)], ['Details', alt.meta && alt.meta.note], ['File size', fmtBytes(alt.size)], ['File name', alt.name]]);
-      label.textContent = `Download ${fmtLabel(alt.type)}`; btn.disabled = false; return;
+      render(box, html`<b>${alt.label}</b><br />${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`);
+      label.textContent = `Download ${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`; btn.disabled = false; return;
     }
     if (s.fmt === 'original' || s.fmt === 'svg' || kind === 'file') {
       if (!v) { render(box, html`Nothing to download yet.`); btn.disabled = true; label.textContent = 'Download'; return; }
       const f = s.fmt === 'svg' ? 'SVG' : fmtLabel(v.original_type);
-      const px = v.width ? `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px` : '';
-      const pages = (d.pages || []).length;
-      specs(f, v.original_size, [
-        ['File', (a.meta && a.meta.original_label) || 'Original'],
-        ['Format', s.fmt === 'svg' ? 'SVG (vector, any size)' : f],
-        ['Pages', pages > 1 ? String(pages) : ''],
-        ['Size', (a.meta && a.meta.format) || ''],
-        [pages > 1 ? 'Page images' : 'Pixels', s.fmt === 'svg' ? '' : px],
-        ['File size', fmtBytes(v.original_size)],
-        ['File name', v.original_name],
-        ['Version', `v${v.version}`],
-      ]);
-      label.textContent = `Download ${f}`; btn.disabled = false; return;
+      render(box, html`<b>${f}</b> · ${s.fmt === 'svg' ? 'vector, any size' : v.width ? `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px` : 'original file'} · ${fmtBytes(v.original_size)}`);
+      label.textContent = `Download ${f} · ${fmtBytes(v.original_size)}`; btn.disabled = false; return;
     }
     const p = params();
     if (!p.w && !p.h) { render(box, html`Enter a width or a height.`); btn.disabled = true; return; }
@@ -669,7 +677,8 @@ function downloadPanel(el, d) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.fmt) { applyFormat(b.dataset.fmt); renderPanel(); refocus(`[data-fmt="${s.fmt}"]`); }
+    if (b.dataset.info) { s.pop = s.pop === b.dataset.info ? null : b.dataset.info; renderPanel(); refocus(`[data-info="${b.dataset.info}"]`); return; }
+    if (b.dataset.fmt) { s.pop = null; applyFormat(b.dataset.fmt); renderPanel(); refocus(`[data-fmt="${s.fmt}"]`); }
     if (b.dataset.size) { applySize(b.dataset.size); renderPanel(); refocus(`[data-size="${s.size}"]`); }
     if (b.dataset.unit) { s.unit = b.dataset.unit; s.w = ''; s.h = ''; renderPanel(); refocus('#dl-w'); }
     if (b.hasAttribute('data-lock')) { s.lock = !s.lock; renderPanel(); refocus('[data-lock]'); }
@@ -677,8 +686,9 @@ function downloadPanel(el, d) {
     if (b.dataset.dlbg) { s.bg = b.dataset.dlbg; renderPanel(); refocus(`[data-dlbg="${s.bg}"]`); }
     if (b.hasAttribute('data-download')) doDownload();
   });
-  // Radio groups: arrow keys move the choice (roving tabindex).
+  // Radio groups: arrow keys move the choice (roving tabindex). Escape closes an open file-details popup.
   el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && (s.pop || e.target.closest('[data-info]'))) { const k = s.pop || e.target.closest('[data-info]').dataset.info; s.pop = null; renderPanel(); refocus(`[data-fmt="${k}"]`); return; }
     const b = e.target.closest('[role=radio]');
     if (!b || !['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();
