@@ -716,6 +716,11 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   function drawFilterBar() { const fb = $('[data-fbar]', panel); if (fb) { const keep = focusKey(fb); render(fb, filterBar()); refocus(fb, keep); } }
   // ---- the running conversation (owner, 23 Dec 2026): a second tab in the panel, not tied to a spot on the asset.
   const convCount = () => S.conv.reduce((n, r) => n + 1 + (r.replies || 0), 0);
+  // Comments still open from earlier versions (owner, 23 Dec 2026: "the feedback that I already resolved is showing back
+  // up … any new feedback still needs to be shown"): folded into one line on a new version and left out of the counts,
+  // so the new version's feedback leads. Resolved ones stay resolved; "Show" opens the folded ones to review or resolve.
+  const earlierHidden = (it) => !S.showEarlier && S.version === current.id && M.fromEarlier(it, current.id);
+  const openNow = () => M.filterItems(S.items, 'open').filter((it) => !M.fromEarlier(it, current.id)).length;
   function panelTabs(openCount) {
     return html`<div class="rv-ptabs" role="tablist" aria-label="Comments and conversation">
       <button type="button" role="tab" id="rv-tab-c" aria-selected="${String(S.tab === 'comments')}" data-ptab="comments">Comments${S.loaded ? html` <span class="rv-ph-n" title="${openCount} open">${openCount}</span><span class="sr"> open</span>` : ''}</button>
@@ -729,7 +734,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   function drawConversation() {
     const msgs = S.convMsgs;
     render(panel, html`<div class="rv-lv rv-conv">
-      <div class="rv-ph">${panelTabs(M.filterItems(S.items, 'open').length)}<span class="rv-grow"></span>
+      <div class="rv-ph">${panelTabs(openNow())}<span class="rv-grow"></span>
         <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
       <p class="small muted rv-conv-help">A running conversation about this asset for everyone reviewing it. To comment on a spot, use Comments.</p>
       <div class="rv-conv-list" data-conv-list role="log" aria-live="polite" aria-label="Conversation">
@@ -756,7 +761,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     } catch (ex) { toast(ex.message || 'The message couldn\'t be sent.', { error: true }); }
   }
   function drawListView() {
-    const openCount = M.filterItems(S.items, 'open').length;
+    const openCount = openNow();
     render(panel, html`<div class="rv-lv">
       <div class="rv-ph">${panelTabs(openCount)}
         <span class="rv-grow"></span>
@@ -818,7 +823,11 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     // The count line only while a search or filter narrows the list (the groups carry their own counts).
     render(box, html`${S.q || activeFilters() ? html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>` : html`<p class="sr" aria-live="polite">${plural(total, 'comment')} shown</p>`}
       ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
-      ${groups.map((g) => html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
+      ${groups.map((g) => g.key === 'earlier' && !S.only ? html`<section class="rv-group rv-earlier" aria-label="Open comments from earlier versions">
+        <button type="button" class="rv-earlier-t" data-earlier-toggle aria-expanded="${String(!!S.showEarlier)}">${raw(SVG(S.showEarlier ? '<path d="m6 15 6-6 6 6"/>' : '<path d="m6 9 6 6 6-6"/>', 16))}<span><b>${plural(g.items.length, 'open comment')} from earlier versions</b> <span class="muted small">${S.showEarlier ? 'Hide' : 'Show'}</span></span></button>
+        ${S.showEarlier ? html`<p class="small muted rv-earlier-h">Left on an earlier version and not resolved. Resolve the ones the new version deals with${canGroup() ? html`, or <button type="button" class="link" data-resolve-earlier>resolve all ${g.items.length}</button>` : ''}.</p>
+        <ul role="list">${g.items.map((it) => html`<li class="${!S.bulk && quickCan(it) ? 'rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${card(it, g.key)}</li>`)}</ul>` : ''}</section>`
+      : html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
       <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}${!S.bulk && quickCan(it) ? ' rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
       ${total > S.limit ? html`<div class="rv-more" data-more-sentinel><button type="button" class="btn sm" data-more-list>Show ${Math.min(PAGE_SIZE, total - S.limit)} more (${total - S.limit} left)</button></div>` : ''}`);
     refocus(box, keep);
@@ -994,7 +1003,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   /** Can this person resolve this comment from the list (owner, 22 Dec 2026: without opening it)? The server decides. */
   function quickCan(it) { return S.loaded && !S.frozen && M.isOpen(it) && (S.canManage || !!it.assigned_to_me || !!it.mine); }
   /** Open comments shown now that this person can resolve ("Resolve all shown"). */
-  function shownOpen() { return listed().filter(quickCan); }
+  function shownOpen() { return listed().filter((it) => quickCan(it) && !earlierHidden(it)); }
   /** Group actions: managers for everything; anyone for resolving the comments they may resolve. */
   function canGroup() { return S.loaded && !S.frozen && (S.canManage || S.items.some(quickCan)); }
   /**
@@ -1318,6 +1327,14 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       ($(nextKey || '[data-rv-list]', panel) || $('[data-rv-list]', panel))?.focus?.();
       return;
     }
+    if (t.closest('[data-earlier-toggle]')) { S.showEarlier = !S.showEarlier; drawListBody(); $('[data-earlier-toggle]', panel)?.focus(); return; }
+    if (t.closest('[data-resolve-earlier]')) {
+      const ids = S.items.filter((x) => M.fromEarlier(x, current.id) && quickCan(x)).map((x) => x.id);
+      if (!ids.length) return;
+      if (!(await confirmDialog(`Resolve all ${ids.length} open comments from earlier versions?`, 'They were left on an earlier version. You can undo it straight after.', { ok: `Resolve ${ids.length}` }))) return;
+      await bulk('Resolved', resolveOne, ids, { undo: reopenOne });
+      return;
+    }
     if (t.closest('[data-resolve-shown]')) {
       const ids = shownOpen().map((x) => x.id);
       if (ids.length > 3 && !(await confirmDialog(`Resolve all ${ids.length} comments shown?`, 'Only the comments that match the current filters. You can undo it straight after.', { ok: `Resolve ${ids.length}` }))) return;
@@ -1516,7 +1533,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     drawTab();
     const pct = S.view ? Math.round(S.view.s * 100) : 100;
     const n = maxPages();
-    const openCount = M.filterItems(S.items, 'open').length;
+    const openCount = openNow();
     // The toolbar redraws as the view changes (zoom, image loads): an open menu stays open, focus stays put.
     const keepMenu = openMenu && toolbar.contains(openMenu.m) ? (openMenu.m.dataset.ddPop || 'more') : null;
     const keepFocus = focusKey(toolbar);
@@ -1602,7 +1619,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   $('.rv-tab', root).addEventListener('click', () => setPanel(true));
   function drawTab() {
     const tab = $('.rv-tab', root); if (!tab) return;
-    const n = S.loaded ? M.filterItems(S.items, 'open').length : '–';
+    const n = S.loaded ? openNow() : '–';
     $('[data-tab-n]', tab).textContent = String(n);
     tab.setAttribute('aria-label', `Show comments (${n} open)`);
     tab.setAttribute('aria-expanded', String(S.panel));

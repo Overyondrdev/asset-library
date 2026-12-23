@@ -618,6 +618,11 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
   (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
   the rules, with rights and details under the viewer.
+- **Comments from earlier versions** (owner, 23 Dec 2026: *"the feedback that I already resolved is showing back up … any new
+  feedback still needs to be shown"*): resolved comments stay resolved on every version. On a new version, comments still
+  open from earlier versions fold into one line ("n open comments from earlier versions · Show") under the new version's
+  comments, and are left out of the counts (tab, toolbar, right-edge tab) and out of "Resolve all"; Show lists them,
+  with "resolve all n" for the ones the new version deals with.
 - **Conversation** (owner, 23 Dec 2026: *"a tab for a running conversation where people can leave comments without having
   to comment on the asset specifically"*): the comments panel has two tabs, **Comments** (pinned to a spot) and
   **Conversation** (one running thread for the asset, oldest first, Ctrl + Enter sends). It lives in the feedback tool like
