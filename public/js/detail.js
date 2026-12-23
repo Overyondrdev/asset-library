@@ -414,10 +414,19 @@ const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCas
  */
 function downloadPanel(el, d) {
   const a = d.asset; const v = d.version;
+  // The other members of the family (other colours of a logo, other language editions of a brochure), shown on drafts
+  // too, so each edition links to the other (owner, 23 Dec 2026: the US brochure offered the UK one, not the reverse).
+  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
+  const dots = !!(a.is_vector || (a.colors || []).length);
+  const famSwitch = () => (siblings.length ? html`<div class="field"><span class="label" id="dl-cw">${dots ? 'Colour' : 'Edition'}</span><div class="cways" role="group" aria-labelledby="dl-cw">
+        <span class="cway" aria-current="true">${dots ? html`<span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>` : ''}${a.variant || a.title}</span>
+        ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link>${dots ? html`<span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>` : ''}${r.variant || r.title}</a>`)}
+      </div></div>` : '');
   if (d.can.download === false) {
     // Not published yet (draft or in review): nobody downloads it, admins and owners included (owner, 8 Dec 2026). The
     // Worker refuses its files and resized copies too (src/assets.js canDownload). Feedback stays in the review.
     render(el, html`<div class="card dl-card" data-not-approved>
+      ${famSwitch()}
       <h2>Not available to download until it's published</h2>
       <p>It is still being reviewed. Leave your feedback on the design; once it is approved and published, it can be downloaded here.</p>
       <button type="button" class="btn primary block" data-rv-start>${ICON.chat} Comment on the design</button>
@@ -434,7 +443,6 @@ function downloadPanel(el, d) {
   ];
   const sizes = kind === 'logo' ? LOGO_SIZES : PHOTO_SIZES;
   const s = { fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
-  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
   const altOf = (id) => alts.find((f) => `f:${f.id}` === id);
   // Files with a stated purpose (owner, 23 Dec 2026: "explain to users which to download for what purpose and make it
   // clear so that nothing is used incorrectly"): each file says what it is for (meta.use) and what not to use it for
@@ -504,10 +512,7 @@ function downloadPanel(el, d) {
     const showBg = resizable() && (kind === 'logo' || (both && s.fit === 'pad'));
     render(el, html`<div class="card dl-card">
       <h2>Download</h2>
-      ${siblings.length ? html`<div class="field"><span class="label" id="dl-cw">Colour</span><div class="cways" role="group" aria-labelledby="dl-cw">
-        <span class="cway" aria-current="true"><span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>${a.variant || a.title}</span>
-        ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link><span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>${r.variant || r.title}</a>`)}
-      </div></div>` : ''}
+      ${famSwitch()}
       ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset'))}</div>
         ${purpose(s.fmt).not ? html`<p class="dl-not" data-dl-not><b>Don't use it for:</b> ${purpose(s.fmt).not}</p>` : ''}</div>` : ''}
