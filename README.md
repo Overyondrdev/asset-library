@@ -978,16 +978,23 @@ The Asset Library's tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI k
 `yondr-tour.css` (unchanged copies of overyondr-website-v1 `scripts/shared/`, CI compares). It shows **once, on a
 person's first visit**, tracked by login in D1 (`tour_progress`, `GET`/`POST /api/tour`, `src/tour.js`; CSRF on
 `POST`); **Skip** and Escape count as seen; **Tour** in the sidebar and **Tutorial** in the review toolbar's ⋯ menu replay
-it. Steps (`TOUR_STEPS` in `public/app.js`; the tour opens the first published asset for steps 2 and 3, then returns):
+it. Steps (`TOUR_STEPS` in `public/app.js`, `TOUR_VERSION` 2 since 23 Dec 2026; the tour opens the first published asset
+for the asset-page steps, then returns). People who saw version 1 get the new steps once, as a "New" mini tour:
 
 | # | Who | Title | Text |
 | --- | --- | --- | --- |
 | 1 | everyone | Find any asset | Search by name, or pick your vertical in the sidebar. Press / anywhere. |
-| 2 | everyone | Download the right file | Every asset page has its sizes and formats. Drafts never download. |
-| 3 | everyone | Comment on the spot | Click the asset to comment. Reply, agree, or @mention a colleague. |
-| 4 | everyone | Keep your favourites | Save the assets you use most in a collection. |
-| 5 | Contributors | Add new assets | Upload here. A Brand admin approves them before anyone sees them. |
-| 5 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
+| 2 | everyone | Download the right file | Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download. |
+| 3 | everyone | Comment on the spot | Click the asset to comment on that spot. Reply, agree, or @mention a colleague. |
+| 4 | everyone | Comments and conversation | Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu. (v2) |
+| 5 | everyone | Keep your favourites | Save the assets you use most in a collection. |
+| 6 | Contributors | Add new assets | Upload here. A Brand admin approves them before anyone sees them. |
+| 6 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
+
+Minor steps (v2, `major: false`: in the "New" mini tour where their part of the page is there, not the full tour):
+**See it your way** ("Page by page, all pages at once, or as a booklet. The view you are in is filled.") on decks and
+brochures, and **Reorder a deck** ("Drag the slide thumbnails, or the slides in All slides, to change the order. The
+changes go with the feedback.") on decks.
 
 **A new feature:** add a step with `since: TOUR_VERSION + 1` and bump `TOUR_VERSION`: people who saw the tour get a mini
 tour of only the new steps, once. `major: false` keeps a step out of the full tour (put its text in this README).

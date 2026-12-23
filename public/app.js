@@ -251,7 +251,7 @@ function chooseVertical(v) {
 // "Tour" in the sidebar (and Tutorial in the review toolbar's ⋯ menu) replays it. It opens an asset page for two steps
 // and comes back where it started. A new step: add it with since: TOUR_VERSION + 1, then bump TOUR_VERSION (existing
 // people get a mini tour of the new steps once); major: false keeps it out of the full tour (put its text in the README).
-const TOUR_VERSION = 1;
+const TOUR_VERSION = 2; // 2: comments and conversation, file details, views, deck order (23 Dec 2026)
 let tourStart = null;
 /** Open the first published asset for the asset-page steps (its download panel and review toolbar). */
 async function tourAsset() {
@@ -264,10 +264,26 @@ async function tourAsset() {
   for (let i = 0; i < 40 && !$('[data-dl]'); i++) await new Promise((r) => setTimeout(r, 50)); // the page draws after its data
   return true;
 }
+/** Open a deck with slides for the deck steps (views, reordering); false skips the step when there is none. */
+async function tourDeck() {
+  const cur = assetIdFromPath(location.pathname);
+  const all = await loadCatalog().catch(() => []);
+  const isDeckish = (x) => x && x.type === 'deck' && Array.isArray(x.pages) && x.pages.length >= 2;
+  if (cur && isDeckish((all || []).find((x) => x.id === cur))) return true;
+  const a = (all || []).find((x) => isDeckish(x) && x.status === 'published') || (all || []).find(isDeckish);
+  if (!a) return false;
+  history.pushState(null, '', assetPath(a)); window.scrollTo(0, 0);
+  await route();
+  for (let i = 0; i < 60 && !$('[data-thumbs] [data-tgo]'); i++) await new Promise((r) => setTimeout(r, 50));
+  return true;
+}
 const TOUR_STEPS = [
   { id: 'find', target: '.y-sb-search', title: 'Find any asset', body: 'Search by name, or pick your vertical in the sidebar. Press / anywhere.', since: 1 },
-  { id: 'download', target: '[data-dl]', before: tourAsset, title: 'Download the right file', body: 'Every asset page has its sizes and formats. Drafts never download.', since: 1 },
-  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: tourAsset, title: 'Comment on the spot', body: 'Click the asset to comment. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'download', target: '[data-dl]', before: tourAsset, title: 'Download the right file', body: 'Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download.', since: 1 },
+  { id: 'views', target: '.ap-views', before: tourDeck, title: 'See it your way', body: 'Page by page, all pages at once, or as a booklet. The view you are in is filled.', since: 2, major: false },
+  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: tourAsset, title: 'Comment on the spot', body: 'Click the asset to comment on that spot. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'comments', target: '.rv-tab, .rv-ptabs', before: tourAsset, title: 'Comments and conversation', body: 'Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu.', since: 2 },
+  { id: 'order', target: '[data-thumbs]', before: tourDeck, title: 'Reorder a deck', body: 'Drag the slide thumbnails, or the slides in All slides, to change the order. The changes go with the feedback.', since: 2, major: false },
   { id: 'collections', target: '[data-y-id="collections"]', title: 'Keep your favourites', body: 'Save the assets you use most in a collection.', since: 1 },
   { id: 'upload', target: '.y-sb-action', roles: ['contributor'], title: 'Add new assets', body: 'Upload here. A Brand admin approves them before anyone sees them.', since: 1 },
   { id: 'manage', target: '[data-y-id="manage"]', roles: ['admin'], title: 'Approve uploads', body: 'New uploads and review rounds wait here for your approval.', since: 1 },
