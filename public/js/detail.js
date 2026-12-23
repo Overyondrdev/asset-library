@@ -146,7 +146,9 @@ export async function assetView(main, id) {
     notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
     render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
   };
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, { onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, {
+    // The export carries a deck's slide order and its change log (src/deckorder.js).
+    slideOrder: a.type === 'deck' ? (versionId) => api(`assets/${a.id}/order?version=${encodeURIComponent(versionId || '')}`).catch(() => null) : null, onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
   // Show comments / Hide comments: every place that opens them also closes them (owner, 23 Dec 2026).
   $('[data-show-comments]', root)?.addEventListener('click', () => rv && (rv.commentsOpen() ? rv.closeComments() : rv.openComments()));
   // "Read more" only when the two-line summary is actually cut off.
@@ -171,10 +173,17 @@ export async function assetView(main, id) {
       if (host) host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
       setHash(k ? `#${unit}-${k}` : '');
     };
-    const all = () => {
+    const all = async () => {
       pressed('all'); setHash(deck ? '#all-slides' : '#all-pages');
       const portrait = !!(tiles[0].width && tiles[0].height && tiles[0].height > tiles[0].width);
-      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
+      // Decks: the review's slide order and its log (src/deckorder.js); if it can't be read, the original order.
+      let order = null;
+      if (deck) {
+        const path = `assets/${a.id}/order?version=${encodeURIComponent(a.current_version_id || '')}`;
+        const st = await api(path).catch(() => null);
+        if (st) order = { state: st, change: (body) => api(`assets/${a.id}/order`, { method: 'POST', body: { version: st.version, ...body } }) };
+      }
+      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, order, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
     };
     const book = () => {
       pressed('book');

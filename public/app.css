@@ -1428,3 +1428,21 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
   .ap-view { flex: 1 0 auto; padding: 6px 10px; font-size: 13px; gap: 6px; white-space: nowrap; justify-content: center; }
   .ap-view .i { width: 16px; height: 16px; }
 }
+
+/* Slide order during a deck's review (owner, 23 Dec 2026): All slides shows the review's order; Change order to drag or
+   move slides; the change log */
+.sl-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 12px; }
+.sl-bar .sl-help { margin: 0; }
+.sl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sl-log { margin: 0 0 14px; padding: 10px 14px; list-style: none; max-height: 180px; overflow: auto; border: 1px solid var(--mist); border-radius: 12px; background: var(--paper); font-size: 13.5px; }
+.sl-log li { margin: 3px 0; }
+.sl-log time { margin-left: 8px; color: var(--sub); font-size: 12.5px; }
+.sl-item { position: relative; list-style: none; border-radius: var(--r-sm); }
+.sl-orig { font-size: 12px; color: var(--sub); }
+.sl-grid.is-editing .sl-item { cursor: grab; }
+.sl-grid.is-editing .sl-tile { cursor: grab; }
+.sl-grid.is-editing .sl-tile img { box-shadow: 0 0 0 1px var(--stone); }
+.sl-item.is-dragging { opacity: .4; }
+.sl-item.is-over .sl-tile img { border-color: var(--forest); box-shadow: 0 0 0 3px var(--lichen), 0 0 0 4px var(--forest); }
+.sl-move { display: flex; gap: 6px; margin-top: 4px; }
+.sl-move .btn { min-width: 40px; padding: 0 10px; }

@@ -59,6 +59,14 @@ function counts(items) {
   return { status: by(statusLabel), kind: by(kindLabel), open: items.filter(isOpen).length, agreedByMe: items.filter((it) => (it.reactions || {}).mine > 0).length };
 }
 
+/** The slide order changes made during the review (src/deckorder.js), in words. */
+export function orderLine(e, unit = 'slide') {
+  if (e.action === 'reset') return `${e.by || 'Someone'} reset the order to the original`;
+  return `${e.by || 'Someone'} moved ${unit} ${e.slide} from position ${e.from} to ${e.to}`;
+}
+const stamp = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : d.toISOString().replace('T', ' ').slice(0, 16) + ' UTC'; };
+const hasOrder = (o) => !!(o && Array.isArray(o.order) && (o.changed || (o.log && o.log.length)));
+
 function scopeText({ scope, status }) {
   return `${scope === 'agreed' ? 'Only the feedback you agreed with' : 'All feedback'}${status === 'open' ? ', open comments only' : ', every status'}`;
 }
@@ -101,6 +109,16 @@ function votesText(r = {}) {
   return parts.join(' · ') || 'No votes';
 }
 
+/** The person report's Slide order section: the order proposed in the review, then every change. */
+function orderHtml(o, unit) {
+  const u = unit.toLowerCase();
+  const moved = o.order.filter((k, i) => k !== i + 1).length;
+  return `<section id="slide-order"><h2>Slide order</h2>
+<p>${o.changed ? `The order was changed during the review: ${moved} of ${o.order.length} ${u}s are in a new place. Numbers in this report are the original ${u} numbers.` : `The order was changed during the review and then put back to the original.`}</p>
+${o.changed ? `<ol class="order">${o.order.map((k, i) => `<li>${esc(unit)} ${k}${k !== i + 1 ? ' <b>· moved</b>' : ''}</li>`).join('')}</ol>` : ''}
+<h3>Changes, in order</h3><ol class="replies">${(o.log || []).map((e) => `<li>${esc(orderLine(e, u))} <span class="muted">${esc(stamp(e.at))}</span></li>`).join('')}</ol></section>`;
+}
+
 export function humanReport(ctx) {
   const { asset, url, version, items, threads = new Map(), numbers, pages = [], by = '', now = new Date().toISOString() } = ctx;
   const unit = unitOf(asset);
@@ -116,7 +134,7 @@ body{font:15px/1.5 -apple-system,"Segoe UI",Inter,Arial,sans-serif;color:#1e1e1e
 main{max-width:980px;margin:0 auto;padding:32px 20px 64px}
 h1{font-size:30px;margin:0 0 4px}h2{font-size:22px;margin:40px 0 12px;padding-top:12px;border-top:2px solid #1e1e1e}h3{font-size:16px;margin:0}
 .muted{color:#5b5b52}.sum{display:flex;flex-wrap:wrap;gap:24px;margin:16px 0}.sum ul{margin:4px 0;padding-left:18px}
-.toc{columns:2;padding-left:18px}.toc-h{border:0;margin-top:24px}.page{position:relative;margin:8px 0 16px;border:1px solid #d8d8cc;border-radius:8px;overflow:hidden;background:#fff}
+.toc{columns:2;padding-left:18px}.order{columns:3;padding-left:22px}.toc-h{border:0;margin-top:24px}.page{position:relative;margin:8px 0 16px;border:1px solid #d8d8cc;border-radius:8px;overflow:hidden;background:#fff}
 .page img{display:block;width:100%;height:auto}.pin{position:absolute;transform:translate(-50%,-50%);min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#1e1e1e;color:#fff;font:700 12px/24px Arial,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff}
 .pin.done{background:#6b7363}.box{position:absolute;border:2px solid #1e1e1e;border-radius:3px;background:rgba(218,255,107,.25)}
 .c{border:1px solid #d8d8cc;border-radius:10px;padding:14px 16px;margin:12px 0;background:#fff;break-inside:avoid}
@@ -131,7 +149,8 @@ ${markerRules(items)}
 <p class="muted">${esc(version ? `Version ${version.version}${version.note ? `: ${version.note}` : ''}` : '')} · ${esc(scopeText(ctx))} · exported ${esc(day(now))}${by ? ` by ${esc(by)}` : ''}${url ? ` · <a href="${esc(url)}">open in the Asset Library</a>` : ''}</p>
 <div class="sum"><div><b>${items.length}</b> comments, <b>${c.open}</b> open${c.agreedByMe ? `, <b>${c.agreedByMe}</b> you agreed with` : ''}</div><div>By status<ul>${statusRows}</ul></div><div>By kind<ul>${kindRows}</ul></div></div>
 <p class="muted">Numbers match the comment numbers in the Asset Library. Each ${unit.toLowerCase()} shows where its comments were left; dark markers are open, grey ones resolved or closed.</p>
-<h2 class="toc-h">Contents</h2><ul class="toc">${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
+<h2 class="toc-h">Contents</h2><ul class="toc">${hasOrder(ctx.slideOrder) ? '<li><a href="#slide-order">Slide order</a></li>' : ''}${groups.map(([k, list]) => `<li><a href="#${anchorId(k)}">${esc(label(k))}</a> (${list.length})</li>`).join('')}</ul>
+${hasOrder(ctx.slideOrder) ? orderHtml(ctx.slideOrder, unit) : ''}
 ${groups.map(([k, list]) => `<section id="${anchorId(k)}"><h2>${esc(label(k))}</h2>
 ${k && pages[k - 1] && pages[k - 1].image ? `<div class="page"><img src="${pages[k - 1].image}" alt="${esc(label(k))}">${markers(list, numbers)}</div>` : ''}
 ${list.map((it) => `<article class="c"><header><span class="n">#${esc(numbers.get(it.id) || '')}</span><h3>${esc(it.author_name || 'A colleague')}</h3><span class="muted">${esc(day(it.created_at))}</span>
@@ -193,8 +212,18 @@ export function agentReport(ctx) {
     '5. Keep the Yondr brand: its fonts, colours, layout and voice. Never invent statistics, quotes or sources; if a comment needs a fact that is not here, ask.',
     '6. When you are done, report back per comment number: done, done differently (and why), or not done (and why).',
     '',
-    `## Changes, ${u} by ${u}`,
   ];
+  const o = ctx.slideOrder;
+  if (hasOrder(o)) {
+    lines.push('## Slide order', '');
+    if (o.changed) {
+      lines.push(`The reviewers changed the order. Put the ${u}s in this order (original ${u} numbers, first to last):`, '',
+        o.order.map((k, i) => `${i + 1}. ${unit} ${k}${k !== i + 1 ? ' (moved)' : ''}`).join('\n'), '',
+        `All ${u} numbers below, and in the comments, are the original ones.`, '');
+    } else lines.push('The order was changed during the review and then reset: keep the original order.', '');
+    lines.push('Changes, in order:', ...(o.log || []).map((e) => `- ${stamp(e.at)}: ${orderLine(e, u)}`), '');
+  }
+  lines.push(`## Changes, ${u} by ${u}`);
   for (const [k, list] of groups) {
     lines.push('', `### ${label(k)}`);
     for (const it of list) {
@@ -212,7 +241,7 @@ export function agentReport(ctx) {
     }
   }
   lines.push('', '## The same, as JSON', '', 'Coordinates are fractions of the page (0 to 1). `open: false` means context only.', '', '```json',
-    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, comments: records }, null, 2),
+    JSON.stringify({ asset: { id: asset.id, title: asset.title, type: asset.type || null, url: url || null }, version: version ? { id: version.id, number: version.version, note: version.note || null } : null, scope: { feedback: ctx.scope || 'all', status: ctx.status || 'all' }, exported: now, ...(hasOrder(o) ? { slide_order: { changed: !!o.changed, order: o.order, log: (o.log || []).map((e) => ({ at: e.at, by: e.by || null, action: e.action, slide: e.slide, from: e.from, to: e.to })) } } : {}), comments: records }, null, 2),
     '```', '');
   return lines.join('\n');
 }

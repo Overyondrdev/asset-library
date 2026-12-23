@@ -87,7 +87,7 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  */
 // start: how the viewer opens (owner, 23 Dec 2026: in review, viewing and commenting lead; once published, viewing,
 // downloading and the rules lead and comments step back). { panel, tool, markup }; a ?comment= link always opens the panel.
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {} } = {}) {
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {}, slideOrder = null } = {}) {
   const a = d.asset;
   // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
   const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
@@ -863,9 +863,13 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       dlg.querySelector('[data-ex-n="all"]').textContent = `(${count('all', st)})`;
       dlg.querySelector('[data-ex-n="agreed"]').textContent = `(${count('agreed', st)})`;
       const n = count(val('ex-scope'), st);
-      sum.textContent = n ? `${plural(n, 'comment')} will be in the report.` : 'No comments match: choose another option.';
-      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n; });
+      const moves = orderState && orderState.log ? orderState.log.length : 0;
+      sum.textContent = n ? `${plural(n, 'comment')}${moves ? ` and ${plural(moves, 'slide order change')}` : ''} will be in the report.` : moves ? `No comments match; the report will have the ${plural(moves, 'slide order change')}.` : 'No comments match: choose another option.';
+      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n && !moves; });
     };
+    // A deck's slide order and its change log (fetched once for the version shown).
+    let orderState = null;
+    if (slideOrder) slideOrder(v.id).then((o) => { orderState = o; refresh(); });
     dlg.addEventListener('change', refresh);
     refresh();
     dlg.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', async () => {
@@ -889,7 +893,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
             if (pg && pg.src) pages[k - 1].image = await pictureOf(pg.src).catch(() => null);
           }
         }
-        const ctx = { asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
+        // A deck's slide order and its change log go with the feedback (owner, 23 Dec 2026).
+        const order = orderState || (slideOrder ? await slideOrder(v.id) : null);
+        const ctx = { slideOrder: order, asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
           items: list, threads, numbers: S.numbers, pages, scope, status, by: (S.me && S.me.name) || '', now: new Date().toISOString() };
         const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
         const stamp = new Date().toISOString().slice(0, 10);

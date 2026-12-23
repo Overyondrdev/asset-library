@@ -618,6 +618,17 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
   one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
   (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
   the rules, with rights and details under the viewer.
+- **Slide order during a deck's review** (owner, 23 Dec 2026: *"see the slides in their order and adjust the order. The
+  system needs to keep a log of the changes … exportable with any feedback"*): a deck's **All slides** shows the slides in
+  the review's order (original slide numbers kept, so comments stay on the right slide; "Slide 8" under a slide that
+  moved). **Change order**: drag a slide onto another's place, or its ← / → buttons (keyboard); **Reset to the original**;
+  **Change log** lists every change (who, what, when). One order per version, shared by everyone reviewing; while the
+  deck is in review anyone who can see it may change it, once published Brand admins and owners only; a change made
+  from an older view answers 409 with the latest. Both feedback reports carry it: the person report's **Slide order**
+  section (the order and every change) and the agent report's instruction to put the slides in that order, the log, and
+  `slide_order` in its JSON. The stored files never change, and the page-by-page viewer keeps the original order. Data:
+  `deck_orders` and the append-only `deck_order_log` (`src/deckorder.js`, `GET/POST /api/assets/:id/order`; audited
+  `asset.slide_order`; SCHEMA_VERSION 8). Names in the log come from the people directory (or the address's name part).
 - **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
   clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
   file do you need?** and lists them by purpose, each with what it's for (the page's rules carry the don'ts; the panel's

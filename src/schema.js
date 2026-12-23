@@ -13,7 +13,7 @@ import { TOUR_TABLE } from './tour.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 7; // 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 8; // 8: slide order during a deck's review and its log (23 Dec 2026); 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -367,6 +367,25 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS user_collection_items_email ON user_collection_items(email)`,
   // The tour: which version each person has seen (src/tour.js, handbook 13 "Tours").
   TOUR_TABLE,
+  // Slide order during a deck's review and its change log (src/deckorder.js; owner, 23 Dec 2026). Append-only log.
+  `CREATE TABLE IF NOT EXISTS deck_orders (
+    asset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    slide_order TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (asset_id, version_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS deck_order_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}'
+  )`,
+  `CREATE INDEX IF NOT EXISTS deck_order_log_asset ON deck_order_log(asset_id, version_id, id)`,
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.

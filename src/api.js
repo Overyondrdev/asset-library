@@ -1,6 +1,7 @@
 // The JSON API under /api/* (every route needs a signed-in person; state changes also pass the CSRF rule in
 // ./http.js). Roles are checked inside each module.
 import * as A from './assets.js';
+import { changeOrder, getOrder } from './deckorder.js';
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, json, readJson } from './http.js';
 import * as G from './guidelines.js';
@@ -110,6 +111,9 @@ export async function handleApi(request, env, ctx, route, user) {
       if (seg.length === 2 && method === 'PATCH') return json(await A.updateAsset(env, user, id, await body()));
       if (seg[2] === 'status' && method === 'POST') return json(await A.changeStatus(env, user, id, await body(), ctx));
       if (seg[2] === 'render' && method === 'GET') return await render(request, env, user, id, ctx);
+      // Slide order during a deck's review and its log (src/deckorder.js).
+      if (seg[2] === 'order' && seg.length === 3 && method === 'GET') return json(await getOrder(env, user, id, new URL(request.url).searchParams.get('version')));
+      if (seg[2] === 'order' && seg.length === 3 && method === 'POST') return json(await changeOrder(env, user, id, await body()));
       if (seg[2] === 'guidelines' && seg.length === 3 && method === 'GET') return json(await G.guidelinesFor(env, user, id));
       if (seg[2] === 'versions' && seg.length === 3 && method === 'POST') return json(await A.newVersion(env, user, id, await body()), 201);
       if (seg[2] === 'versions' && seg[4] === 'restore' && method === 'POST') return json(await A.restoreVersion(env, user, id, seg[3]));

@@ -64,3 +64,23 @@ test('itemRecord: page items for flyers, slides for decks', () => {
   assert.equal(itemRecord(items[0], { numbers, unit: 'Page' }).page, 2);
   assert.equal(itemRecord(items[0], { numbers, unit: 'Slide' }).slide, 2);
 });
+
+test('a deck\'s slide order and its change log go into both reports', async () => {
+  const slideOrder = { changed: true, order: [1, 3, 2], log: [{ at: '2026-12-23T10:00:00Z', by: 'Bea Brand-admin', action: 'move', slide: 3, from: 3, to: 2 }] };
+  const c = ctx({ slideOrder, pages: [{ label: 'Slide 1' }, { label: 'Slide 2' }, { label: 'Slide 3' }] });
+  const h = humanReport(c);
+  assert.ok(h.includes('id="slide-order"') && h.includes('Bea Brand-admin moved slide 3 from position 3 to 2') && h.includes('2026-12-23 10:00 UTC'));
+  assert.ok(h.includes('Slide 3 <b>· moved</b>'));
+  const md = agentReport(c);
+  assert.match(md, /## Slide order[\s\S]*1\. Slide 1\n2\. Slide 3 \(moved\)\n3\. Slide 2 \(moved\)/);
+  assert.match(md, /- 2026-12-23 10:00 UTC: Bea Brand-admin moved slide 3 from position 3 to 2/);
+  const json = JSON.parse(md.slice(md.indexOf('```json') + 7, md.lastIndexOf('```')));
+  assert.deepEqual(json.slide_order.order, [1, 3, 2]);
+  assert.equal(json.slide_order.log[0].by, 'Bea Brand-admin');
+  // A reset keeps the log and says to keep the original order.
+  const reset = agentReport(ctx({ slideOrder: { changed: false, order: [1, 2, 3], log: [...slideOrder.log, { at: '2026-12-23T11:00:00Z', by: 'Cy S.', action: 'reset' }] } }));
+  assert.match(reset, /reset: keep the original order/);
+  assert.match(reset, /Cy S\. reset the order to the original/);
+  // No order changes: no section.
+  assert.ok(!agentReport(ctx({ slideOrder: { changed: false, order: [1, 2, 3], log: [] } })).includes('## Slide order'));
+});
