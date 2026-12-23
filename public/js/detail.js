@@ -587,11 +587,32 @@ function downloadPanel(el, d) {
     if (!box) return;
     const btn = $('[data-download]', el); const label = $('[data-dllabel]', el);
     const alt = altOf(s.fmt);
-    if (alt) { render(box, html`<b>${alt.label}</b><br />${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`); label.textContent = `Download ${fmtLabel(alt.type)}`; btn.disabled = false; return; }
+    // A file as it is: one line (format and size), the full specs behind "Specs" (owner, 23 Dec 2026: "the PDF box should
+    // be the specs of the file which are expandable so that it doesn't take up too much space").
+    const specs = (fmt, size, rows) => {
+      render(box, html`<details class="dl-specs" data-specs ${s.specsOpen ? 'open' : ''}><summary><b>${fmt}</b> · ${fmtBytes(size)}<span class="dl-specs-t">Specs</span></summary>
+        <dl class="kv dl-specs-kv">${rows.filter((r) => r[1]).map(([k, val]) => html`<dt>${k}</dt><dd>${val}</dd>`)}</dl></details>`);
+      $('[data-specs]', box).addEventListener('toggle', (e) => { s.specsOpen = e.currentTarget.open; });
+    };
+    if (alt) {
+      specs(fmtLabel(alt.type), alt.size, [['File', alt.label], ['Format', fmtLabel(alt.type)], ['Details', alt.meta && alt.meta.note], ['File size', fmtBytes(alt.size)], ['File name', alt.name]]);
+      label.textContent = `Download ${fmtLabel(alt.type)}`; btn.disabled = false; return;
+    }
     if (s.fmt === 'original' || s.fmt === 'svg' || kind === 'file') {
       if (!v) { render(box, html`Nothing to download yet.`); btn.disabled = true; label.textContent = 'Download'; return; }
       const f = s.fmt === 'svg' ? 'SVG' : fmtLabel(v.original_type);
-      render(box, html`<b>${f}</b> · ${s.fmt === 'svg' ? 'vector, any size' : v.width ? `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px` : 'original file'} · ${fmtBytes(v.original_size)}`);
+      const px = v.width ? `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px` : '';
+      const pages = (d.pages || []).length;
+      specs(f, v.original_size, [
+        ['File', (a.meta && a.meta.original_label) || 'Original'],
+        ['Format', s.fmt === 'svg' ? 'SVG (vector, any size)' : f],
+        ['Pages', pages > 1 ? String(pages) : ''],
+        ['Size', (a.meta && a.meta.format) || ''],
+        [pages > 1 ? 'Page images' : 'Pixels', s.fmt === 'svg' ? '' : px],
+        ['File size', fmtBytes(v.original_size)],
+        ['File name', v.original_name],
+        ['Version', `v${v.version}`],
+      ]);
       label.textContent = `Download ${f}`; btn.disabled = false; return;
     }
     const p = params();

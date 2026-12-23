@@ -1365,3 +1365,15 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 /* All pages for brochures: portrait tiles */
 .sl-grid.is-portrait { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
 .sl-grid.is-portrait .sl-tile img { aspect-ratio: 528 / 816; object-fit: contain; }
+/* The chosen file's specs, folded (owner, 23 Dec 2026) */
+.summary:has(> .dl-specs) { padding: 0; background: none; }
+.dl-specs { border: 1px solid var(--stone); border-radius: 12px; background: var(--paper); }
+.dl-specs > summary { display: flex; align-items: baseline; gap: 6px; padding: 10px 14px; cursor: pointer; list-style: none; font-size: 14px; }
+.dl-specs > summary::-webkit-details-marker { display: none; }
+.dl-specs > summary b { font-size: 14px; }
+.dl-specs-t { margin-left: auto; font-size: 13px; color: var(--sub); text-decoration: underline; text-underline-offset: 2px; }
+.dl-specs-t::after { content: " ▾"; text-decoration: none; display: inline-block; margin-left: 2px; }
+.dl-specs[open] .dl-specs-t::after { content: " ▴"; }
+.dl-specs > summary:focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; border-radius: 12px; }
+.dl-specs-kv { margin: 0; padding: 4px 14px 12px; font-size: 13px; }
+.dl-specs-kv dd { overflow-wrap: anywhere; }
