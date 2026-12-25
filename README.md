@@ -877,6 +877,13 @@ Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP rule
 staging guard rails), `npm test` (Worker end-to-end, render rules, TIFF decoder against libtiff-written files, importer
 helpers, notifications and the review setting, the staging twin), `npm run deploy:dry`.
 
+**One class, one layout** (owner's screenshot, 25 Dec 2026: an open comment's name, text, spot and Agree buttons were
+squeezed side by side because the Conversation tab had reused the class `.rv-msg` with another layout further down
+`app.css`): `npm run check` fails when a bare class selector gets two different `display` values in the same stylesheet
+and @media context (`scripts/css-conflicts.mjs`, `test/css-conflicts.test.js`); give a new component its own class or
+scope the rule (`.notes > .note`). The staging test *an open comment reads top to bottom* (`e2e/review.spec.mjs`, at
+1000, 1440 and 375 px) checks the open comment's parts stack at full width, then runs the shared layout check.
+
 ## Staging
 
 **https://staging-assets.overyondrdev.com** is the staging twin: Worker `yondr-asset-library-staging` (`env.staging` in

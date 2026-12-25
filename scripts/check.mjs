@@ -109,6 +109,17 @@ for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 
+// 9. One class, two layouts (owner's screenshot, 25 Dec 2026: a reused class name laid the comment thread out side by
+//    side): a bare class selector may not get two different `display` values in the same stylesheet and @media context.
+{
+  const { layoutConflicts } = await import('./css-conflicts.mjs');
+  for (const f of ['public/app.css']) {
+    for (const c of layoutConflicts(readFileSync(f, 'utf8'))) {
+      problems.push(`${f}:${c.second.line}: ${c.cls} is already "display: ${c.first.display}" at line ${c.first.line}${c.ctx ? ` (${c.ctx})` : ''}; this makes it "${c.second.display}" everywhere. Give the new component its own class, or scope the rule (e.g. ".parent > ${c.cls}").`);
+    }
+  }
+}
+
 // 7. Secrets in tracked files (API keys, tokens, webhook URLs, private keys): scripts/secret-scan.mjs, also run alone.
 problems.push(...scanRepo(ROOT).problems);
 

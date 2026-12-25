@@ -1232,11 +1232,13 @@ dialog.booklet .icon-btn { background: #2a2a26; border: 1px solid #3a3a36; color
 dialog.booklet .icon-btn:hover { background: #3a3a36; }
 /* Notifications (the bell; the email rule, handbook 06) */
 .notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.note { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--stone); border-radius: 12px; background: var(--white); min-width: 0; overflow-wrap: anywhere; }
-.note a { color: var(--forest); text-decoration: none; }
-.note a:hover, .note a:focus-visible { text-decoration: underline; }
-.note.is-unread { border-color: var(--forest); }
-.note .y-chip { justify-self: start; }
+/* Notifications: scoped to the list. As a bare .note this rule once turned the amber warning notes (Contains students,
+   owners only) white; scripts/check.mjs now fails on one class given two different layouts. */
+.notes > .note { display: grid; gap: 2px; margin: 0; padding: 12px 14px; border: 1px solid var(--stone); border-radius: 12px; background: var(--white); color: inherit; font-size: inherit; min-width: 0; overflow-wrap: anywhere; }
+.notes > .note a { color: var(--forest); text-decoration: none; }
+.notes > .note a:hover, .notes > .note a:focus-visible { text-decoration: underline; }
+.notes > .note.is-unread { border-color: var(--forest); }
+.notes > .note .y-chip { justify-self: start; }
 /* Your profile (/me): Email settings in place under who you are (public/js/notifications.js emailSettingsPanel). */
 .me-email { margin: 0 0 28px; max-width: 720px; }
 .me-email > .muted { margin: 4px 0 12px; }
@@ -1293,7 +1295,7 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .ap-stage.is-ready .ap-pill { background: var(--forest); color: var(--lichen); }
 .ap-stage.is-review .ap-pill { background: var(--lichen); color: var(--forest); }
 .ap-stage-acts { display: inline-flex; gap: 6px; margin-left: auto; }
-.ap-family, .ap-views { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; }
+.ap-family { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 10px 0 0; }
 .ap-views { margin: 0 0 10px; }
 .ap-views-h { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--sub); margin-right: 4px; }
 .ap-view { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 14px; border: 1px solid var(--stone); border-radius: 999px; background: var(--paper); color: var(--forest); font: inherit; font-size: 14px; cursor: pointer; }
@@ -1308,7 +1310,6 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .ap-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 16px; align-items: start; }
 .ap-more > .card { margin: 0; }
 .ap-rules .h3 { margin-bottom: 6px; }
-.ap-rules-h { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 14px 0 6px; }
 .ap-rules-h.do .i { color: var(--ok); } .ap-rules-h.dont .i { color: var(--danger); }
 .ap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; }
 .ap-list li { display: flex; gap: 8px; align-items: flex-start; }
@@ -1349,7 +1350,7 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .ap-desc.is-open .lead { display: block; -webkit-line-clamp: unset; }
 .ap-desc .linkish { margin-top: 2px; }
 /* The view switch: one segmented control; the one being viewed is filled */
-.ap-views { display: inline-flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--stone); border-radius: 999px; padding: 3px; background: var(--paper); margin: 0 0 10px; }
+.ap-views { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0; border: 1px solid var(--stone); border-radius: 999px; padding: 3px; background: var(--paper); margin: 0 0 10px; }
 .ap-view { border: 0; min-height: 38px; background: transparent; }
 .ap-view:hover { background: var(--mist); }
 .ap-view[aria-pressed="true"] { background: var(--forest); color: var(--lichen); font-weight: 600; }
@@ -1391,10 +1392,10 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .rv-tab { display: none; position: fixed; right: 0; top: 50%; z-index: 60; flex-direction: column; align-items: center; gap: 10px;
   padding: 16px 11px 18px; border: 0; border-radius: 14px 0 0 14px; background: #1c300b; color: #daff6b; cursor: pointer; font: inherit;
   box-shadow: 0 0 0 2px #f4f9d1, 0 0 0 3.5px rgb(18 33 10 / .35), -10px 14px 34px -8px rgb(0 0 0 / .5);
-  transform: translate(4px, -50%); transition: transform .25s cubic-bezier(.2, .7, .2, 1), padding .25s; }
+  transform: translate(0, -50%); transition: padding .25s cubic-bezier(.2, .7, .2, 1); } /* fully on screen (layout check: nothing past the edge) */
 .rv:not(.panel-open) .rv-tab { display: flex; }
 .rv.is-full .rv-tab { z-index: 90; }
-.rv-tab:hover, .rv-tab:focus-visible { transform: translate(0, -50%); padding-right: 13px; }
+.rv-tab:hover, .rv-tab:focus-visible { padding-right: 15px; }
 .rv-tab:focus-visible { outline: 2px solid #daff6b; outline-offset: 2px; }
 .rv-tab svg { width: 18px; height: 18px; }
 .rv-tab-l { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: 700; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
@@ -1485,10 +1486,12 @@ dialog.slides-all .sl { display: flex; flex-direction: column; gap: 10px; paddin
 .rv-conv { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .rv-conv-help { margin: 4px 0 8px; }
 .rv-conv-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; padding: 4px 2px 8px; }
-.rv-msg { display: flex; gap: 10px; align-items: flex-start; }
-.rv-msg-b { min-width: 0; }
-.rv-msg-h { margin: 0 0 2px; font-size: 13.5px; }
-.rv-msg-t { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }
+/* Conversation messages: their own names (rv-cmsg*). Reusing .rv-msg here once laid the comment thread out side by side
+   (owner's screenshot, 25 Dec 2026); scripts/check.mjs now fails on one class given two different layouts. */
+.rv-cmsg { display: flex; gap: 10px; align-items: flex-start; }
+.rv-cmsg-b { min-width: 0; }
+.rv-cmsg-h { margin: 0 0 2px; font-size: 13.5px; }
+.rv-cmsg-t { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; }
 .rv-conv-form { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--mist); }
 .rv-conv-form textarea { resize: vertical; min-height: 64px; }
 .rv-conv-acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

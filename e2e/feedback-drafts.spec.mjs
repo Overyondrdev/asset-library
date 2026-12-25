@@ -28,7 +28,9 @@ for (const width of [1280, 375]) {
     await expectCleanLayout(page, `Flyers at ${width}px`);
     await tile.click();
     await expect(page.getByRole('heading', { level: 1, name: DRAFT.title })).toBeVisible();
-    await expect(page.locator('[data-feedback-draft]')).toContainText('Draft for review: click anywhere on the design to comment on that spot.');
+    // The stage line of the asset page by stage (#56): In review, comment on the spot, downloads once published.
+    await expect(page.locator('[data-feedback-draft]')).toContainText('In review');
+    await expect(page.locator('[data-feedback-draft]')).toContainText('Click the spot on the design your comment is about.');
     // Both pages, one at a time in the review viewer (README "Asset review").
     await expect(page.locator('[data-review] .rv-img')).toHaveCount(1);
     await expect(page.locator('[data-review] .rv-pg')).toHaveText('Page 1 / 2');

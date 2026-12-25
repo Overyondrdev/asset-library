@@ -68,7 +68,10 @@ const round = (page) => page.locator('[data-rv-strip]');
 const marker = (page, id) => page.locator(`[data-mk="${id}"]`);
 const card = (page, id) => panel(page).locator(`[data-card="${id}"]`);
 const heading = (page) => panel(page).locator('#rv-tv-h');
-const ddPick = async (page, key, value, scope = page) => { await scope.locator(`[data-dd-btn="${key}"]`).click(); await scope.locator(`[data-dd-item="${key}"][data-v="${value}"]`).click(); };
+const ddPick = async (page, key, value, scope = page) => {
+  // Comment filters (fpage, ftype, fround, …) sit behind the Filter button since the calmer panel (#61).
+  if (/^f/.test(key) && await page.locator('[data-rv-panel] #rv-fbar').count() && await page.locator('[data-rv-panel] #rv-fbar').isHidden()) await page.locator('[data-rv-panel] [data-filters-toggle]').click();
+  await scope.locator(`[data-dd-btn="${key}"]`).click(); await scope.locator(`[data-dd-item="${key}"][data-v="${value}"]`).click(); };
 async function open(page, query = '', id = DEMO.id) {
   await page.goto(`/a/${id}${query}`);
   await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
@@ -109,6 +112,9 @@ async function noLoops(page, where) {
 async function openFromCard(page, id) {
   if (await heading(page).count()) await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
   if (!(await card(page, id).count())) { await panel(page).getByRole('radio', { name: 'All' }).click(); await ddPick(page, 'fround', 'all', panel(page)); }
+  // Open comments from earlier versions are folded (#65): open the fold when the comment is in it.
+  const fold = panel(page).locator('[data-earlier-toggle]');
+  if (!(await card(page, id).isVisible()) && await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
   await card(page, id).click();
   await expect(heading(page)).toBeVisible();
   await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
@@ -512,7 +518,9 @@ test('bulk and fast triage: the brand team selects several and resolves, assigns
   await panel(page).locator('[data-bulk="done"]').click();
   await expect(page.locator('.toast').last()).toContainText(/Resolved 3 comments/);
   for (const id of chosen) await expect(card(page, id)).toContainText('Resolved');
-  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+  // A group resolve leaves Select by itself (it offers Undo instead); Cancel is only there if it didn't.
+  const cancel = panel(page).locator('[data-bulk-off]');
+  if (await cancel.count()) await cancel.click();
   // Keyboard triage: J opens the next comment, R resolves it, A opens Assign.
   await panel(page).getByRole('radio', { name: 'Open' }).click();
   await page.locator('[data-canvas]').first().focus();
@@ -788,3 +796,29 @@ test('the feedback tool unreachable: the asset still shows, with a calm notice a
   await expect(page.locator('[data-mk]').first()).toBeVisible();
   await page.context().close();
 });
+
+// Owner's screenshot, 25 Dec 2026: a reused class name laid the open comment out side by side (name, text, spot and
+// Agree squeezed into columns). An open comment reads top to bottom: name, text, where, reactions, each the panel's width.
+for (const width of [1000, 1440, 375]) {
+  test(`an open comment reads top to bottom, full width, at ${width}px`, async ({ browser }) => {
+    const page = await pageAs(browser, P.admin, { width });
+    await open(page);
+    if (width < 700) await page.locator('[data-rv-tab], .rv-tab').first().click().catch(() => {});
+    await card(page, ids.headline).click();
+    await expect(heading(page)).toBeVisible();
+    const parts = await panel(page).locator('[data-tv-body] .rv-msg').evaluate((msg) => {
+      const body = msg.getBoundingClientRect();
+      return [...msg.children].filter((c) => c.getBoundingClientRect().height > 0).map((c) => { const r = c.getBoundingClientRect(); return { cls: c.className, left: r.left - body.left, top: r.top, bottom: r.bottom, width: r.width / body.width }; });
+    });
+    expect(parts.length).toBeGreaterThan(2);
+    for (let k = 1; k < parts.length; k++) {
+      expect(parts[k].top, `${parts[k].cls} starts below ${parts[k - 1].cls}`).toBeGreaterThanOrEqual(parts[k - 1].bottom - 1);
+      expect(Math.abs(parts[k].left), `${parts[k].cls} starts at the left edge`).toBeLessThan(2);
+    }
+    const text = parts.find((p) => /rv-msg-text/.test(p.cls));
+    expect(text.width, 'the comment text uses the panel width').toBeGreaterThan(0.9);
+    await expectCleanLayout(page, `open comment at ${width}`, NO_TAB);
+    expect(page.errors).toEqual([]);
+    await page.context().close();
+  });
+}
