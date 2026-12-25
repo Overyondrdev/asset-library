@@ -115,6 +115,8 @@ async function openFromCard(page, id) {
   // Open comments from earlier versions are folded (#65): open the fold when the comment is in it.
   const fold = panel(page).locator('[data-earlier-toggle]');
   if (!(await card(page, id).isVisible()) && await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+  // The list shows 40 at a time: Show more until the comment is there.
+  for (let k = 0; k < 5 && !(await card(page, id).count()) && await panel(page).locator('[data-more-list]').count(); k++) await panel(page).locator('[data-more-list]').click();
   await card(page, id).click();
   await expect(heading(page)).toBeVisible();
   await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
