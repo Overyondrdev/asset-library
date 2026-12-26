@@ -950,6 +950,12 @@ it is skipped with a notice until the repository secret exists. **The one owner 
 https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
 Settings → Secrets and variables → Actions → New repository secret `STAGING_TEST_SESSION_KEY`, paste.
 
+**One end-to-end run at a time** (26 Dec 2026): the feedback tool's staging twin is shared by its own suite and the
+Asset Library's review suite, and a reset by one wiped the other's data mid-run (a different test failed on each run).
+Every run now claims the twin's lock first (`POST /__staging/lock` with a CI key and an `owner`; held → 423, the run
+waits up to 25 minutes) and releases it at the end (`POST /__staging/unlock`; global-setup / global-teardown). A
+crashed run's lock expires by itself after 30 minutes; the lock survives a reset.
+
 ## Deploy
 
 Staging first: `CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=3fac6c19097c5692e17198cffa818085 npm run deploy:staging`,
