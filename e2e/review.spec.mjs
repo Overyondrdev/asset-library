@@ -112,11 +112,15 @@ async function noLoops(page, where) {
 async function openFromCard(page, id) {
   if (await heading(page).count()) await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
   if (!(await card(page, id).count())) { await panel(page).getByRole('radio', { name: 'All' }).click(); await ddPick(page, 'fround', 'all', panel(page)); }
-  // Open comments from earlier versions are folded (#65): open the fold when the comment is in it.
+  // The list redraws a moment after a filter change, so keep looking for a few seconds: open comments from earlier
+  // versions are folded (#65), and the list shows 40 at a time (Show more).
   const fold = panel(page).locator('[data-earlier-toggle]');
-  if (!(await card(page, id).isVisible()) && await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
-  // The list shows 40 at a time: Show more until the comment is there.
-  for (let k = 0; k < 5 && !(await card(page, id).count()) && await panel(page).locator('[data-more-list]').count(); k++) await panel(page).locator('[data-more-list]').click();
+  const more = panel(page).locator('[data-more-list]');
+  for (let k = 0; k < 20 && !(await card(page, id).isVisible()); k++) {
+    if (await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    else if (await more.count()) await more.click();
+    await page.waitForTimeout(250);
+  }
   await card(page, id).click();
   await expect(heading(page)).toBeVisible();
   await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
@@ -358,6 +362,8 @@ test('the round header: one line, details drawer (reviewers, decisions, due date
   await drawer.getByLabel('Due date').dispatchEvent('change');
   await expect(round(page)).toContainText('Due Thu 31 Dec');
   await drawer.getByLabel(/Require these reviewers to approve/).check();
+  // The tick saves in the background: wait for that save before deciding, or the server may not know it yet.
+  await page.waitForLoadState('networkidle');
   await ddPick(page, 'rstate', 'approved', round(page));
   await expect(page.locator('.toast.err')).toContainText(/every named reviewer/);
   await expect(round(page).locator('.rv-state')).toHaveText('In review');
