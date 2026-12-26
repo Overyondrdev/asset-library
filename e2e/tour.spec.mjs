@@ -108,7 +108,8 @@ test('a new step after a version bump comes back once, as a mini tour of that st
   await expect(page.locator('.yt-count')).toHaveText('New · 1 of 1');
   await card(page).getByRole('button', { name: 'Got it', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
-  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(2);
+  // The bump adds one to the portal's tour version (TOUR_VERSION in public/app.js, 2 since 23 Dec 2026).
+  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(3);
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(card(page)).toHaveCount(0);
