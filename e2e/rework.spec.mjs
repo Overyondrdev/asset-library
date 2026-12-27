@@ -31,7 +31,8 @@ test('a viewer sees one download panel with choices that suit the asset, and dow
   // A logo: PNG, 2000 px, transparent by default; colourways; an approved alternate file as a format
   await page.goto(`/a/${LOGO.id}`);
   await expect(panel.locator('[data-summary-line]')).toHaveText(/^PNG · 2,000 × \d[\d,]* px · transparent$/);
-  await expect(panel.getByRole('link', { name: 'Lichen' })).toBeVisible();
+  // Colourways sit with the asset's key facts at the top (asset page by stage, 23 Dec 2026), not in the download panel.
+  await expect(page.getByRole('group', { name: 'Colour' }).getByRole('link', { name: 'Lichen' })).toBeVisible();
   await panel.getByRole('radio', { name: 'Social square' }).click();
   await panel.getByRole('radio', { name: 'Dark Green' }).click();
   await expect(panel.locator('[data-summary-line]')).toHaveText('PNG · 1,080 × 1,080 px · on Dark Green');

@@ -17,6 +17,34 @@ export const CSRF = { 'x-yondr-assets': '1', origin: BASE };
 /** An API client outside any browser (setup, signed-out checks). */
 export const api = () => pwRequest.newContext({ baseURL: BASE, ...proxy });
 
+// One end-to-end run at a time (26 Dec 2026). The review tests keep their comments in the feedback tool's staging twin,
+// which its own suite resets; a reset there (or a second run here) wiped the data mid-run, so a different test failed
+// each time. Every run claims the twin's lock first (waiting while another run holds it) and gives it back after.
+export const FEEDBACK_BASE = BASE.replace('staging-assets', 'staging-feedback');
+export const FEEDBACK_KEY = process.env.FEEDBACK_STAGING_TEST_SESSION_KEY || KEY;
+export const RUN_OWNER = `asset-library ${process.env.GITHUB_RUN_ID || 'local'}-${process.pid}`;
+export async function claimLock({ waitMinutes = 25 } = {}) {
+  const until = Date.now() + waitMinutes * 60_000;
+  for (;;) {
+    const ctx = await pwRequest.newContext({ ...proxy });
+    const res = await ctx.post(`${FEEDBACK_BASE}/__staging/lock`, { headers: { 'x-staging-key': FEEDBACK_KEY }, data: { owner: RUN_OWNER, minutes: 30 } });
+    const body = await res.json().catch(() => ({}));
+    await ctx.dispose();
+    if (res.ok()) return body;
+    // Without a key the feedback twin accepts, the review tests skip themselves; nothing to protect then.
+    if (res.status() === 403 || res.status() === 404) return { skipped: `feedback twin answered ${res.status()}` };
+    if (res.status() !== 423) throw new Error(`lock failed: ${res.status()} ${JSON.stringify(body)}`);
+    if (Date.now() > until) throw new Error(`Staging is busy: ${body.held_by} holds it until ${body.until}.`);
+    console.log(`staging busy (${body.held_by}, until ${body.until}); waiting…`);
+    await new Promise((r) => setTimeout(r, 20_000));
+  }
+}
+export async function releaseLock() {
+  const ctx = await pwRequest.newContext({ ...proxy });
+  await ctx.post(`${FEEDBACK_BASE}/__staging/unlock`, { headers: { 'x-staging-key': FEEDBACK_KEY }, data: { owner: RUN_OWNER } }).catch(() => {});
+  await ctx.dispose();
+}
+
 /** Sign a browser context in as a test person (sets the staging-only test session cookie). */
 export async function signInAs(context, email) {
   await context.clearCookies();

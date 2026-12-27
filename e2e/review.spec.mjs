@@ -110,6 +110,12 @@ async function noLoops(page, where) {
   expect(loops, `infinite animations ${where}`).toEqual([]);
 }
 async function openFromCard(page, id) {
+  // A published asset starts with its comments hidden (asset page by stage, #56): show them first.
+  if (!(await panel(page).isVisible())) {
+    const show = page.getByRole('button', { name: /^Show comments \(.+ open\)$/ });
+    if (await show.count()) await show.first().click();
+    await expect(panel(page)).toBeVisible();
+  }
   if (await heading(page).count()) await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
   if (!(await card(page, id).count())) { await panel(page).getByRole('radio', { name: 'All' }).click(); await ddPick(page, 'fround', 'all', panel(page)); }
   // The list redraws a moment after a filter change, so keep looking for a few seconds: open comments from earlier
@@ -281,7 +287,9 @@ test('fine marks: highlight, arrow and area are about 2 px at 100 % and scale wi
   await expect(heading(page)).toBeVisible();
   const pen = page.locator('.rv-pen').first();
   await expect(pen).toBeVisible();
-  const sw = () => pen.evaluate((el) => parseFloat(getComputedStyle(el).strokeWidth));
+  // The marks are redrawn on hover and selection, so a single read can land mid-redraw: read until there is a number.
+  const read = () => pen.evaluate((el) => parseFloat(getComputedStyle(el).strokeWidth)).catch(() => NaN);
+  const sw = async () => { for (let k = 0; k < 40; k++) { const v = await read(); if (Number.isFinite(v)) return v; await page.waitForTimeout(100); } return NaN; };
   const atFit = await sw();
   expect(atFit).toBeLessThanOrEqual(2);
   expect(atFit).toBeGreaterThanOrEqual(1.25);
@@ -669,7 +677,7 @@ test('phones: a two-row toolbar with every tool; a tapped marker opens the threa
   const h = (await tb.boundingBox()).height;
   expect(h).toBeLessThan(110); // at most two rows
   await shot(page, '10-phone-toolbar');
-  await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).tap();
+  await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).first().tap();
   await expect(panel(page)).toBeVisible();
   await panel(page).getByRole('button', { name: 'Hide comments' }).tap();
   await expect(panel(page)).toBeHidden();
@@ -704,7 +712,7 @@ for (const width of [375, 768, 1280]) {
     await round(page).locator('[data-round-toggle]').click();
     await expectCleanLayout(page, `round drawer at ${width}`, NO_TAB);
     await round(page).locator('[data-round-toggle]').click();
-    if (width < 1000) await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).click();
+    if (width < 1000) await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).first().click();
     await openFromCard(page, ids.headline);
     await expectCleanLayout(page, `thread at ${width}`, NO_TAB);
     await shot(page, `11-layout-thread-${width}`);
@@ -773,7 +781,8 @@ test('Publish as Lee (library owner, not a feedback owner): Bea approves round 3
   await dlg.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(round(page)).toContainText(/Published by Lee L\. on/);
   await expect(round(page).locator('.rv-state')).toHaveText('Published');
-  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
+  // Published: the asset page shows its ready-to-use layout (#56): no commenting tools, comments hidden until shown.
+  await expect(page.getByRole('button', { name: 'Comment (C)' })).toHaveCount(0);
   await openFromCard(page, ids.headline);
   await expect(panel(page)).toContainText('Read-only: this asset was published');
   await round(page).getByRole('button', { name: 'Reopen review…' }).click();
@@ -797,7 +806,13 @@ test('the feedback tool unreachable: the asset still shows, with a calm notice a
   await page.goto(`/a/${DEMO.id}`);
   await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
   await expect(page.locator('[data-rv-notice]')).toContainText('Comments can’t be loaded right now');
-  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
+  // No commenting while comments can't load: the tool is disabled, or not there at all on a published asset, whose
+  // comments start hidden (the test before this one publishes the demo; asset page by stage, #56).
+  const tool = page.getByRole('button', { name: 'Comment (C)' });
+  if (await tool.count()) await expect(tool).toBeDisabled();
+  // A published asset keeps notices out of the way until comments are opened (app.css `.ap-ready`): open them first.
+  const show = page.getByRole('button', { name: /^Show comments \(.+ open\)$/ });
+  if (await show.count()) await show.first().click();
   await page.unroute(`${FEEDBACK}/api/**`);
   await page.locator('[data-rv-notice]').getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('[data-rv-notice]')).toBeHidden();
@@ -812,8 +827,7 @@ for (const width of [1000, 1440, 375]) {
     const page = await pageAs(browser, P.admin, { width });
     await open(page);
     if (width < 700) await page.locator('[data-rv-tab], .rv-tab').first().click().catch(() => {});
-    await card(page, ids.headline).click();
-    await expect(heading(page)).toBeVisible();
+    await openFromCard(page, ids.headline);
     const parts = await panel(page).locator('[data-tv-body] .rv-msg').evaluate((msg) => {
       const body = msg.getBoundingClientRect();
       return [...msg.children].filter((c) => c.getBoundingClientRect().height > 0).map((c) => { const r = c.getBoundingClientRect(); return { cls: c.className, left: r.left - body.left, top: r.top, bottom: r.bottom, width: r.width / body.width }; });
