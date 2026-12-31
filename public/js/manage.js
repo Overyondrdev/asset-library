@@ -11,12 +11,14 @@ const BG_KEYS = Object.keys(BACKGROUNDS);
 
 // ---------- review & manage ----------
 export async function manageView(main) {
-  if (!can('contributor')) { render(main, html`<div class="wrap"><div class="empty section"><h1>Contributors only</h1><p>Ask a Brand admin to make you a Contributor to upload and manage assets.</p></div></div>`); return; }
+  if (!can('reviewer')) { render(main, html`<div class="wrap"><div class="empty section"><h1>Contributors only</h1><p>Ask a Brand admin to make you a Contributor to upload and manage assets.</p></div></div>`); return; }
+  // Reviewers (owner, 31 Dec 2026): everything in review, to open and comment on; nothing to edit or upload here.
+  const reviewerOnly = !can('contributor');
   const [{ assets, collections }] = await Promise.all([api('catalog?scope=manage')]);
   state.collections = collections;
   const p = new URLSearchParams(location.search);
   const ids = (p.get('ids') || '').split(',').filter(Boolean);
-  const f = { status: p.get('status') || (ids.length ? 'all' : can('admin') ? 'review' : 'all'), q: '', ids };
+  const f = { status: p.get('status') || (ids.length ? 'all' : can('admin') || !can('contributor') ? 'review' : 'all'), q: '', ids };
   const sel = new Set();
   const edits = new Map(); // id -> { title, tags }
   const admin = can('admin');
@@ -27,8 +29,8 @@ export async function manageView(main) {
   const editable = (a) => manager || (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft');
   const canArchive = manager;
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>${admin ? 'Review & manage' : 'My uploads'}</h1><p>${admin ? `Approve uploads, fix their details, feature them on home.${manager ? ' Manage opens versions, extra files and archive.' : ''}` : 'Your drafts and submissions. A Brand admin approves them.'}</p></div>
-      <a class="btn" href="/upload" data-link>${ICON.upload} Upload</a></div>
+    <div class="page-head"><div><h1>${admin ? 'Review & manage' : reviewerOnly ? 'In review' : 'My uploads'}</h1>${reviewerOnly ? html`<p>Assets waiting for a Brand admin’s approval. They aren’t live: only reviewers, contributors and Brand admins can see them, and nobody can download them until they’re published. Open one to comment on it.</p>` : html`<p>${admin ? `Approve uploads, fix their details, feature them on home.${manager ? ' Manage opens versions, extra files and archive.' : ''}` : 'Your drafts and submissions, and everything waiting for review. A Brand admin approves them.'}</p>`}</div>
+      ${reviewerOnly ? '' : html`<a class="btn" href="/upload" data-link>${ICON.upload} Upload</a>`}</div>
     ${hooks.usageBanner ? hooks.usageBanner() : ''}
     <div data-batch></div>
     <div class="toolbar">
@@ -352,15 +354,15 @@ export async function peopleView(main) {
   // Owners decide who has admin access (the Worker enforces it, src/library.js setRole). Brand admins see every role
   // read-only and can only give or remove Contributor.
   const roleCell = (p) => p.source === 'secret' ? html`<span class="pill dark">Owner</span> <span class="small muted">(set in the Worker secret)</span>`
-    : !owner ? html`<span class="pill ${p.role === 'contributor' ? '' : 'dark'}" data-role-ro>${ROLE_LABEL[p.role]}</span>`
-      : html`<label class="sr" for="r-${p.email}">Role for ${p.email}</label><select id="r-${p.email}" class="input" data-role="${p.email}">${['contributor', 'admin', 'owner'].map((r) => html`<option value="${r}" ${p.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select>`;
-  const removable = (p) => p.source !== 'secret' && (owner || p.role === 'contributor');
+    : !owner ? html`<span class="pill ${p.role === 'contributor' || p.role === 'reviewer' ? '' : 'dark'}" data-role-ro>${ROLE_LABEL[p.role]}</span>`
+      : html`<label class="sr" for="r-${p.email}">Role for ${p.email}</label><select id="r-${p.email}" class="input" data-role="${p.email}">${['reviewer', 'contributor', 'admin', 'owner'].map((r) => html`<option value="${r}" ${p.role === r ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`)}</select>`;
+  const removable = (p) => p.source !== 'secret' && (owner || p.role === 'contributor' || p.role === 'reviewer');
   render(main, html`<div class="wrap" data-view-root><div class="page-head"><div><h1>People &amp; roles</h1><p>Everyone at Yondr can browse and download (Viewer). Give colleagues more when they need it. ${plural(d.active_30d, 'person', 'people')} used the library in the last 30 days.</p>
       ${owner ? '' : html`<div class="note" data-admin-note>${ICON.info}<span>Only owners can change admin access.</span></div>`}</div></div>
     <div class="two">
       <form class="card" data-add autocomplete="off"><h2 class="h3">Give someone a role</h2>
         <div class="field"><label for="p-email">Colleague</label><input id="p-email" class="input" type="email" name="email" required data-people placeholder="Type a name or email" /><input type="hidden" name="name" /></div>
-        <div class="field"><label for="p-role">Role</label><select id="p-role" class="input" name="role"><option value="contributor">Contributor: uploads and edits their own drafts</option>${owner ? html`<option value="admin">Brand admin: approves, manages assets, collections, requests, Insights</option><option value="owner">Owner: everything, including admin access and settings</option>` : ''}</select></div>
+        <div class="field"><label for="p-role">Role</label><select id="p-role" class="input" name="role"><option value="reviewer">Reviewer: sees assets in review and comments on them</option><option value="contributor">Contributor: uploads and edits their own drafts</option>${owner ? html`<option value="admin">Brand admin: approves, manages assets, collections, requests, Insights</option><option value="owner">Owner: everything, including admin access and settings</option>` : ''}</select></div>
         <p class="small" role="alert" data-err></p>
         <button class="btn primary" type="submit">Give role</button>
       </form>

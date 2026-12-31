@@ -32,8 +32,10 @@ function readDevCookie(request) {
 // Roles. Viewer = every signed-in member of staff. Contributor = uploads and edits own drafts. Admin (Brand admin) =
 // approves/publishes, edits anything, archives, manages roles, sees Insights. Owner = everything, incl. settings and
 // owners. Owners come from the OWNER_EMAILS secret (comma-separated; never committed) and from D1 `roles` rows.
-export const ROLES = ['viewer', 'contributor', 'admin', 'owner'];
-export const RANK = { viewer: 0, contributor: 1, admin: 2, owner: 3 };
+// reviewer (owner, 31 Dec 2026): sees assets in review and comments on them; can't upload, edit, approve or download
+// anything unpublished. Between Viewer and Contributor.
+export const ROLES = ['viewer', 'reviewer', 'contributor', 'admin', 'owner'];
+export const RANK = { viewer: 0, reviewer: 1, contributor: 2, admin: 3, owner: 4 };
 
 export function ownerList(env) {
   return String(env.OWNER_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);

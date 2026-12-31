@@ -208,7 +208,7 @@ export async function listPeople(env, user) {
 }
 
 // Owners decide who has admin access (owner's decision, Dec 2026): only owners give or take away Brand admin and
-// Owner. Brand admins still add and remove Contributors (as before), never touching an admin's or owner's role.
+// Owner. Brand admins still add and remove Contributors and Reviewers, never touching an admin's or owner's role.
 const ADMIN_ACCESS = 'Only owners can change admin access.';
 const isAdminRole = (r) => r === 'admin' || r === 'owner';
 
@@ -218,7 +218,7 @@ export async function setRole(env, user, b) {
   const role = str(b.role, 20);
   const domains = String(env.ALLOWED_EMAIL_DOMAINS || 'overyondr.com').split(',').map((d) => d.trim().toLowerCase());
   if (!EMAIL_RE.test(email) || !domains.includes(email.split('@')[1])) throw bad('Pick a Yondr colleague (an @overyondr.com address).');
-  if (!['contributor', 'admin', 'owner'].includes(role)) throw bad('Role must be Contributor, Brand admin or Owner.');
+  if (!['reviewer', 'contributor', 'admin', 'owner'].includes(role)) throw bad('Role must be Reviewer, Contributor, Brand admin or Owner.');
   if (ownerList(env).includes(email)) throw bad('This person is an owner through the OWNER_EMAILS secret; change it there.');
   const current = await env.DB.prepare('SELECT role FROM roles WHERE email = ?').bind(email).first();
   if ((role === 'owner' || (current && current.role === 'owner')) && user.role !== 'owner') throw forbidden('Only owners can add or change owners.');

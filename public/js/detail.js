@@ -18,6 +18,7 @@ import { mountReview } from './review.js';
 import { isBooklet, openBooklet } from './booklet.js';
 import { isDeck, openSlides } from './slides.js';
 import { assetPath, VERTICALS } from './verticals.js';
+import { openHistory, openVersions } from './history.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
 export const fileUrl = (a, which, v, dl) => `/files/a/${a.id}/${which}?v=${v || a.current_version_id || ''}${dl ? '&dl=1' : ''}`;
@@ -285,6 +286,8 @@ function titleActions(d) {
     <button type="button" class="btn icon-only" data-copylink="${d.share_path || assetPath(d.asset)}" aria-label="Copy link" title="Copy link">${ICON.link}</button>
     <button type="button" class="btn icon-only" data-addmine aria-label="Add to my collection" title="Add to my collection">${ICON.bookmark}</button>
     <button type="button" class="btn icon-only" data-guidelines aria-label="Brand guidelines" title="Brand guidelines">${ICON.book}</button>
+    ${d.version_list && d.version_list.length > 1 ? html`<button type="button" class="btn sm" data-versions>Versions (${d.version_list.length})</button>` : ''}
+    ${d.can && d.can.publish ? html`<button type="button" class="btn sm" data-history>History</button>` : ''}
   </div>`;
 }
 const guideButton = () => html`<button type="button" class="link" data-guidelines>See the brand guidelines</button>`;
@@ -292,6 +295,8 @@ function bindPageActions(root, d) {
   root.addEventListener('click', (e) => {
     if (e.target.closest('[data-addmine]')) addToMyCollection(d.asset).catch(showError);
     if (e.target.closest('[data-guidelines]')) openGuidelines(d.asset);
+    if (e.target.closest('[data-versions]')) openVersions(d);
+    if (e.target.closest('[data-history]')) openHistory(d);
   });
   const banner = $('[data-workflow]', root);
   if (banner) banner.addEventListener('click', async (e) => {
@@ -356,7 +361,17 @@ function statusBanner(d) {
       <p class="small">Not available to download until it's published: every member of staff can see it and comment here.</p>
       <p class="chips"><button type="button" class="btn sm primary" data-rv-start>${ICON.chat} Comment on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
   }
-  return html`<div class="banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p>This asset is <b>${STATUS_LABEL[a.status]}</b>${a.status === 'archived' ? html` and hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}` : ': only its uploader and Brand admins can see it until it is approved.'}</p>
+  // Not live, and why (owner, 31 Dec 2026: "It needs to be clear that they are viewing unapproved and not live assets
+  // and why"): what state it's in, who can see it, what happens next, and its latest change with the note.
+  const ch = d.status_change;
+  const by = ch ? html` <span class="small">(${ch.action === 'return' ? 'returned' : ch.action === 'unpublish' ? 'unpublished' : ch.action === 'submit' ? 'submitted' : ch.action === 'archive' ? 'archived' : ch.action === 'withdraw' ? 'withdrawn' : ch.action === 'create' ? 'uploaded' : ch.action} ${fmtDate(ch.at)}${ch.who ? ` by ${ch.who}` : ''})</span>` : '';
+  const WHO = {
+    review: 'Waiting for a Brand admin to approve it. Reviewers, contributors and Brand admins can see it; everyone else will once it’s approved. Nobody can download it until then.',
+    draft: 'Only its uploader and Brand admins can see it. It needs to be submitted and approved before anyone else sees it or downloads it.',
+    archived: `Hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}`,
+  };
+  return html`<div class="banner warn-banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p><b>Not live: ${STATUS_LABEL[a.status].toLowerCase()}.</b>${by} ${WHO[a.status] || ''}</p>
+    ${ch && ch.note ? html`<p class="small">Note: “${ch.note}”</p>` : ''}
     ${acts.length ? html`<p class="chips">${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}</p>` : ''}</div></div>`;
 }
 /** Ask what needs changing before returning an asset to draft. Resolves to the note ('' allowed), or null if cancelled. */
@@ -522,7 +537,7 @@ function downloadPanel(el, d) {
     ...alts.map((f) => [`f:${f.id}`, f.label]),
   ];
   const sizes = kind === 'logo' ? LOGO_SIZES : PHOTO_SIZES;
-  const s = { pop: null, fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
+  const s = { use: null, more: false, pop: null, fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
   const altOf = (id) => alts.find((f) => `f:${f.id}` === id);
   // Files with a stated purpose (owner, 23 Dec 2026: "explain to users which to download for what purpose and make it
   // clear so that nothing is used incorrectly"): each file says what it is for (meta.use) and what not to use it for
@@ -557,6 +572,44 @@ function downloadPanel(el, d) {
     return rows;
   };
   const resizable = () => (kind === 'logo' && ['png', 'jpeg'].includes(s.fmt)) || (kind === 'image' && ['jpeg', 'png', 'webp'].includes(s.fmt));
+
+  // What's it for? (owner, 31 Dec 2026: "When the user selects download they need to be given the options for what they
+  // need to download. The danger here is that they download and print the wrong files with the wrong guidelines. We
+  // want to give them the right file to make them successful.") Every download starts with the use; that picks the
+  // file, format and size, says why and what not to do, and points to this asset's brand guidelines. The detailed
+  // choices stay under "Change the file".
+  const altMatch = (re) => alts.find((f) => re.test(`${f.label || ''} ${f.name || ''} ${(f.meta && f.meta.use) || ''}`));
+  const printAlt = altMatch(/print|cmyk|press|eps|bleed|pantone/i);
+  const screenAlt = altMatch(/web|screen|digital|email|rgb|online/i);
+  const editAlt = altMatch(/editable|source|indesign|\.indd|illustrator|\.ai\b|figma|template|canva/i);
+  const origIsPdf = !!(v && /pdf/i.test(v.original_type || ''));
+  const inches = (px) => Math.round((px / 300) * 10) / 10;
+  const NO_PRINT = 'Don’t send a PNG or JPG to a printer: they blur when enlarged and the colours shift.';
+  const USES = kind === 'logo' ? [
+    { id: 'print', label: 'Professional printing', sub: 'Printers, signs, banners, booths, merch', apply: () => applyFormat(printAlt ? `f:${printAlt.id}` : 'svg'),
+      why: printAlt ? `${printAlt.label}: the brand team’s print file.` : 'SVG (vector): sharp at any size. It’s the file printers and sign makers need.', warn: `Send this file to the printer as it is. ${NO_PRINT} Use the CMYK or Pantone colours from the colour notes.` },
+    { id: 'office', label: 'Office printer', sub: 'Letters and handouts printed in-house', apply: () => { applyFormat('png'); applySize('large'); s.bg = '#ffffff'; }, why: 'A large PNG on white: prints crisply on an office printer.' },
+    { id: 'web', label: 'Website or email', sub: 'Web pages, newsletters, signatures', apply: () => { applyFormat('png'); applySize('medium'); s.bg = 'transparent'; }, why: 'A PNG 1,000 px wide with a transparent background: light and sharp on screens.' },
+    { id: 'slides', label: 'Slides or documents', sub: 'Presentations, Word, Google Docs', apply: () => { applyFormat('png'); applySize('large'); s.bg = 'transparent'; }, why: 'A PNG 2,000 px wide with a transparent background: stays sharp on a projector.' },
+    { id: 'social', label: 'Social media', sub: 'Profile pictures and posts', apply: () => { applyFormat('png'); applySize('social'); s.bg = bestHex; }, why: 'A 1080 × 1080 square on the background this logo is designed for, with clear space around it.' },
+    { id: 'video', label: 'Video or motion', sub: 'Editing software, title cards', apply: () => { applyFormat('png'); applySize('large'); s.bg = 'transparent'; }, why: 'A large PNG with transparency. Motion designers may want the SVG instead (Change the file).' },
+  ] : kind === 'image' ? [
+    { id: 'print', label: 'Professional printing', sub: 'Brochures, posters, signs, booths', apply: () => applyFormat('original'),
+      why: `The original, full-resolution file${srcW ? `: at 300 dpi it prints up to ${inches(srcW)} × ${inches(srcH)} in` : ''}.`, warn: 'Larger than that needs a higher-resolution file: ask the brand team. Don’t send a resized web copy to a printer.' },
+    { id: 'office', label: 'Office printer', sub: 'Handouts printed in-house', apply: () => { applyFormat('jpeg'); applySize('custom'); s.w = Math.min(srcW || 3000, 3000); s.h = srcW && srcH ? Math.round((s.w * srcH) / srcW) : ''; }, why: 'A high-quality JPG up to 3,000 px wide: enough for a full page.' },
+    { id: 'web', label: 'Website', sub: 'Web pages and blogs', apply: () => { applyFormat('jpeg'); applySize('web'); }, why: 'A JPG 1,600 px wide: sharp and quick to load.' },
+    { id: 'email', label: 'Email', sub: 'Newsletters and email headers', apply: () => { applyFormat('jpeg'); applySize('email'); }, why: 'A JPG 600 px wide, the width email layouts use.' },
+    { id: 'slides', label: 'Slides or documents', sub: 'Presentations and documents', apply: () => { applyFormat('jpeg'); applySize('slide'); }, why: 'A 1920 × 1080 JPG cropped around the focal point: fills a slide.' },
+    { id: 'social', label: 'Social media', sub: 'Posts, stories, LinkedIn', apply: () => { applyFormat('jpeg'); applySize('social'); }, why: 'A 1080 × 1080 square cropped around the focal point. For a story or LinkedIn, pick that size under Change the file.' },
+  ] : [
+    { id: 'print', label: 'Printing', sub: 'Sending it to a printer or printing it out', apply: () => applyFormat(printAlt ? `f:${printAlt.id}` : 'original'),
+      why: printAlt ? `${printAlt.label}: the brand team’s print-ready file.` : origIsPdf ? 'The original PDF. Ask the printer for a proof before they print.' : 'The original file.',
+      warn: printAlt || origIsPdf ? 'Print it as it is: don’t resize, re-colour or edit it.' : 'There’s no print-ready file for this yet. Ask the brand team (Can’t find it?) before sending it to a printer.' },
+    { id: 'screen', label: 'On screen', sub: 'Email, the web, sharing a link or a file', apply: () => applyFormat(screenAlt ? `f:${screenAlt.id}` : 'original'),
+      why: screenAlt ? `${screenAlt.label}: made for screens.` : 'The original file.', warn: printAlt && !screenAlt ? 'Don’t send the print file by email: it’s large and its colours are for print.' : '' },
+    ...(editAlt ? [{ id: 'edit', label: 'Editing it', sub: 'Changing the design (brand team and agencies)', apply: () => applyFormat(`f:${editAlt.id}`), why: `${editAlt.label}: the editable file.`, warn: 'Edits need the brand team’s approval before anything is used.' }] : []),
+  ];
+  const useOf = () => USES.find((u) => u.id === s.use) || null;
 
   const applySize = (id) => {
     s.size = id;
@@ -612,9 +665,15 @@ function downloadPanel(el, d) {
     const both = t.w && t.h;
     const alt = altOf(s.fmt);
     const showBg = resizable() && (kind === 'logo' || (both && s.fit === 'pad'));
+    const u = useOf();
     render(el, html`<div class="card dl-card">
       <h2>Download</h2>
-
+      <div class="field"><span class="label" id="dl-use">What’s it for?</span><div class="presets dl-uses" role="radiogroup" aria-labelledby="dl-use">
+        ${USES.map((x) => radio('use', x.id, x.label, x.sub, s.use === x.id, 'preset'))}</div></div>
+      ${u ? html`<div class="dl-rec" data-rec><p><b>For ${u.label.toLowerCase()}:</b> ${u.why}</p>${u.warn ? html`<p class="warn">${u.warn}</p>` : ''}
+        <p><button type="button" class="link" data-guidelines>Read the brand guidelines for using it</button></p></div>`
+      : html`<p class="hint">Choose what it’s for, and you get the right file for it.</p>`}
+      ${u ? html`<details class="dl-more" data-more ${s.more ? 'open' : ''}><summary>Change the file</summary>
       ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l], i) => html`<div class="dl-opt">${radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset')}
           <button type="button" class="dl-info" data-info="${k}" aria-expanded="${String(s.pop === k)}" aria-controls="dl-pop-${i}" aria-label="Details of ${l}" title="Details">${ICON.info}</button>
@@ -646,6 +705,7 @@ function downloadPanel(el, d) {
         ${kind === 'logo' && (s.fit === 'pad' || !both) ? html`<div class="field"><label for="dl-pad">Clear space around the logo</label><div class="range"><input id="dl-pad" type="range" min="0" max="35" value="${s.pad}" data-pad /><output for="dl-pad">${s.pad}%</output></div></div>` : ''}
         ${['jpeg', 'webp'].includes(s.fmt) ? html`<div class="field"><label for="dl-q">Quality</label><div class="range"><input id="dl-q" type="range" min="40" max="100" value="${s.q}" data-q /><output for="dl-q">${s.q}</output></div></div>` : ''}
       </details>` : ''}
+      </details>` : ''}
       <div class="summary" data-summary aria-live="polite"></div>
       <button type="button" class="btn primary block" data-download>${ICON.download} <span data-dllabel>Download</span></button>
       ${kind === 'file' && !v ? html`<p class="small muted section">No file yet.</p>` : ''}
@@ -659,6 +719,11 @@ function downloadPanel(el, d) {
     const box = $('[data-summary]', el);
     if (!box) return;
     const btn = $('[data-download]', el); const label = $('[data-dllabel]', el);
+    if (!s.use) { box.hidden = true; btn.disabled = true; label.textContent = 'Choose what it’s for'; return; }
+    box.hidden = false;
+    renderSummaryFor(box, btn, label);
+  };
+  const renderSummaryFor = (box, btn, label) => {
     const alt = altOf(s.fmt);
     // Files listed by purpose: their details are in each option's info popup, so no box here; the size is on the button.
     box.hidden = guided;
@@ -726,6 +791,7 @@ function downloadPanel(el, d) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.use) { s.use = b.dataset.use; s.pop = null; useOf().apply(); renderPanel(); refocus(`[data-use="${s.use}"]`); return; }
     if (b.dataset.info) { s.pop = s.pop === b.dataset.info ? null : b.dataset.info; renderPanel(); refocus(`[data-info="${b.dataset.info}"]`); return; }
     if (b.dataset.fmt) { s.pop = null; applyFormat(b.dataset.fmt); renderPanel(); refocus(`[data-fmt="${s.fmt}"]`); }
     if (b.dataset.size) { applySize(b.dataset.size); renderPanel(); refocus(`[data-size="${s.size}"]`); }
@@ -735,6 +801,8 @@ function downloadPanel(el, d) {
     if (b.dataset.dlbg) { s.bg = b.dataset.dlbg; renderPanel(); refocus(`[data-dlbg="${s.bg}"]`); }
     if (b.hasAttribute('data-download')) doDownload();
   });
+  // "Change the file" stays open across redraws once someone opens it.
+  el.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-more]')) s.more = e.target.open; }, true);
   // Radio groups: arrow keys move the choice (roving tabindex). Escape closes an open file-details popup.
   el.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && (s.pop || e.target.closest('[data-info]'))) { const k = s.pop || e.target.closest('[data-info]').dataset.info; s.pop = null; renderPanel(); refocus(`[data-fmt="${k}"]`); return; }

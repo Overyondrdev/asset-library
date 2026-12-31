@@ -157,9 +157,9 @@ export function setVertical(v) {
 /** The catalogue as the person browses it: their vertical plus everything universal. */
 export const inView = (assets) => assets.filter((a) => inVertical(a, state.vertical));
 export const role = () => (state.me ? state.me.role : 'viewer');
-const RANK = { viewer: 0, contributor: 1, admin: 2, owner: 3 };
+const RANK = { viewer: 0, reviewer: 1, contributor: 2, admin: 3, owner: 4 };
 export const can = (r) => RANK[role()] >= RANK[r];
-export const ROLE_LABEL = { viewer: 'Viewer', contributor: 'Contributor', admin: 'Brand admin', owner: 'Owner' };
+export const ROLE_LABEL = { viewer: 'Viewer', reviewer: 'Reviewer', contributor: 'Contributor', admin: 'Brand admin', owner: 'Owner' };
 
 // ---------- constants ----------
 // Asset types. `live` types have a category page today; the others are shown as "Coming soon" (the data model

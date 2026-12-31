@@ -23,7 +23,11 @@ test('viewer searches, opens a photo and downloads it in a custom size', async (
   await browse.getByRole('link', { name: /Sample photo: Lichen field/ }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Sample photo: Lichen field' })).toBeVisible();
   const panel = page.locator('[data-dl]');
-  await expect(panel.getByRole('radio', { name: 'JPG' })).toHaveAttribute('aria-checked', 'true'); // the default for photos
+  // What's it for? first (owner, 31 Dec 2026): nothing downloads until you say; then the details are under Change the file.
+  await expect(panel.locator('[data-download]')).toBeDisabled();
+  await panel.getByRole('radio', { name: /^Website/ }).click();
+  await panel.getByText('Change the file').click();
+  await expect(panel.getByRole('radio', { name: 'JPG' })).toHaveAttribute('aria-checked', 'true'); // the right file for a website
   await panel.getByRole('radio', { name: /Custom size/ }).click();
   await panel.getByLabel('Width (px)').fill('800');
   await panel.getByRole('radio', { name: 'JPG' }).click();
