@@ -12,7 +12,6 @@ const BG_KEYS = Object.keys(BACKGROUNDS);
 // ---------- review & manage ----------
 export async function manageView(main) {
   if (!can('reviewer') && !((state.me.counts || {}).to_review)) { render(main, html`<div class="wrap"><div class="empty section"><h1>Nothing to review</h1><p>When an asset you asked for is ready, it shows here for your review.</p></div></div>`); return; }
-  if (false) { render(main, html`<div class="wrap"><div class="empty section"><h1>Contributors only</h1><p>Ask a Brand admin to make you a Contributor to upload and manage assets.</p></div></div>`); return; }
   // Reviewers (owner, 31 Dec 2026): everything in review, to open and comment on; nothing to edit or upload here.
   const reviewerOnly = !can('contributor');
   const [{ assets, collections }] = await Promise.all([api('catalog?scope=manage')]);
