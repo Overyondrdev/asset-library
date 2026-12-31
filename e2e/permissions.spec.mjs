@@ -16,7 +16,10 @@ test('viewers see published assets (and drafts open for feedback) only, and canâ
   expect((await r.get(`/api/assets/${IN_REVIEW}`)).status()).toBe(404);
   expect((await r.get(`/files/a/${IN_REVIEW}/original`)).status()).toBe(404);
   expect((await r.get(`/files/a/${PUBLISHED}/original`)).status()).toBe(200);
-  expect((await r.get('/api/catalog?scope=manage')).status()).toBe(403);
+  // Their "To review" list (assets they asked for, in review; owner, 31 Dec 2026): nothing else, and here nothing.
+  const toReview = await r.get('/api/catalog?scope=manage');
+  expect(toReview.status()).toBe(200);
+  expect((await toReview.json()).assets).toEqual([]);
   expect((await r.post('/api/uploads', { name: 'x.jpg', type: 'image/jpeg', size: 10 })).status()).toBe(403);
   expect((await r.post('/api/assets', { type: 'photo', title: 'Nope' })).status()).toBe(403);
   expect((await r.patch(`/api/assets/${PUBLISHED}`, { title: 'Nope' })).status()).toBe(403);
@@ -29,7 +32,7 @@ test('viewers see published assets (and drafts open for feedback) only, and canâ
   const mine = (await (await r.get('/api/requests?scope=all')).json()).requests;
   expect(mine.every((x) => x.email === P.viewer)).toBeTruthy();
   await page.goto('/manage');
-  await expect(page.getByRole('heading', { name: 'Contributors only' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing to review' })).toBeVisible(); // only assets they asked for, in review
   await page.goto('/');
   await expect(page.getByRole('link', { name: /Upload/ })).toHaveCount(0);
   await page.context().close();

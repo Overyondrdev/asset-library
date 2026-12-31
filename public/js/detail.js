@@ -366,7 +366,7 @@ function statusBanner(d) {
   const ch = d.status_change;
   const by = ch ? html` <span class="small">(${ch.action === 'return' ? 'returned' : ch.action === 'unpublish' ? 'unpublished' : ch.action === 'submit' ? 'submitted' : ch.action === 'archive' ? 'archived' : ch.action === 'withdraw' ? 'withdrawn' : ch.action === 'create' ? 'uploaded' : ch.action} ${fmtDate(ch.at)}${ch.who ? ` by ${ch.who}` : ''})</span>` : '';
   const WHO = {
-    review: 'Waiting for a Brand admin to approve it. Reviewers, contributors and Brand admins can see it; everyone else will once it’s approved. Nobody can download it until then.',
+    review: `${(a.reviewers || []).length ? `Waiting for ${a.reviewers.map((e) => e.split('@')[0].replace(/[._-]+/g, ' ')).join(', ')} (who asked for it) to review it, then a Brand admin to approve it.` : 'Waiting for a Brand admin to approve it.'} Reviewers, contributors and Brand admins can see it; everyone else will once it’s approved. Nobody can download it until then.`,
     draft: 'Only its uploader and Brand admins can see it. It needs to be submitted and approved before anyone else sees it or downloads it.',
     archived: `Hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}`,
   };
