@@ -31,7 +31,7 @@ test('an owner sets and removes roles; audited "via ops"; the secret owner is li
   const env = await makeEnv();
   const list = await ops(env, OWNER);
   assert.equal(list.status, 200);
-  assert.deepEqual(list.data.roles.map((r) => r.id), ['contributor', 'admin', 'owner']);
+  assert.deepEqual(list.data.roles.map((r) => r.id), ['reviewer', 'contributor', 'admin', 'owner']);
   assert.match(list.data.hint, /Only owners can make Brand admins/);
   assert.deepEqual(list.data.people[0], { email: OWNER, name: null, role: 'owner', locked: 'secret', granted_by: null, granted_at: null });
   let r = await ops(env, OWNER, 'PUT', { email: STAFF, role: 'admin' });

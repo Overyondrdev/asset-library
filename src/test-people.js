@@ -3,9 +3,10 @@
 // real people and have no Google accounts, so they can never sign in to the live Asset Library.
 // Plain JS so the Node scripts can import it too.
 
-/** @type {Record<string, { email: string, name: string, role: 'viewer' | 'contributor' | 'admin' | 'owner' }>} */
+/** @type {Record<string, { email: string, name: string, role: 'viewer' | 'reviewer' | 'contributor' | 'admin' | 'owner' }>} */
 export const TEST_PEOPLE = {
   viewer: { email: 'val.viewer@overyondr.com', name: 'Val Viewer', role: 'viewer' },
+  reviewer: { email: 'rae.reviewer@overyondr.com', name: 'Rae Reviewer', role: 'reviewer' },
   contributor: { email: 'colin.contrib@overyondr.com', name: 'Colin Contributor', role: 'contributor' },
   admin: { email: 'bea.brand@overyondr.com', name: 'Bea Brand-admin', role: 'admin' },
   owner: { email: 'oscar.owner@overyondr.com', name: 'Oscar Owner', role: 'owner' },

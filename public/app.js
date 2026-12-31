@@ -154,6 +154,8 @@ function shellGroups() {
     { id: 'requests', label: 'Requests', icon: 'chat', href: admin ? '/requests?all=1' : '/requests', count: admin ? c.open_requests || 0 : 0, countLabel: `${c.open_requests || 0} open` },
   ];
   if (can('contributor') && !admin) library.push({ id: 'manage', label: 'My uploads', icon: 'file', href: '/manage', count: c.my_drafts || 0, countLabel: `${c.my_drafts || 0} drafts` });
+  // Reviewers (owner, 31 Dec 2026): everything waiting for review, to look at and comment on.
+  if (can('reviewer') && !can('contributor')) library.push({ id: 'manage', label: 'In review', icon: 'file', href: '/manage', count: c.in_review || 0, countLabel: `${c.in_review || 0} in review` });
   const groups = [
     { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' },
       { id: 'notifications', label: 'Notifications', icon: 'bell', href: '/notifications', count: c.notifications || 0, countLabel: `${c.notifications || 0} unread` }] },

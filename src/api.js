@@ -1,6 +1,7 @@
 // The JSON API under /api/* (every route needs a signed-in person; state changes also pass the CSRF rule in
 // ./http.js). Roles are checked inside each module.
 import * as A from './assets.js';
+import * as H from './history.js';
 import { changeOrder, getOrder } from './deckorder.js';
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, json, readJson } from './http.js';
@@ -36,6 +37,8 @@ async function me(env, user, ctx) {
     const r = await env.DB.prepare("SELECT SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS drafts, SUM(CASE WHEN status = 'review' THEN 1 ELSE 0 END) AS review FROM assets WHERE created_by = ?").bind(user.email).first();
     out.counts.my_drafts = r.drafts || 0; out.counts.my_review = r.review || 0;
   }
+  // Everything in review: Reviewers and Contributors see it too (src/assets.js canSee).
+  if (atLeast(user, 'reviewer')) out.counts.in_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first()).n;
   if (atLeast(user, 'admin')) {
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first();
     const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('open', 'in_progress')").first();
@@ -108,6 +111,8 @@ export async function handleApi(request, env, ctx, route, user) {
     if (seg[0] === 'assets' && seg[1]) {
       const id = seg[1];
       if (seg.length === 2 && method === 'GET') return json(await A.detail(env, user, id, ctx));
+      // The asset's full history (Brand admins and owners; src/history.js).
+      if (seg.length === 3 && seg[2] === 'history' && method === 'GET') return json(await H.history(env, user, id));
       if (seg.length === 2 && method === 'PATCH') return json(await A.updateAsset(env, user, id, await body()));
       if (seg[2] === 'status' && method === 'POST') return json(await A.changeStatus(env, user, id, await body(), ctx));
       if (seg[2] === 'render' && method === 'GET') return await render(request, env, user, id, ctx);

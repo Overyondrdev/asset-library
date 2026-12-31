@@ -44,7 +44,20 @@ The older Browse by type cards, Featured collections, Most used, Recently added 
 ## Asset pages and the download panel
 
 One calm **Download** panel per asset (`public/js/detail.js` `downloadPanel`, `fontPanel`), with smart defaults, one
-primary **Download** button and a summary of exactly what you'll get:
+primary **Download** button and a summary of exactly what you'll get.
+
+**What's it for? comes first** (owner, 31 Dec 2026: "The danger here is that they download and print the wrong files
+with the wrong guidelines. We want to give them the right file to make them successful."). Nothing downloads until the
+person says what it's for; the answer picks the file, format and size, says why, warns against the usual mistake (a
+PNG or JPG sent to a printer, a resized web copy printed large, a print file emailed) and links this asset's brand
+guidelines. The choices below stay under **Change the file**.
+
+| Asset | Uses | Recommends |
+| --- | --- | --- |
+| Logo | Professional printing · Office printer · Website or email · Slides or documents · Social media · Video or motion | the print alternate (or the SVG) · PNG 2,000 px on white · PNG 1,000 px transparent · PNG 2,000 px transparent · 1080 square on its best background · PNG 2,000 px transparent |
+| Photo | Professional printing · Office printer · Website · Email · Slides or documents · Social media | the original (with how large it prints at 300 dpi) · JPG up to 3,000 px · JPG 1,600 px · JPG 600 px · 1920 × 1080 · 1080 square |
+| Files (flyers, decks, documents) | Printing · On screen · Editing it (when there's an editable file) | the alternate whose label or purpose says print / web / editable, else the original (with "no print-ready file yet: ask the brand team" when there isn't one) |
+
 
 | Asset | Choices | Default |
 | --- | --- | --- |
@@ -745,7 +758,8 @@ Both use the library's usual visibility rules (`canSee`, `catalog`) and are serv
 | Role | Who | Can |
 | --- | --- | --- |
 | Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections; see and comment on drafts open for feedback (no download) |
-| Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw |
+| Reviewer | given by a Brand admin or Owner (owner, 31 Dec 2026) | + see every asset **in review** (sidebar *In review*), comment on it and see everyone's comments on it; never edit, approve or download anything unpublished |
+| Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw; see every asset in review |
 | Brand admin | given by an **Owner only** | + approve/publish/return, edit drafts and items in review, open a draft for feedback, feature assets, **Manage asset** (versions, extra files, published and archived assets, unpublish/archive/restore, verticals), curated collections, requests, Insights, give/remove Contributor |
 | Owner | `OWNER_EMAILS` secret, or given by an Owner | + who is a Brand admin or owner, brand guidelines, Settings (incl. **Who manages assets**) |
 
@@ -756,7 +770,24 @@ People & roles shows non-owners every role read-only with that note. Every role 
 `role.remove`, Settings & usage → Recent changes). With **Who manages assets** set to Owners only, Brand admins lose
 Manage asset (table in "Manage asset").
 
-Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do.
+Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do. **Access
+follows the asset's status** (`canSee` / `canDownload`, worked out on every request from the status now): moving an
+asset from published back to draft or review takes it away from Viewers at once (page, files, resized copies,
+catalogue, collections, the home page and links from Marketing Requests and Yondr Tasks), and approving it gives it back
+(`test/status-access.test.js`).
+
+### Not live, versions and history (owner, 31 Dec 2026)
+
+- **Not live, and why**: a draft, an item in review or an archived asset shows "Not live: in review" (or draft,
+  archived) with its latest change (who and when, and the note, e.g. why it was returned or unpublished), who can see it
+  and what happens next. `GET /api/assets/<id>` answers `status_change` for Reviewers and up.
+- **Versions** (Reviewers and up; `version_list`): every version, which one is **live**, the current one that is not
+  live yet, and earlier ones marked **Previous, not live** with when and by whom they were replaced. Open them in the
+  review to compare; nothing there downloads.
+- **History** (Brand admins and owners; `GET /api/assets/<id>/history`, `src/history.js`, `public/js/history.js`): one
+  timeline, oldest first: uploaded, every detail change with before and after (`asset.edit` now records `changes`),
+  submitted, returned with the note, unpublished, approved, versions, extra files, opened for feedback, and the review
+  comments from the feedback tool, so you can see how the final asset got approved.
 People & roles uses the shared directory picker.
 
 ### Roles from Yondr Ops
