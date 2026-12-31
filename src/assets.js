@@ -36,6 +36,9 @@ export const openForFeedback = (a) => !!a && a.status === 'draft' && Number(a.fe
 /** SQL for "what browsing shows": published, plus drafts open for feedback. */
 const BROWSABLE = "(a.status = 'published' OR (a.status = 'draft' AND a.feedback_open = 1))";
 
+/** The people asked to review this asset (its requester first; Brand admins add others). */
+export const reviewersOf = (a) => (a ? parseJson(a.reviewers, []).filter((e) => typeof e === 'string') : []);
+
 export function canSee(user, a) {
   if (!a) return false;
   if (atLeast(user, 'admin')) return true;
@@ -43,6 +46,8 @@ export function canSee(user, a) {
   // Assets in review: everyone who reviews or edits (Reviewers, Contributors; owner, 31 Dec 2026). Never downloadable
   // (canDownload). Drafts stay with their uploader until submitted (or opened for feedback).
   if (a.status === 'review' && atLeast(user, 'reviewer')) return true;
+  // The person who asked for it (and anyone else named as its reviewer) reviews it while it's in review.
+  if (a.status === 'review' && reviewersOf(a).includes(user.email)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
 /** May this person download the asset's files (original, web master, extra files, resized copies)? Only once it is
@@ -182,8 +187,9 @@ function light(a, tags, cols, user, pages) {
 export async function catalog(env, user, scope = 'browse', vertical = '') {
   let where; const binds = [];
   if (scope === 'manage') {
-    if (!atLeast(user, 'reviewer')) throw forbidden();
     if (atLeast(user, 'admin')) where = '1 = 1';
+    // Viewers: the assets in review they were asked to review (e.g. the one they requested).
+    else if (!atLeast(user, 'reviewer')) { where = 'a.status = \'review\' AND a.reviewers LIKE ?'; binds.push(`%"${user.email}"%`); }
     // Reviewers: everything in review. Contributors: their own (not archived) and everything in review.
     else if (!atLeast(user, 'contributor')) where = 'a.status = \'review\'';
     else { where = '((a.created_by = ? AND a.status != \'archived\') OR a.status = \'review\')'; binds.push(user.email); }
@@ -209,7 +215,7 @@ function full(a) {
   return {
     ...a, best_on: parseJson(a.best_on, []), colors: parseJson(a.colors, []), meta: parseJson(a.meta, {}),
     is_vector: !!a.is_vector, has_alpha: !!a.has_alpha, contains_minors: !!a.contains_minors, featured: !!a.featured,
-    expired: isExpired(a), verticals: cleanVerticals(a.verticals), universal: isUniversal(a), feedback_open: openForFeedback(a),
+    expired: isExpired(a), verticals: cleanVerticals(a.verticals), universal: isUniversal(a), feedback_open: openForFeedback(a), reviewers: reviewersOf(a),
   };
 }
 function versionView(v) {
@@ -367,6 +373,11 @@ export function fieldsFrom(b, user, { creating = false } = {}) {
   if (has('meta')) f.meta = JSON.stringify(b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? b.meta : {}).slice(0, 8000);
   for (const k of ['focal_x', 'focal_y']) if (has(k)) { const n = Number(b[k]); if (!(n >= 0 && n <= 1)) throw bad('Focal point must be between 0 and 1.'); f[k] = n; }
   // "Draft: open for feedback": Brand admins and owners only, and only on drafts (checked in updateAsset/bulk).
+  if (has('reviewers')) {
+    if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins and owners choose who reviews an asset.');
+    const list = (Array.isArray(b.reviewers) ? b.reviewers : []).map((e) => String(e || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@overyondr\.com$/.test(e));
+    f.reviewers = list.length ? JSON.stringify([...new Set(list)].slice(0, 20)) : null;
+  }
   if (has('feedback_open')) {
     if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins and owners can open a draft for feedback.');
     f.feedback_open = b.feedback_open ? 1 : null;

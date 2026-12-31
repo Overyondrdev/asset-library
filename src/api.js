@@ -39,6 +39,8 @@ async function me(env, user, ctx) {
   }
   // Everything in review: Reviewers and Contributors see it too (src/assets.js canSee).
   if (atLeast(user, 'reviewer')) out.counts.in_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first()).n;
+  // What they were asked to review (e.g. the asset they requested): everyone.
+  out.counts.to_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review' AND reviewers LIKE ?").bind(`%\"${user.email}\"%`).first()).n;
   if (atLeast(user, 'admin')) {
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first();
     const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('open', 'in_progress')").first();

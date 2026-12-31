@@ -376,6 +376,7 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
 | When | Who | Kind | Email |
 | --- | --- | --- | --- |
 | An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away (a bulk submission: one email listing them) |
+| An asset someone asked for is submitted for review (`review_requested`) | Its reviewers (the person whose request it answers, and anyone a Brand admin added) | Asked to act (review it) | Right away; closed when it's approved or returned |
 | Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
 | An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
 | A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
@@ -775,6 +776,15 @@ follows the asset's status** (`canSee` / `canDownload`, worked out on every requ
 asset from published back to draft or review takes it away from Viewers at once (page, files, resized copies,
 catalogue, collections, the home page and links from Marketing Requests and Yondr Tasks), and approving it gives it back
 (`test/status-access.test.js`).
+
+### The requester reviews the asset (owner, 31 Dec 2026)
+
+Each asset has its **reviewers** (`assets.reviewers`): the person whose library request it answers is added
+automatically when a Brand admin links the asset to their request (Requests → the asset; audited
+`asset.reviewer_add`), and Brand admins add or remove others in *Edit details* (*Who reviews it*). While the asset is
+**in review** its reviewers see it (sidebar **To review**), comment on it and are asked by email when it's submitted
+(`review_requested`, an ask under the email rule, closed when it's approved or returned); they never download it before
+it's published. The banner names them: "Waiting for … (who asked for it) to review it, then a Brand admin to approve it."
 
 ### Not live, versions and history (owner, 31 Dec 2026)
 

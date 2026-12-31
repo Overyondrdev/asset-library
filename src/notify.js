@@ -18,7 +18,7 @@
 // Sending never blocks or fails the action that caused it: it runs in ctx.waitUntil and errors are only logged.
 import { ASK_MODES, effectivePrefs, KINDS, isAsk, eastern, inWorkingHours, nextAskSlot, reminderDue, ROUNDUP_HOURS, roundupDue, signOff, UPDATE_MODES, verifyOff, WEEKDAYS, WORK_END, WORK_START } from './mailrules.js';
 import { captureEmails, isStaging } from './staging.js';
-import { audit, clock, nowIso, quietly, retry, trimSlashes } from './util.js';
+import { audit, clock, nowIso, parseJson, quietly, retry, trimSlashes } from './util.js';
 
 export const RESEND_API = 'https://api.resend.com/emails/batch';
 export const emailEnabled = (env) => env.EMAIL_ENABLED === 'on' && !!env.RESEND_API_KEY;
@@ -536,6 +536,18 @@ async function notifyTransitionsUnsafe(env, ctx, user, done) {
   for (const d of done) {
     if (d.action !== 'submit') await closeAsks(env, 'submitted', `asset:${d.asset.id}`);
     if (d.action !== 'return') await closeAsks(env, 'returned', `asset:${d.asset.id}`);
+    if (d.action !== 'submit') await closeAsks(env, 'review_requested', `asset:${d.asset.id}`);
+  }
+  // Ready for review: the people asked to review it (the person who requested it first) get an ask each.
+  for (const d of done.filter((x) => x.action === 'submit')) {
+    const who = parseJson(d.asset.reviewers, []).filter((e) => typeof e === 'string' && e !== user.email);
+    if (!who.length) continue;
+    await notify(env, ctx, who, {
+      kind: 'review_requested', actor: user.email, actorName: user.name,
+      title: `${quoteTitle(d.asset.title)} is ready for your review`,
+      text: `You asked for it. Have a look and leave your comments on the design; a Brand admin approves it after that.`,
+      path: `/a/${d.asset.id}`, items: [assetItem(d.asset)],
+    });
   }
   const submitted = done.filter((d) => d.action === 'submit');
   if (submitted.length) {
