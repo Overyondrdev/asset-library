@@ -1549,3 +1549,8 @@ dialog.slides-all [data-sl-body] { display: flex; flex-direction: column; gap: 1
 .hist-note { margin: 6px 0 0; font-style: italic; }
 .hist-changes { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .hist p.small { margin: 0; }
+
+/* The asset page's Manage panel (js/manage-panel.js) */
+.manage-panel .mp-sec { border-top: 1px solid var(--line, rgba(0,0,0,.12)); padding-top: .75rem; margin-top: .75rem; }
+.manage-panel .mp-sec:first-of-type { border-top: 0; margin-top: .25rem; padding-top: 0; }
+.manage-panel .mp-sec h3 { margin: 0 0 .4rem; }
