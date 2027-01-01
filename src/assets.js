@@ -633,6 +633,36 @@ export async function attachDerivatives(env, user, id, vid, b) {
   return { ok: true };
 }
 
+/**
+ * The page images of a PDF version, made in the browser when it is uploaded (public/js/pdfpages.js; owner, 1 Jan 2027:
+ * slides and speaker notes built automatically): body { pages: [{ upload, width, height, notes? }] }, in page order.
+ * Once per version (a second call is a 409: the pages are there). Who may change the asset's files may do this.
+ */
+export async function attachPages(env, user, id, vid, b) {
+  const a = await loadFinishable(env, user, id);
+  const v = await loadVersion(env, a, vid);
+  if (v.original_type !== 'application/pdf') throw bad('Only a PDF has pages.');
+  const list = Array.isArray(b.pages) ? b.pages : [];
+  if (!list.length || list.length > 300) throw bad('Send between 1 and 300 pages.');
+  const have = await env.DB.prepare("SELECT COUNT(*) AS n FROM asset_files WHERE asset_id = ? AND kind = 'page' AND archived_at IS NULL AND json_extract(meta, '$.version') = ?").bind(a.id, v.id).first();
+  if (have.n) throw new HttpError(409, 'This version already has its pages.');
+  const now = nowIso();
+  const rows = [];
+  for (const [i, p] of list.entries()) {
+    const w = Number(p.width); const h = Number(p.height);
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 4096 || h > 4096) throw bad(`Page ${i + 1} has no size.`);
+    const u = await claimUpload(env, user, p.upload);
+    if (!['image/webp', 'image/jpeg', 'image/png'].includes(u.type)) throw bad(`Page ${i + 1} isn't an image.`);
+    const notes = typeof p.notes === 'string' ? p.notes.trim().slice(0, 5000) : '';
+    const meta = { page: i + 1, width: w, height: h, version: v.id, ...(notes ? { notes } : {}) };
+    rows.push(env.DB.prepare("INSERT INTO asset_files (id, asset_id, kind, label, key, name, type, size, meta, sort, created_by, created_at) VALUES (?, ?, 'page', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(newId(), a.id, `${a.type === 'deck' ? 'Slide' : 'Page'} ${i + 1}`, u.key, u.name, u.type, u.size, JSON.stringify(meta), i + 1, user.email, now));
+  }
+  await env.DB.batch(rows);
+  await audit(env.DB, user.email, 'asset.pages', a.id, { version: v.version, pages: list.length, notes: list.filter((p) => p.notes).length });
+  return { ok: true, pages: list.length };
+}
+
 /** Server-made web master (Cloudflare Images) for TIFF/HEIC originals up to 20 MB. Counts as one transformation. */
 export async function serverMaster(env, user, id, vid) {
   const a = await loadFinishable(env, user, id);

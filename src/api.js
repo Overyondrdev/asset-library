@@ -125,6 +125,7 @@ export async function handleApi(request, env, ctx, route, user) {
       if (seg[2] === 'versions' && seg.length === 3 && method === 'POST') return json(await A.newVersion(env, user, id, await body()), 201);
       if (seg[2] === 'versions' && seg[4] === 'restore' && method === 'POST') return json(await A.restoreVersion(env, user, id, seg[3]));
       if (seg[2] === 'versions' && seg[4] === 'derivatives' && method === 'POST') return json(await A.attachDerivatives(env, user, id, seg[3], await body()));
+      if (seg[2] === 'versions' && seg[4] === 'pages' && method === 'POST') return json(await A.attachPages(env, user, id, seg[3], await body()));
       if (seg[2] === 'versions' && seg[4] === 'master' && method === 'POST') return json(await A.serverMaster(env, user, id, seg[3]));
       if (seg[2] === 'files' && seg.length === 3 && method === 'POST') return json(await A.addFile(env, user, id, await body()), 201);
       if (seg[2] === 'files' && seg[4] === 'archive' && method === 'POST') return json(await A.archiveFile(env, user, id, seg[3]));

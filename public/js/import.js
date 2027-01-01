@@ -118,6 +118,15 @@ export async function prepare(file) {
     if (info.problem) return { ...r, problem: info.problem, fatal: true };
     return { ...r, width: info.width, height: info.height, isVector: true, hasAlpha: true };
   }
+  if (type === 'application/pdf') {
+    // Page 1 is the preview and thumbnail; every page becomes an image once the asset or version exists (pdfPagesFor).
+    try {
+      const { pdfSummary } = await import('./pdfpages.js');
+      const s = await pdfSummary(file);
+      Object.assign(r, { width: s.width, height: s.height, thumb: s.thumb, preview: s.preview, pdfPages: s.pages });
+    } catch (e) { r.problem = `This PDF's pages couldn't be read in the browser (${e.message || 'unknown error'}), so it is uploaded without page images.`; }
+    return r;
+  }
   if (!RASTER.has(type)) return r; // documents, fonts, video: stored as they are
   r.meta = readExif(u8);
   const { bitmap, fullW, fullH, alpha, error } = await bitmapFrom(new Blob([buf], { type }), u8, type);
@@ -233,6 +242,26 @@ export async function derivativesFromFile(blob, { keepMaster = true } = {}) {
   bitmap.close && bitmap.close();
   return out;
 }
+/**
+ * After a PDF is stored (a new asset or a new version): every page as an image for the review viewer, with the speaker
+ * notes of `notesFile` (a .pptx picked with it) on the matching slides. Returns { pages, notes, warn? }.
+ */
+export async function pdfPagesFor(assetId, versionId, prep, { notesFile = null, onProgress } = {}) {
+  const { attachPdfPages } = await import('./pdfpages.js');
+  let notes = {}; let warn = '';
+  if (notesFile) {
+    try {
+      const { pptxNotes } = await import('./pptx-notes.js');
+      const r = await pptxNotes(notesFile);
+      notes = r.notes;
+      if (prep.pdfPages && r.slides !== prep.pdfPages) warn = `The PowerPoint has ${r.slides} visible slides and the PDF ${prep.pdfPages} pages: check the notes match.`;
+    } catch (e) { warn = `Speaker notes couldn't be read: ${e.message}`; }
+  }
+  const upload = (blob, name) => uploadBlob(blob, { name, type: blob.type, role: 'file' });
+  const out = await attachPdfPages(assetId, versionId, prep.file, { notes, upload, onProgress });
+  return { ...out, warn: out.skipped || warn };
+}
+
 export async function attachDerivatives(assetId, versionId, der) {
   const body = {};
   for (const k of ['thumb', 'preview', 'master']) {
@@ -438,6 +467,18 @@ export async function importView(main) {
         const r = await api('assets', { method: 'POST', body });
         it.assetId = r.id;
       }
+      // A PDF: its pages as images (and the notes of a PowerPoint with the same name in this upload).
+      if (prep.pdfPages && !it.pagesDone) {
+        it.status = 'pages'; drawItem(it);
+        try {
+          const d = await api(`assets/${it.assetId}`);
+          const stem = prep.name.replace(/\.pdf$/i, '').toLowerCase();
+          const twin = items.find((x) => x.prep && /\.pptx$/i.test(x.prep.name) && x.prep.name.replace(/\.pptx$/i, '').toLowerCase() === stem);
+          const r = await pdfPagesFor(it.assetId, d.version.id, prep, { notesFile: twin ? twin.prep.file : null, onProgress: (n, t) => { it.progress = Math.round((n / t) * 100); drawProgress(it); } });
+          it.pagesDone = true;
+          if (r.warn) it.warn = r.warn;
+        } catch (e) { it.warn = `Uploaded, but the page images weren't made: ${e.message}`; }
+      }
       if (prep.needsServerMaster && !it.serverMasterDone) {
         it.status = 'converting'; drawItem(it);
         try {
@@ -470,7 +511,7 @@ export async function importView(main) {
     });
     await Promise.all(workers);
     drawOverall();
-    if (!items.some((x) => ['queued', 'reading', 'ready', 'uploading', 'saving', 'converting', 'starting'].includes(x.status) && x.include)) {
+    if (!items.some((x) => ['queued', 'reading', 'ready', 'uploading', 'saving', 'converting', 'pages', 'starting'].includes(x.status) && x.include)) {
       running = false;
       invalidate();
       if (hooks.refreshHeader) hooks.refreshHeader();
@@ -480,7 +521,7 @@ export async function importView(main) {
   };
 
   // ----- drawing -----
-  const STATUS = { queued: 'Waiting', reading: 'Reading & making previews…', ready: 'Ready', duplicate: 'Duplicate: skipped', problem: 'Problem', starting: 'Starting…', uploading: 'Uploading', saving: 'Saving…', converting: 'Making a web version…', done: 'Uploaded', failed: 'Failed' };
+  const STATUS = { queued: 'Waiting', reading: 'Reading & making previews…', ready: 'Ready', duplicate: 'Duplicate: skipped', problem: 'Problem', starting: 'Starting…', pages: 'Making page images…', uploading: 'Uploading', saving: 'Saving…', converting: 'Making a web version…', done: 'Uploaded', failed: 'Failed' };
   const itemHtml = (it) => {
     const p = it.prep;
     const thumb = p && p.thumb ? (it.thumbUrl || (it.thumbUrl = URL.createObjectURL(p.thumb))) : null;
@@ -493,7 +534,7 @@ export async function importView(main) {
           <span><b>${STATUS[it.status]}${it.status === 'uploading' ? ` ${it.progress}%` : ''}</b></span></div>
         ${it.dupe ? html`<div class="m">${it.dupe.batch ? `Same file as ${it.dupe.title} in this upload.` : it.dupe.hidden ? 'This exact file is already in the library.' : html`This exact file is already in the library: <a href="/a/${it.dupe.id}" data-link target="_blank">${it.dupe.title}</a> (${it.dupe.status}).`}</div>` : ''}
         ${it.error ? html`<div class="m" role="alert">${it.error}</div>` : ''}${it.warn && !it.error ? html`<div class="m">${it.warn}</div>` : ''}
-        ${['uploading', 'saving', 'converting', 'done'].includes(it.status) ? html`<div class="prog" aria-hidden="true"><span data-w="${it.progress}%"></span></div>` : ''}
+        ${['uploading', 'saving', 'converting', 'pages', 'done'].includes(it.status) ? html`<div class="prog" aria-hidden="true"><span data-w="${it.progress}%"></span></div>` : ''}
       </div>
       <div class="act">
         ${it.status === 'duplicate' ? html`<label class="check small"><input type="checkbox" data-anyway="${it.id}" ${it.include ? 'checked' : ''} /> Upload anyway</label>` : ''}

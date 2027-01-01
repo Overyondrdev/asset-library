@@ -517,7 +517,8 @@ export async function manageAssetView(main, id) {
       ${d.versions.map((x) => html`<tr><td><b>v${x.version}</b>${v && x.id === v.id ? html` <span class="pill ok">Current</span>` : ''}</td><td>${x.original_name}<br /><span class="small muted">${fmtLabel(x.original_type)} · ${fmtBytes(x.original_size)}${x.width ? ` · ${x.width}×${x.height}` : ''}${x.note ? ` · ${x.note}` : ''}</span></td>
         <td class="nowrap">${fmtDate(x.created_at)}</td><td class="nowrap">${v && x.id !== v.id ? html`<button type="button" class="btn sm" data-restore="${x.id}">Make current</button>` : ''} ${d.can.download === false ? html`<span class="small muted">Downloads once published</span>` : html`<a class="btn sm" href="${fileUrl(a, 'original', x.id, true)}" download>Download</a>`}</td></tr>`)}
       </tbody></table></div>
-      <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" data-newversion /></label> <span class="small muted" role="status" data-verprog></span></div>
+      <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" multiple data-newversion /></label> <span class="small muted" role="status" data-verprog></span>
+        <p class="hint">A PDF becomes page images for the review automatically. For a deck, pick its PowerPoint file too (select both): the speaker notes go on the matching slides.</p></div>
     </section>
     <section class="card section" aria-labelledby="xf-h"><h2 id="xf-h" class="h3">Extra files</h2>
       <p class="small muted">Approved alternates of this asset (EPS, PDF, AI, a PNG lockup…). People pick them under Format in the download panel.</p>
@@ -583,11 +584,25 @@ export async function manageAssetView(main, id) {
       if (t.hasAttribute('data-newversion') && t.files[0]) {
         const im = await import('./import.js');
         const prog = $('[data-verprog]', root);
-        const prep = await im.prepare(t.files[0]);
+        // The PowerPoint picked with a PDF gives the speaker notes; the PDF (or the only file) is the version.
+        const files = [...t.files];
+        const notesFile = files.length > 1 ? files.find((f) => /\.pptx$/i.test(f.name)) : null;
+        const main = files.find((f) => f !== notesFile) || files[0];
+        prog.textContent = 'Reading the file…';
+        const prep = await im.prepare(main);
+        if (prep.fatal) { toast(prep.problem, { error: true }); prog.textContent = ''; t.value = ''; return; }
         if (prep.problem) toast(prep.problem, { error: true });
         const ids = await im.uploadPrepared(prep, (pct) => { prog.textContent = `Uploading… ${pct}%`; });
-        await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
-        toast('New version uploaded and made current.'); reload();
+        const nv = await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
+        let msg = 'New version uploaded and made current.';
+        if (prep.pdfPages) {
+          try {
+            const r = await im.pdfPagesFor(a.id, nv.version_id, prep, { notesFile, onProgress: (n, total) => { prog.textContent = `Making ${a.type === 'deck' ? 'slides' : 'pages'}… ${n} of ${total}`; } });
+            msg = `New version uploaded with ${r.pages} ${a.type === 'deck' ? 'slides' : 'pages'}${r.notes ? ` and speaker notes on ${r.notes}` : ''}.`;
+            if (r.warn) toast(r.warn, { error: true });
+          } catch (err) { toast(`The version is uploaded, but its page images weren't made: ${err.message}`, { error: true }); }
+        }
+        toast(msg); reload();
       }
       if (t.hasAttribute('data-webmaster') && t.files[0]) {
         const im = await import('./import.js');
