@@ -786,6 +786,10 @@ automatically when a Brand admin links the asset to their request (Requests → 
 (`review_requested`, an ask under the email rule, closed when it's approved or returned); they never download it before
 it's published. The banner names them: "Waiting for … (who asked for it) to review it, then a Brand admin to approve it."
 
+**Nothing unpublished is ever out of sight for Brand admins and owners** (1 Jan 2027): Browse and search show them
+drafts and assets in review too, each marked with its status (still no download), and *Review & manage* opens on
+**In review** only when something is waiting, otherwise on **All**; an empty tab links to the drafts.
+
 **Sent back to draft** from review, an asset is **open for feedback again** if it was open when it was submitted (the
 submit's log entry remembers it), so undoing a submission never hides a draft people were commenting on (1 Jan 2027).
 

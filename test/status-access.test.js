@@ -129,3 +129,15 @@ test('a draft open for feedback, submitted and sent straight back, is open for f
   await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'return' } });
   assert.equal(await sees(env, STAFF, id), false);
 });
+
+test('Brand admins and owners find drafts and assets in review in Browse (marked by status); viewers never do', async () => {
+  const { env } = await setup();
+  const original = await upload(env, worker, CONTRIB, new Uint8Array(100).fill(6), { name: 'deck.pdf', type: 'application/pdf' });
+  const id = (await call(env, worker, '/api/assets', { method: 'POST', as: CONTRIB, body: { type: 'deck', title: 'A draft deck', original } })).data.id;
+  for (const who of [ADMIN, OWNER]) assert.equal(await inCatalog(env, who, id, 'browse'), true, `${who} finds the draft`);
+  assert.equal(await inCatalog(env, STAFF, id, 'browse'), false);
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'submit' } });
+  assert.equal(await inCatalog(env, OWNER, id, 'browse'), true, 'in review too');
+  assert.equal(await inCatalog(env, STAFF, id, 'browse'), false);
+  assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: OWNER })).status, 404, 'still no download');
+});

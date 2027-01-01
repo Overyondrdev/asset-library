@@ -193,7 +193,9 @@ export async function catalog(env, user, scope = 'browse', vertical = '') {
     // Reviewers: everything in review. Contributors: their own (not archived) and everything in review.
     else if (!atLeast(user, 'contributor')) where = 'a.status = \'review\'';
     else { where = '((a.created_by = ? AND a.status != \'archived\') OR a.status = \'review\')'; binds.push(user.email); }
-  } else if (atLeast(user, 'admin')) where = BROWSABLE;
+  // Brand admins and owners find everything that isn't archived, drafts and in review included, each marked with its
+  // status (1 Jan 2027: a draft deck was nowhere the owner looked). Nothing unpublished downloads (canDownload).
+  } else if (atLeast(user, 'admin')) where = "a.status IN ('published', 'draft', 'review')";
   else { where = `${BROWSABLE} AND (a.rights_expires IS NULL OR a.rights_expires = \'\' OR a.rights_expires >= ?)`; binds.push(today()); }
   const rows = (await env.DB.prepare(`SELECT a.*, v.id AS vid, v.thumb_key FROM assets a LEFT JOIN asset_versions v ON v.id = a.current_version_id WHERE ${where} ORDER BY a.featured DESC, a.sort ASC, a.published_at DESC, a.created_at DESC LIMIT 5000`).bind(...binds).all()).results;
   const ids = new Set(rows.map((r) => r.id));
