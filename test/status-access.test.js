@@ -112,3 +112,20 @@ test('the requester reviews the asset: linked from their request, they see it in
   await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { reviewers: [] } });
   assert.equal(await sees(env, REQ, id), false, 'removed: no longer sees it');
 });
+
+test('a draft open for feedback, submitted and sent straight back, is open for feedback again (viewers see it again)', async () => {
+  const { env } = await setup();
+  const original = await upload(env, worker, ADMIN, new Uint8Array(100).fill(5), { name: 'pitch.pdf', type: 'application/pdf' });
+  const id = (await call(env, worker, '/api/assets', { method: 'POST', as: ADMIN, body: { type: 'deck', title: 'Pitch deck for feedback', original } })).data.id;
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: true } });
+  assert.equal(await sees(env, STAFF, id), true, 'open for feedback: everyone sees it');
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'submit' } });
+  assert.equal(await sees(env, STAFF, id), false, 'in review: not for viewers');
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'return' } })).status, 200);
+  assert.equal(await sees(env, STAFF, id), true, 'sent back: open for feedback again');
+  // A draft that wasn't open stays closed when it comes back.
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: false } });
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'submit' } });
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'return' } });
+  assert.equal(await sees(env, STAFF, id), false);
+});

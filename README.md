@@ -786,6 +786,9 @@ automatically when a Brand admin links the asset to their request (Requests → 
 (`review_requested`, an ask under the email rule, closed when it's approved or returned); they never download it before
 it's published. The banner names them: "Waiting for … (who asked for it) to review it, then a Brand admin to approve it."
 
+**Sent back to draft** from review, an asset is **open for feedback again** if it was open when it was submitted (the
+submit's log entry remembers it), so undoing a submission never hides a draft people were commenting on (1 Jan 2027).
+
 ### Not live, versions and history (owner, 31 Dec 2026)
 
 - **Not live, and why**: a draft, an item in review or an archived asset shows "Not live: in review" (or draft,
