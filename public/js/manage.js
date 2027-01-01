@@ -9,6 +9,35 @@ import { UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
 const BG_KEYS = Object.keys(BACKGROUNDS);
 
+/**
+ * A new version of an asset from the files picked (Manage asset and the asset page's Manage panel): the PDF (or the
+ * only file) is the version; a PowerPoint picked with a PDF gives the speaker notes; a PDF's pages are built in the
+ * browser (js/pdfpages.js). `status(text)` shows progress. Returns the message for the toast, or null if nothing was
+ * uploaded.
+ */
+export async function uploadNewVersion(a, files, status = () => {}) {
+  const im = await import('./import.js');
+  const notesFile = files.length > 1 ? files.find((f) => /\.pptx$/i.test(f.name)) : null;
+  const main = files.find((f) => f !== notesFile) || files[0];
+  status('Reading the file…');
+  const prep = await im.prepare(main);
+  if (prep.fatal) { toast(prep.problem, { error: true }); status(''); return null; }
+  if (prep.problem) toast(prep.problem, { error: true });
+  const ids = await im.uploadPrepared(prep, (pct) => status(`Uploading… ${pct}%`));
+  const nv = await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
+  let msg = 'New version uploaded and made current.';
+  if (prep.pdfPages) {
+    const unit = a.type === 'deck' ? 'slides' : 'pages';
+    try {
+      const r = await im.pdfPagesFor(a.id, nv.version_id, prep, { notesFile, onProgress: (n, total) => status(`Making ${unit}… ${n} of ${total}`) });
+      msg = `New version uploaded with ${r.pages} ${unit}${r.notes ? ` and speaker notes on ${r.notes}` : ''}.`;
+      if (r.warn) toast(r.warn, { error: true });
+    } catch (err) { toast(`The version is uploaded, but its page images weren't made: ${err.message}`, { error: true }); }
+  }
+  status('');
+  return msg;
+}
+
 // ---------- review & manage ----------
 export async function manageView(main) {
   if (!can('reviewer') && !((state.me.counts || {}).to_review)) { render(main, html`<div class="wrap"><div class="empty section"><h1>Nothing to review</h1><p>When an asset you asked for is ready, it shows here for your review.</p></div></div>`); return; }
@@ -582,27 +611,9 @@ export async function manageAssetView(main, id) {
     const t = e.target;
     try {
       if (t.hasAttribute('data-newversion') && t.files[0]) {
-        const im = await import('./import.js');
-        const prog = $('[data-verprog]', root);
-        // The PowerPoint picked with a PDF gives the speaker notes; the PDF (or the only file) is the version.
-        const files = [...t.files];
-        const notesFile = files.length > 1 ? files.find((f) => /\.pptx$/i.test(f.name)) : null;
-        const main = files.find((f) => f !== notesFile) || files[0];
-        prog.textContent = 'Reading the file…';
-        const prep = await im.prepare(main);
-        if (prep.fatal) { toast(prep.problem, { error: true }); prog.textContent = ''; t.value = ''; return; }
-        if (prep.problem) toast(prep.problem, { error: true });
-        const ids = await im.uploadPrepared(prep, (pct) => { prog.textContent = `Uploading… ${pct}%`; });
-        const nv = await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
-        let msg = 'New version uploaded and made current.';
-        if (prep.pdfPages) {
-          try {
-            const r = await im.pdfPagesFor(a.id, nv.version_id, prep, { notesFile, onProgress: (n, total) => { prog.textContent = `Making ${a.type === 'deck' ? 'slides' : 'pages'}… ${n} of ${total}`; } });
-            msg = `New version uploaded with ${r.pages} ${a.type === 'deck' ? 'slides' : 'pages'}${r.notes ? ` and speaker notes on ${r.notes}` : ''}.`;
-            if (r.warn) toast(r.warn, { error: true });
-          } catch (err) { toast(`The version is uploaded, but its page images weren't made: ${err.message}`, { error: true }); }
-        }
-        toast(msg); reload();
+        const msg = await uploadNewVersion(a, [...t.files], (txt) => { $('[data-verprog]', root).textContent = txt; });
+        t.value = '';
+        if (msg) { toast(msg); reload(); }
       }
       if (t.hasAttribute('data-webmaster') && t.files[0]) {
         const im = await import('./import.js');

@@ -60,9 +60,10 @@ test('a new PDF version of a deck gets its slides and, from the PowerPoint picke
   admin.on('pageerror', (e) => errors.push(e.message));
   // pdf.js is there for signed-in people (and the sign-in gate covers it: src/vendor.js, test/pdf-pages.test.js).
   expect((await req(admin).get('/vendor/pdfjs/6.5.438/build/pdf.min.mjs')).status()).toBe(200);
-  await admin.goto(`/manage/asset/${DECK}`);
-  await expect(admin.getByRole('heading', { name: 'Versions' })).toBeVisible();
-  await admin.locator('input[data-newversion]').setInputFiles([
+  // From the asset page's Manage panel (owner, 1 Jan 2027); Manage asset's "Upload a new version" runs the same code.
+  await admin.goto(`/a/${DECK}`);
+  await admin.locator('#main').getByRole('button', { name: 'Manage', exact: true }).click();
+  await admin.locator('input[data-mp-version]').setInputFiles([
     { name: 'venue-partners-v2.pdf', mimeType: 'application/pdf', buffer: pdfOf(['Venue partners', 'How it works', 'Results']) },
     { name: 'venue-partners-v2.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: pptxOf(['Welcome the venue team.', '', 'Close with the pilot offer.']) },
   ]);

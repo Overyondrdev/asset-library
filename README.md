@@ -71,11 +71,15 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
-2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
-**Review & manage** (each row's *Manage* link; *Manage* in the sidebar), or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
-Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
-"Manage this asset" are no longer on the asset page.
+Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. **Manage** (owner, 1 Jan 2027: *"I
+should be able to manage the asset right from the asset view in the library if I am an owner"*; replaces the 8 Dec 2026
+"no Manage button"): for whoever may manage the asset (owners, and Brand admins unless the owner setting says owners
+only), a panel on the asset page itself (`public/js/manage-panel.js`) with its status and the actions it allows (Approve &
+publish, Return to draft, Unpublish, Archive, Restore, Open or close for feedback, Feature on home), **Upload a new
+version** (a PDF builds its slides; select the PowerPoint too for speaker notes), Versions and **Edit details &
+guidance**; *Extra files, verticals and guidelines* opens the full Manage asset page, also reached from **Review &
+manage** and **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review also show their review
+buttons in the status banner (Edit details, Submit for review, Withdraw, Approve & publish, Return to draft).
 
 ## Manage asset (Brand admins and owners)
 

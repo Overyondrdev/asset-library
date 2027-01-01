@@ -283,6 +283,7 @@ function pagesView(d) {
 function titleActions(d) {
   // Round icon buttons beside the title (UI kit: little text); each keeps its name for screen readers and as a tooltip.
   return html`<div class="title-actions">
+    ${d.can && d.can.manage ? html`<button type="button" class="btn sm primary" data-manage aria-haspopup="dialog">${ICON.settings} Manage</button>` : ''}
     <button type="button" class="btn icon-only" data-copylink="${d.share_path || assetPath(d.asset)}" aria-label="Copy link" title="Copy link">${ICON.link}</button>
     <button type="button" class="btn icon-only" data-addmine aria-label="Add to my collection" title="Add to my collection">${ICON.bookmark}</button>
     <button type="button" class="btn icon-only" data-guidelines aria-label="Brand guidelines" title="Brand guidelines">${ICON.book}</button>
@@ -297,6 +298,8 @@ function bindPageActions(root, d) {
     if (e.target.closest('[data-guidelines]')) openGuidelines(d.asset);
     if (e.target.closest('[data-versions]')) openVersions(d);
     if (e.target.closest('[data-history]')) openHistory(d);
+    // Owners (and asset managers) manage it right here (owner, 1 Jan 2027).
+    if (e.target.closest('[data-manage]')) import('./manage-panel.js').then((m) => m.openManagePanel(d, { runWorkflow, workflowActions })).catch(showError);
   });
   const banner = $('[data-workflow]', root);
   if (banner) banner.addEventListener('click', async (e) => {
