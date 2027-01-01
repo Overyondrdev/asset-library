@@ -7,6 +7,7 @@
 //   /email/unsubscribe   one-click "turn this email off" from an optional email (List-Unsubscribe-Post), signed link only
 //   /robots.txt, /brand/*  public static files (wordmarks, and the OFL fonts the type assets' staging seed uses)
 //   /fonts/*             the licensed brand fonts (Exposure, Milling) from R2, signed in only (./yondr-fonts.js)
+//   /vendor/pdfjs/*      pdf.js (the browser turns uploaded PDFs into page images), signed in only (./vendor.js)
 //   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
 import { handleApi } from './api.js';
@@ -19,6 +20,7 @@ import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { serveFont } from './yondr-fonts.js';
+import { serveVendor } from './vendor.js';
 import { opsUsage } from './usage.js';
 import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
@@ -139,6 +141,7 @@ export default {
       if (path.startsWith('/files/')) return await once(() => serveFiles(request, env, user, path, ctx));
       // The brand fonts: only here, after the sign-in; never public, never a download (handbook 13 "Brand type").
       if (path.startsWith('/fonts/')) return (await once(() => serveFont(request, env, { signedIn: !!user }))) || notFound();
+      if (path.startsWith('/vendor/')) return (await once(() => serveVendor(request, env, path))) || notFound();
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html', env);

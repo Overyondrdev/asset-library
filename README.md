@@ -217,6 +217,26 @@ Seeded collections for the approved photography: Ravenscroft — approved select
 selects from existing assets, Product shots — Laptop bag / Studio (type *Product shot*). All photo collections default
 their rights to "Approved for Yondr marketing use — confirm before external paid use".
 
+
+### PDFs become pages automatically (owner, 1 Jan 2027)
+
+Uploading a PDF (a new asset on *Upload*, or **Upload a new version** in Manage asset) builds its **page images** for
+the review in the uploader's browser: page 1 becomes the preview and thumbnail, then every page is rendered (longest
+side 1920 px, WebP or JPEG on Safari), uploaded and attached to that version (`POST
+/api/assets/<id>/versions/<vid>/pages`, once per version, only for who may change the asset's files; audited
+`asset.pages`). A deck's pages are "Slide n". A 48-slide, 53 MB deck takes about 12 seconds.
+
+**Speaker notes**: pick the deck's **PowerPoint file (.pptx) with the PDF** (select both in *Upload a new version*; on
+*Upload*, a .pptx with the same name as the PDF). Its notes go on the matching slides; hidden slides are skipped, as PDF
+exports skip them, and a different slide count is flagged. A PDF alone has no notes.
+
+**pdf.js** (Mozilla, Apache-2.0, owner-approved 1 Jan 2027) reads the PDFs. It is not a package dependency and not in
+`public/`: `scripts/vendor-pdfjs.mjs --staging | --remote` downloads the pinned npm release (6.5.438), checks its
+published integrity hash and puts the needed files in the library's bucket under `vendor/pdfjs/<version>/`; the Worker
+serves them to signed-in people only (`src/vendor.js`). It runs without eval and without WebAssembly, so the CSP is
+unchanged. The staging reset keeps `vendor/`. `scripts/add-deck-pages.mjs` builds the pages of a version uploaded
+before this existed (used for the education deck's version 6).
+
 ## Data
 
 - **D1 `yondr-asset-library`** (`4737d454-1d83-49c4-b5c9-22566efa1d2e`), schema in `src/schema.js` (applied
