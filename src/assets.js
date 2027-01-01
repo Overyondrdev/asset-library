@@ -193,7 +193,9 @@ export async function catalog(env, user, scope = 'browse', vertical = '') {
     // Reviewers: everything in review. Contributors: their own (not archived) and everything in review.
     else if (!atLeast(user, 'contributor')) where = 'a.status = \'review\'';
     else { where = '((a.created_by = ? AND a.status != \'archived\') OR a.status = \'review\')'; binds.push(user.email); }
-  } else if (atLeast(user, 'admin')) where = BROWSABLE;
+  // Brand admins and owners find everything that isn't archived, drafts and in review included, each marked with its
+  // status (1 Jan 2027: a draft deck was nowhere the owner looked). Nothing unpublished downloads (canDownload).
+  } else if (atLeast(user, 'admin')) where = "a.status IN ('published', 'draft', 'review')";
   else { where = `${BROWSABLE} AND (a.rights_expires IS NULL OR a.rights_expires = \'\' OR a.rights_expires >= ?)`; binds.push(today()); }
   const rows = (await env.DB.prepare(`SELECT a.*, v.id AS vid, v.thumb_key FROM assets a LEFT JOIN asset_versions v ON v.id = a.current_version_id WHERE ${where} ORDER BY a.featured DESC, a.sort ASC, a.published_at DESC, a.created_at DESC LIMIT 5000`).bind(...binds).all()).results;
   const ids = new Set(rows.map((r) => r.id));
@@ -503,10 +505,18 @@ async function transition(env, user, a, action, note, { requireReview = false, o
   if (t.to === 'review') sets.submitted_at = now;
   if (t.to === 'published') { sets.published_at = now; sets.published_by = user.email; }
   if (t.to === 'archived') sets.archived_at = now;
-  // Leaving draft (submitted, published, archived) ends "open for feedback"; a later draft starts closed again.
+  // Leaving draft (submitted, published, archived) ends "open for feedback". Sent back to draft from review, it opens
+  // again if it was open when it was submitted (1 Jan 2027: a submit undone seconds later hid a deck everyone was
+  // commenting on); the submit's log entry remembers it (`feedback_open`).
   if (a.feedback_open) sets.feedback_open = null;
+  let reopened;
+  if (t.to === 'draft' && a.status === 'review') {
+    const sub = await env.DB.prepare("SELECT detail FROM audit WHERE target = ? AND action = 'asset.submit' ORDER BY at DESC LIMIT 1").bind(a.id).first();
+    if (sub && parseJson(sub.detail, {}).feedback_open) { sets.feedback_open = 1; reopened = true; }
+  }
   await env.DB.prepare(`UPDATE assets SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), a.id).run();
-  await audit(env.DB, user.email, `asset.${action}`, a.id, { from: a.status, to: t.to, note: str(note, 500) || undefined });
+  await audit(env.DB, user.email, `asset.${action}`, a.id, { from: a.status, to: t.to, note: str(note, 500) || undefined,
+    feedback_open: (action === 'submit' && a.feedback_open) || reopened || undefined });
   return t.to;
 }
 

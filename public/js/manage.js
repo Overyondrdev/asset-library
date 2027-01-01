@@ -18,7 +18,10 @@ export async function manageView(main) {
   state.collections = collections;
   const p = new URLSearchParams(location.search);
   const ids = (p.get('ids') || '').split(',').filter(Boolean);
-  const f = { status: p.get('status') || (ids.length ? 'all' : can('admin') || !can('contributor') ? 'review' : 'all'), q: '', ids };
+  // Opens on In review only when something is waiting; otherwise on All, so drafts are never hidden behind an empty tab
+  // (1 Jan 2027: the owner found "nothing in Review" while the education deck sat under Drafts).
+  const waiting = assets.some((a) => a.status === 'review');
+  const f = { status: p.get('status') || (ids.length ? 'all' : (can('admin') || !can('contributor')) && waiting ? 'review' : 'all'), q: '', ids };
   const sel = new Set();
   const edits = new Map(); // id -> { title, tags }
   const admin = can('admin');
@@ -66,7 +69,7 @@ export async function manageView(main) {
         <td class="small">${(a.collections || []).map(colName).filter(Boolean).join(', ') || html`<span class="muted">No collection</span>`}${a.contains_minors ? html`<br /><span class="pill warn">Students</span>` : ''}${a.expired ? html` <span class="pill danger">Expired</span>` : ''}</td>
         <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br />${person(a.created_by, '', { size: 'xs' })}` : ''}</td>
       </tr>`; })}
-    </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}</p></div>`);
+    </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}${f.status !== 'draft' && f.status !== 'all' && counts().draft ? html` <button type="button" class="link" data-status="draft">See the ${plural(counts().draft, 'draft')}</button>` : ''}</p></div>`);
     drawBulk();
   };
   const drawBulk = () => {
