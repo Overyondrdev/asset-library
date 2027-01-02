@@ -89,3 +89,55 @@ test('versions: live vs previous (replaced when, by whom); the full history for 
   assert.deepEqual(edit.changes.find((c) => c.field === 'title'), { field: 'title', from: 'Classroom', to: 'Classroom, spring' });
   assert.deepEqual(h.events.map((e) => e.at), [...h.events.map((e) => e.at)].sort(), 'oldest first');
 });
+
+test('the requester reviews the asset: linked from their request, they see it in review, are asked, and never download it', async () => {
+  const { env } = await setup();
+  const REQ = 'cy.staff@overyondr.com';
+  const r = await call(env, worker, '/api/requests', { method: 'POST', as: REQ, body: { what: 'A flyer for the spring open house', details: 'A5, both sides' } });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const original = await upload(env, worker, CONTRIB, new Uint8Array(100).fill(4), { name: 'open-house.pdf', type: 'application/pdf' });
+  const id = (await call(env, worker, '/api/assets', { method: 'POST', as: CONTRIB, body: { type: 'flyer', title: 'Spring open house flyer', original } })).data.id;
+  const reqId = r.data.id || r.data.request?.id;
+  assert.equal((await call(env, worker, `/api/requests/${reqId}`, { method: 'PATCH', as: ADMIN, body: { asset_id: id, status: 'in_progress' } })).status, 200);
+  assert.equal(await sees(env, REQ, id), false, 'a draft: not yet');
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'submit' } });
+  assert.equal(await sees(env, REQ, id), true, 'in review: the requester reviews it');
+  assert.equal(await inCatalog(env, REQ, id, 'manage'), true, 'in their To review list');
+  assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: REQ })).status, 404, 'no download until it’s published');
+  const me = (await call(env, worker, '/api/me', { as: REQ })).data;
+  assert.equal(me.counts.to_review, 1);
+  assert.ok(env.DB.sqlite.prepare("SELECT 1 FROM notifications WHERE recipient = ? AND kind = 'review_requested'").get(REQ), 'asked to review it');
+  // Brand admins choose who else reviews it; nobody else can.
+  assert.equal((await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: CONTRIB, body: { reviewers: [OWNER] } })).status, 403);
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { reviewers: [] } });
+  assert.equal(await sees(env, REQ, id), false, 'removed: no longer sees it');
+});
+
+test('a draft open for feedback, submitted and sent straight back, is open for feedback again (viewers see it again)', async () => {
+  const { env } = await setup();
+  const original = await upload(env, worker, ADMIN, new Uint8Array(100).fill(5), { name: 'pitch.pdf', type: 'application/pdf' });
+  const id = (await call(env, worker, '/api/assets', { method: 'POST', as: ADMIN, body: { type: 'deck', title: 'Pitch deck for feedback', original } })).data.id;
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: true } });
+  assert.equal(await sees(env, STAFF, id), true, 'open for feedback: everyone sees it');
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'submit' } });
+  assert.equal(await sees(env, STAFF, id), false, 'in review: not for viewers');
+  assert.equal((await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'return' } })).status, 200);
+  assert.equal(await sees(env, STAFF, id), true, 'sent back: open for feedback again');
+  // A draft that wasn't open stays closed when it comes back.
+  await call(env, worker, `/api/assets/${id}`, { method: 'PATCH', as: ADMIN, body: { feedback_open: false } });
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'submit' } });
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: ADMIN, body: { action: 'return' } });
+  assert.equal(await sees(env, STAFF, id), false);
+});
+
+test('Brand admins and owners find drafts and assets in review in Browse (marked by status); viewers never do', async () => {
+  const { env } = await setup();
+  const original = await upload(env, worker, CONTRIB, new Uint8Array(100).fill(6), { name: 'deck.pdf', type: 'application/pdf' });
+  const id = (await call(env, worker, '/api/assets', { method: 'POST', as: CONTRIB, body: { type: 'deck', title: 'A draft deck', original } })).data.id;
+  for (const who of [ADMIN, OWNER]) assert.equal(await inCatalog(env, who, id, 'browse'), true, `${who} finds the draft`);
+  assert.equal(await inCatalog(env, STAFF, id, 'browse'), false);
+  await call(env, worker, `/api/assets/${id}/status`, { method: 'POST', as: CONTRIB, body: { action: 'submit' } });
+  assert.equal(await inCatalog(env, OWNER, id, 'browse'), true, 'in review too');
+  assert.equal(await inCatalog(env, STAFF, id, 'browse'), false);
+  assert.equal((await call(env, worker, `/files/a/${id}/original?dl=1`, { as: OWNER })).status, 404, 'still no download');
+});

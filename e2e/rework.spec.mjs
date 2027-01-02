@@ -169,8 +169,15 @@ test('a Brand admin manages an asset: "Manage this asset" in the ⋯ menu (no Ma
   await owner.goto(`/a/${PHOTO.id}`);
   // the asset page itself has no management section
   for (const gone of ['Versions', 'Extra files', 'Manage this asset']) await expect(owner.getByRole('heading', { name: gone })).toHaveCount(0);
-  // No Manage button on the asset page (owner, 8 Dec 2026); Brand admins and owners have it in the review's ⋯ menu.
-  await expect(owner.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
+  // Manage right on the asset page (owner, 1 Jan 2027; replaces 8 Dec 2026): status actions, a new version, details.
+  await owner.locator('#main').getByRole('button', { name: 'Manage', exact: true }).click();
+  const panel = owner.getByRole('dialog', { name: PHOTO.title });
+  await expect(panel.getByText('Live', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Unpublish' })).toBeVisible();
+  await expect(panel.getByText('Upload a new version')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit details & guidance' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  // The full page is still in the review's ⋯ menu.
   await owner.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
   await owner.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' }).click();
   await expect(owner).toHaveURL(new RegExp(`/manage/asset/${PHOTO.id}$`));
@@ -196,6 +203,7 @@ test('contributors and viewers can’t reach management', async ({ browser }) =>
     await page.goto(`/a/${PHOTO.id}`);
     await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
     await expect(page.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
+    await expect(page.locator('#main').getByRole('button', { name: 'Manage', exact: true })).toHaveCount(0); // only who may manage it
     await page.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
     await expect(page.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' })).toHaveCount(0);
     await page.goto('/manage/guidelines');

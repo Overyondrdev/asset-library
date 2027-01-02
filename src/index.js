@@ -7,6 +7,7 @@
 //   /email/unsubscribe   one-click "turn this email off" from an optional email (List-Unsubscribe-Post), signed link only
 //   /robots.txt, /brand/*  public static files (wordmarks, and the OFL fonts the type assets' staging seed uses)
 //   /fonts/*             the licensed brand fonts (Exposure, Milling) from R2, signed in only (./yondr-fonts.js)
+//   /vendor/pdfjs/*      pdf.js (the browser turns uploaded PDFs into page images), signed in only (./vendor.js)
 //   /__staging/*         the staging twin's tools (src/staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so the sign-in check runs first.
 import { handleApi } from './api.js';
@@ -14,15 +15,18 @@ import { currentUser, roleOf } from './auth.js';
 import { maybeRunDaily, runDaily } from './daily.js';
 import { oneClickOff, SETTINGS_PATH } from './notify.js';
 import { serveFiles } from './files.js';
-import { COMMON, csrfProblem, json } from './http.js';
+import { COMMON, csrfProblem, etagMatches, json } from './http.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { serveFont } from './yondr-fonts.js';
+import { serveVendor } from './vendor.js';
 import { opsUsage } from './usage.js';
 import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
 import { HUB_PREFIX } from './hub.js';
+
+
 // The Yondr home's hub API (src/hub.js) lives on the binding-only entrypoint `Hub`: a Worker needs a service binding with
 // { entrypoint: "Hub" } to reach it; on the public host /api/hub/* is a plain 404.
 export { Hub } from './hub.js';
@@ -65,7 +69,7 @@ function serveStatic(request, path, env = {}) {
   if (!f) return notFound();
   const headers = { ...COMMON, 'content-type': f.type, 'cache-control': cacheControl(path, new URL(request.url).searchParams.has('v')), etag: f.etag };
   if (path.endsWith('.html')) { headers['content-security-policy'] = csp(isStaging(env)); headers['x-frame-options'] = 'DENY'; }
-  if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
+  if (etagMatches(request.headers.get('if-none-match'), f.etag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
 }
 function notFound() {
@@ -139,6 +143,7 @@ export default {
       if (path.startsWith('/files/')) return await once(() => serveFiles(request, env, user, path, ctx));
       // The brand fonts: only here, after the sign-in; never public, never a download (handbook 13 "Brand type").
       if (path.startsWith('/fonts/')) return (await once(() => serveFont(request, env, { signedIn: !!user }))) || notFound();
+      if (path.startsWith('/vendor/')) return (await once(() => serveVendor(request, env, path))) || notFound();
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html', env);

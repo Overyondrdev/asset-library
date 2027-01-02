@@ -137,6 +137,17 @@ export async function listRequests(env, user, scope) {
   return rows.map((r) => ({ ...r, marketing_request_url: marketingRequestUrl(env, r) }));
 }
 
+/** Add someone to an asset's reviewers (once), audited. */
+export async function addReviewer(env, user, assetId, email) {
+  const a = await loadAsset(env, assetId);
+  if (!a || !email) return;
+  const list = parseJson(a.reviewers, []);
+  if (list.includes(email)) return;
+  list.push(email);
+  await env.DB.prepare('UPDATE assets SET reviewers = ? WHERE id = ?').bind(JSON.stringify(list.slice(0, 20)), a.id).run();
+  await audit(env.DB, user.email, 'asset.reviewer_add', a.id, { email, why: 'requested it' });
+}
+
 export async function updateRequest(env, user, id, b, ctx) {
   if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins can answer requests.');
   const r = await env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(Number(id)).first();
@@ -153,6 +164,8 @@ export async function updateRequest(env, user, id, b, ctx) {
   if (!Object.keys(sets).length) throw bad('Nothing to change.');
   sets.handled_by = user.email; sets.updated_at = nowIso();
   await env.DB.prepare(`UPDATE requests SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), r.id).run();
+  // The person who asked for it reviews the asset that answers their request (owner, 31 Dec 2026).
+  if (sets.asset_id) await addReviewer(env, user, sets.asset_id, r.email);
   await audit(env.DB, user.email, 'request.update', r.id, { status: sets.status, forwarded_ref: sets.forwarded_ref });
   // Tell the requester when there is a new reply, or the request is closed (done / declined).
   const after = { ...r, ...sets };

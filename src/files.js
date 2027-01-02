@@ -9,7 +9,7 @@
 // nosniff, and anything that isn't an image, PDF, video, audio or font is sent as an attachment.
 import { canDownload, canEdit, canProcess, canSee, loadAsset } from './assets.js';
 import { logDownload } from './library.js';
-import { COMMON, json } from './http.js';
+import { COMMON, etagMatches, json } from './http.js';
 import { slugify } from './util.js';
 
 const INLINE = /^(image\/|video\/|audio\/|font\/|application\/pdf$)/;
@@ -54,7 +54,7 @@ async function stream(request, env, key, { type, name, dl, immutable }) {
     headers['content-length'] = String(len);
     status = 206;
   } else headers['content-length'] = String(obj.size);
-  if (!range && request.headers.get('if-none-match') && request.headers.get('if-none-match') === obj.httpEtag) return new Response(null, { status: 304, headers });
+  if (!range && etagMatches(request.headers.get('if-none-match'), obj.httpEtag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : obj.body, { status, headers });
 }
 

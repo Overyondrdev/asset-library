@@ -71,11 +71,15 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
-2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
-**Review & manage** (each row's *Manage* link; *Manage* in the sidebar), or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
-Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
-"Manage this asset" are no longer on the asset page.
+Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. **Manage** (owner, 1 Jan 2027: *"I
+should be able to manage the asset right from the asset view in the library if I am an owner"*; replaces the 8 Dec 2026
+"no Manage button"): for whoever may manage the asset (owners, and Brand admins unless the owner setting says owners
+only), a panel on the asset page itself (`public/js/manage-panel.js`) with its status and the actions it allows (Approve &
+publish, Return to draft, Unpublish, Archive, Restore, Open or close for feedback, Feature on home), **Upload a new
+version** (a PDF builds its slides; select the PowerPoint too for speaker notes), Versions and **Edit details &
+guidance**; *Extra files, verticals and guidelines* opens the full Manage asset page, also reached from **Review &
+manage** and **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review also show their review
+buttons in the status banner (Edit details, Submit for review, Withdraw, Approve & publish, Return to draft).
 
 ## Manage asset (Brand admins and owners)
 
@@ -216,6 +220,26 @@ Seeded collections for the approved photography: Ravenscroft — approved select
 **on**), Curated stock — Education / Concert & Experience / Home / Commercial / Ambient & Textural, Education —
 selects from existing assets, Product shots — Laptop bag / Studio (type *Product shot*). All photo collections default
 their rights to "Approved for Yondr marketing use — confirm before external paid use".
+
+
+### PDFs become pages automatically (owner, 1 Jan 2027)
+
+Uploading a PDF (a new asset on *Upload*, or **Upload a new version** in Manage asset) builds its **page images** for
+the review in the uploader's browser: page 1 becomes the preview and thumbnail, then every page is rendered (longest
+side 1920 px, WebP or JPEG on Safari), uploaded and attached to that version (`POST
+/api/assets/<id>/versions/<vid>/pages`, once per version, only for who may change the asset's files; audited
+`asset.pages`). A deck's pages are "Slide n". A 48-slide, 53 MB deck takes about 12 seconds.
+
+**Speaker notes**: pick the deck's **PowerPoint file (.pptx) with the PDF** (select both in *Upload a new version*; on
+*Upload*, a .pptx with the same name as the PDF). Its notes go on the matching slides; hidden slides are skipped, as PDF
+exports skip them, and a different slide count is flagged. A PDF alone has no notes.
+
+**pdf.js** (Mozilla, Apache-2.0, owner-approved 1 Jan 2027) reads the PDFs. It is not a package dependency and not in
+`public/`: `scripts/vendor-pdfjs.mjs --staging | --remote` downloads the pinned npm release (6.5.438), checks its
+published integrity hash and puts the needed files in the library's bucket under `vendor/pdfjs/<version>/`; the Worker
+serves them to signed-in people only (`src/vendor.js`). It runs without eval and without WebAssembly, so the CSP is
+unchanged. The staging reset keeps `vendor/`. `scripts/add-deck-pages.mjs` builds the pages of a version uploaded
+before this existed (used for the education deck's version 6).
 
 ## Data
 
@@ -376,6 +400,7 @@ its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `sr
 | When | Who | Kind | Email |
 | --- | --- | --- | --- |
 | An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away (a bulk submission: one email listing them) |
+| An asset someone asked for is submitted for review (`review_requested`) | Its reviewers (the person whose request it answers, and anyone a Brand admin added) | Asked to act (review it) | Right away; closed when it's approved or returned |
 | Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
 | An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
 | A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
@@ -775,6 +800,22 @@ follows the asset's status** (`canSee` / `canDownload`, worked out on every requ
 asset from published back to draft or review takes it away from Viewers at once (page, files, resized copies,
 catalogue, collections, the home page and links from Marketing Requests and Yondr Tasks), and approving it gives it back
 (`test/status-access.test.js`).
+
+### The requester reviews the asset (owner, 31 Dec 2026)
+
+Each asset has its **reviewers** (`assets.reviewers`): the person whose library request it answers is added
+automatically when a Brand admin links the asset to their request (Requests → the asset; audited
+`asset.reviewer_add`), and Brand admins add or remove others in *Edit details* (*Who reviews it*). While the asset is
+**in review** its reviewers see it (sidebar **To review**), comment on it and are asked by email when it's submitted
+(`review_requested`, an ask under the email rule, closed when it's approved or returned); they never download it before
+it's published. The banner names them: "Waiting for … (who asked for it) to review it, then a Brand admin to approve it."
+
+**Nothing unpublished is ever out of sight for Brand admins and owners** (1 Jan 2027): Browse and search show them
+drafts and assets in review too, each marked with its status (still no download), and *Review & manage* opens on
+**In review** only when something is waiting, otherwise on **All**; an empty tab links to the drafts.
+
+**Sent back to draft** from review, an asset is **open for feedback again** if it was open when it was submitted (the
+submit's log entry remembers it), so undoing a submission never hides a draft people were commenting on (1 Jan 2027).
 
 ### Not live, versions and history (owner, 31 Dec 2026)
 

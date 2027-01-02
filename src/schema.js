@@ -13,7 +13,7 @@ import { TOUR_TABLE } from './tour.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 8; // 8: slide order during a deck's review and its log (23 Dec 2026); 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 9; // 9: assets.reviewers (31 Dec 2026: the requester reviews the asset); // 8: slide order during a deck's review and its log (23 Dec 2026); 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -390,6 +390,9 @@ export const SCHEMA = [
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.
 export const ADDED_COLUMNS = [
+  // Who reviews this asset while it's in review, besides Reviewers and Brand admins (owner, 31 Dec 2026: "The
+  // requester reviews the asset"): a JSON array of emails. The person whose request it answers is added automatically.
+  ['assets', 'reviewers', 'TEXT'],
   // Verticals (Education, Entertainment, Commercial) as a JSON array, e.g. ["education"]. NULL = universal: shown in
   // every vertical (public/js/verticals.js). Logos, fonts and colours are universal whatever is stored here.
   ['assets', 'verticals', 'TEXT'],

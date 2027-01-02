@@ -39,6 +39,8 @@ async function me(env, user, ctx) {
   }
   // Everything in review: Reviewers and Contributors see it too (src/assets.js canSee).
   if (atLeast(user, 'reviewer')) out.counts.in_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first()).n;
+  // What they were asked to review (e.g. the asset they requested): everyone.
+  out.counts.to_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review' AND reviewers LIKE ?").bind(`%\"${user.email}\"%`).first()).n;
   if (atLeast(user, 'admin')) {
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first();
     const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('open', 'in_progress')").first();
@@ -123,6 +125,7 @@ export async function handleApi(request, env, ctx, route, user) {
       if (seg[2] === 'versions' && seg.length === 3 && method === 'POST') return json(await A.newVersion(env, user, id, await body()), 201);
       if (seg[2] === 'versions' && seg[4] === 'restore' && method === 'POST') return json(await A.restoreVersion(env, user, id, seg[3]));
       if (seg[2] === 'versions' && seg[4] === 'derivatives' && method === 'POST') return json(await A.attachDerivatives(env, user, id, seg[3], await body()));
+      if (seg[2] === 'versions' && seg[4] === 'pages' && method === 'POST') return json(await A.attachPages(env, user, id, seg[3], await body()));
       if (seg[2] === 'versions' && seg[4] === 'master' && method === 'POST') return json(await A.serverMaster(env, user, id, seg[3]));
       if (seg[2] === 'files' && seg.length === 3 && method === 'POST') return json(await A.addFile(env, user, id, await body()), 201);
       if (seg[2] === 'files' && seg[4] === 'archive' && method === 'POST') return json(await A.archiveFile(env, user, id, seg[3]));

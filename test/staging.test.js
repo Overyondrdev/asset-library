@@ -72,11 +72,12 @@ test('staging: reset empties the database and bucket (not the CI keys) and recre
   const key = await ciKey(env);
   await call(env, worker, '/api/requests', { base: STAGING_BASE, method: 'POST', as: STAFF, body: { what: 'A logo lockup' } });
   await env.FILES.put('u/xx/leftover.jpg', new Uint8Array(3));
+  await env.FILES.put('vendor/pdfjs/6.5.438/build/pdf.min.mjs', 'export {}'); // app code (src/vendor.js): kept
   assert.equal((await st(env, '/__staging/reset', { method: 'POST', as: null })).status, 403);
   const r = await st(env, '/__staging/reset', { method: 'POST', as: null, headers: { 'x-staging-key': key } });
   assert.equal(r.status, 200);
   assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM requests').get().n, 0);
-  assert.equal(env.FILES.map.size, 0);
+  assert.deepEqual([...env.FILES.map.keys()], ['vendor/pdfjs/6.5.438/build/pdf.min.mjs'], 'test files gone, pdf.js kept');
   assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM staging_test_keys').get().n, 1);
   assert.deepEqual(env.DB.sqlite.prepare('SELECT email, role FROM roles ORDER BY email').all().map((x) => [x.email, x.role]),
     [[TEST_PEOPLE.admin.email, 'admin'], [TEST_PEOPLE.contributor.email, 'contributor'], [TEST_PEOPLE.libOwner.email, 'owner'], [TEST_PEOPLE.owner.email, 'owner'], [TEST_PEOPLE.reviewer.email, 'reviewer']]);

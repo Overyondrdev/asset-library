@@ -9,16 +9,48 @@ import { UNIVERSAL_TYPES, VERTICAL_KEYS, VERTICALS } from './verticals.js';
 
 const BG_KEYS = Object.keys(BACKGROUNDS);
 
+/**
+ * A new version of an asset from the files picked (Manage asset and the asset page's Manage panel): the PDF (or the
+ * only file) is the version; a PowerPoint picked with a PDF gives the speaker notes; a PDF's pages are built in the
+ * browser (js/pdfpages.js). `status(text)` shows progress. Returns the message for the toast, or null if nothing was
+ * uploaded.
+ */
+export async function uploadNewVersion(a, files, status = () => {}) {
+  const im = await import('./import.js');
+  const notesFile = files.length > 1 ? files.find((f) => /\.pptx$/i.test(f.name)) : null;
+  const main = files.find((f) => f !== notesFile) || files[0];
+  status('Reading the file…');
+  const prep = await im.prepare(main);
+  if (prep.fatal) { toast(prep.problem, { error: true }); status(''); return null; }
+  if (prep.problem) toast(prep.problem, { error: true });
+  const ids = await im.uploadPrepared(prep, (pct) => status(`Uploading… ${pct}%`));
+  const nv = await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
+  let msg = 'New version uploaded and made current.';
+  if (prep.pdfPages) {
+    const unit = a.type === 'deck' ? 'slides' : 'pages';
+    try {
+      const r = await im.pdfPagesFor(a.id, nv.version_id, prep, { notesFile, onProgress: (n, total) => status(`Making ${unit}… ${n} of ${total}`) });
+      msg = `New version uploaded with ${r.pages} ${unit}${r.notes ? ` and speaker notes on ${r.notes}` : ''}.`;
+      if (r.warn) toast(r.warn, { error: true });
+    } catch (err) { toast(`The version is uploaded, but its page images weren't made: ${err.message}`, { error: true }); }
+  }
+  status('');
+  return msg;
+}
+
 // ---------- review & manage ----------
 export async function manageView(main) {
-  if (!can('reviewer')) { render(main, html`<div class="wrap"><div class="empty section"><h1>Contributors only</h1><p>Ask a Brand admin to make you a Contributor to upload and manage assets.</p></div></div>`); return; }
+  if (!can('reviewer') && !((state.me.counts || {}).to_review)) { render(main, html`<div class="wrap"><div class="empty section"><h1>Nothing to review</h1><p>When an asset you asked for is ready, it shows here for your review.</p></div></div>`); return; }
   // Reviewers (owner, 31 Dec 2026): everything in review, to open and comment on; nothing to edit or upload here.
   const reviewerOnly = !can('contributor');
   const [{ assets, collections }] = await Promise.all([api('catalog?scope=manage')]);
   state.collections = collections;
   const p = new URLSearchParams(location.search);
   const ids = (p.get('ids') || '').split(',').filter(Boolean);
-  const f = { status: p.get('status') || (ids.length ? 'all' : can('admin') || !can('contributor') ? 'review' : 'all'), q: '', ids };
+  // Opens on In review only when something is waiting; otherwise on All, so drafts are never hidden behind an empty tab
+  // (1 Jan 2027: the owner found "nothing in Review" while the education deck sat under Drafts).
+  const waiting = assets.some((a) => a.status === 'review');
+  const f = { status: p.get('status') || (ids.length ? 'all' : (can('admin') || !can('contributor')) && waiting ? 'review' : 'all'), q: '', ids };
   const sel = new Set();
   const edits = new Map(); // id -> { title, tags }
   const admin = can('admin');
@@ -29,7 +61,7 @@ export async function manageView(main) {
   const editable = (a) => manager || (admin ? a.status === 'draft' || a.status === 'review' : a.mine && a.status === 'draft');
   const canArchive = manager;
   render(main, html`<div class="wrap" data-view-root>
-    <div class="page-head"><div><h1>${admin ? 'Review & manage' : reviewerOnly ? 'In review' : 'My uploads'}</h1>${reviewerOnly ? html`<p>Assets waiting for a Brand admin’s approval. They aren’t live: only reviewers, contributors and Brand admins can see them, and nobody can download them until they’re published. Open one to comment on it.</p>` : html`<p>${admin ? `Approve uploads, fix their details, feature them on home.${manager ? ' Manage opens versions, extra files and archive.' : ''}` : 'Your drafts and submissions, and everything waiting for review. A Brand admin approves them.'}</p>`}</div>
+    <div class="page-head"><div><h1>${admin ? 'Review & manage' : !can('reviewer') ? 'To review' : reviewerOnly ? 'In review' : 'My uploads'}</h1>${reviewerOnly ? html`<p>Assets waiting for a Brand admin’s approval. They aren’t live: only reviewers, contributors and Brand admins can see them, and nobody can download them until they’re published. Open one to comment on it.</p>` : html`<p>${admin ? `Approve uploads, fix their details, feature them on home.${manager ? ' Manage opens versions, extra files and archive.' : ''}` : 'Your drafts and submissions, and everything waiting for review. A Brand admin approves them.'}</p>`}</div>
       ${reviewerOnly ? '' : html`<a class="btn" href="/upload" data-link>${ICON.upload} Upload</a>`}</div>
     ${hooks.usageBanner ? hooks.usageBanner() : ''}
     <div data-batch></div>
@@ -66,7 +98,7 @@ export async function manageView(main) {
         <td class="small">${(a.collections || []).map(colName).filter(Boolean).join(', ') || html`<span class="muted">No collection</span>`}${a.contains_minors ? html`<br /><span class="pill warn">Students</span>` : ''}${a.expired ? html` <span class="pill danger">Expired</span>` : ''}</td>
         <td>${badges({ ...a, expired: false }, { showStatus: true })}${a.featured ? html` <span class="pill dark">Featured</span>` : ''}${admin && a.created_by ? html`<br />${person(a.created_by, '', { size: 'xs' })}` : ''}</td>
       </tr>`; })}
-    </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}</p></div>`);
+    </tbody></table></div>` : html`<div class="empty"><h2>Nothing here</h2><p>${f.status === 'review' ? 'No assets are waiting for review.' : 'No assets match.'}${f.status !== 'draft' && f.status !== 'all' && counts().draft ? html` <button type="button" class="link" data-status="draft">See the ${plural(counts().draft, 'draft')}</button>` : ''}</p></div>`);
     drawBulk();
   };
   const drawBulk = () => {
@@ -240,12 +272,26 @@ export function editAssetDialog(d, done) {
     <div class="field"><label for="e-tags">Tags <span class="muted">(separated by commas)</span></label><input id="e-tags" class="input" name="tags" value="${d.tags.join(', ')}" /></div>
     <div class="field"><span class="label" id="col-l">Collections</span><div class="chips" role="group" aria-labelledby="col-l">${cols.map((c) => html`<label class="check"><input type="checkbox" name="collections" value="${c.id}" ${d.collections.some((x) => x.id === c.id) ? 'checked' : ''} /> ${c.name}</label>`)}</div></div>
     ${can('admin') ? html`<label class="check"><input type="checkbox" name="featured" ${a.featured ? 'checked' : ''} /> Feature on the home page and first in lists</label>` : ''}
+    ${can('admin') ? html`<div class="field"><label for="e-rev">Who reviews it <span class="muted">(besides Reviewers and Brand admins)</span></label>
+      <p class="chips" data-rev-list>${(a.reviewers || []).map((e) => html`<span class="chip" data-rev="${e}">${e} <button type="button" class="link" data-rmrev="${e}" aria-label="Remove ${e}">×</button></span>`)}</p>
+      <input id="e-rev" class="input" type="email" data-people placeholder="Add a person" autocomplete="off" />
+      <p class="hint">The person who asked for it reviews it while it’s in review (added automatically when their request is linked to it). They can see and comment on it, not download it.</p></div>` : ''}
     <p class="small" role="alert" data-err></p>
     <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div>
   </form>`, { wide: true, label: `Edit ${a.title}` });
   const form = dlg.querySelector('form');
   let n = (a.colors || []).length;
+  form.addEventListener('people:select', (e) => {
+    const em = e.detail && e.detail.email;
+    if (!em || e.target.id !== 'e-rev' || $(`[data-rev="${em}"]`, form)) return;
+    const span = document.createElement('span');
+    render(span, html`<span class="chip" data-rev="${em}">${em} <button type="button" class="link" data-rmrev="${em}" aria-label="Remove ${em}">×</button></span>`);
+    $('[data-rev-list]', form).appendChild(span.firstElementChild);
+    e.target.value = '';
+  });
   form.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-rmrev]');
+    if (rm) { rm.closest('[data-rev]').remove(); return; }
     if (e.target.closest('[data-addcolor]')) { const div = document.createElement('div'); render(div, colorRow({}, n++)); $('[data-colors]', form).appendChild(div.firstElementChild); }
     if (e.target.closest('[data-rmcolor]')) e.target.closest('[data-color-row]').remove();
   });
@@ -261,6 +307,7 @@ export function editAssetDialog(d, done) {
     body.tags = String(fd.get('tags') || '').split(',').map((x) => x.trim()).filter(Boolean);
     body.colors = $$('[data-color-row]', form).map((r) => Object.fromEntries($$('[data-c]', r).map((i) => [i.dataset.c, i.value.trim()])));
     if (can('admin')) body.featured = fd.get('featured') === 'on';
+    if (can('admin')) body.reviewers = $$('[data-rev]', form).map((x) => x.dataset.rev);
     try {
       await api(`assets/${a.id}`, { method: 'PATCH', body });
       close(); toast('Saved.'); done();
@@ -499,7 +546,8 @@ export async function manageAssetView(main, id) {
       ${d.versions.map((x) => html`<tr><td><b>v${x.version}</b>${v && x.id === v.id ? html` <span class="pill ok">Current</span>` : ''}</td><td>${x.original_name}<br /><span class="small muted">${fmtLabel(x.original_type)} · ${fmtBytes(x.original_size)}${x.width ? ` · ${x.width}×${x.height}` : ''}${x.note ? ` · ${x.note}` : ''}</span></td>
         <td class="nowrap">${fmtDate(x.created_at)}</td><td class="nowrap">${v && x.id !== v.id ? html`<button type="button" class="btn sm" data-restore="${x.id}">Make current</button>` : ''} ${d.can.download === false ? html`<span class="small muted">Downloads once published</span>` : html`<a class="btn sm" href="${fileUrl(a, 'original', x.id, true)}" download>Download</a>`}</td></tr>`)}
       </tbody></table></div>
-      <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" data-newversion /></label> <span class="small muted" role="status" data-verprog></span></div>
+      <div class="section"><label class="btn sm">${ICON.upload} Upload a new version<input type="file" class="sr" multiple data-newversion /></label> <span class="small muted" role="status" data-verprog></span>
+        <p class="hint">A PDF becomes page images for the review automatically. For a deck, pick its PowerPoint file too (select both): the speaker notes go on the matching slides.</p></div>
     </section>
     <section class="card section" aria-labelledby="xf-h"><h2 id="xf-h" class="h3">Extra files</h2>
       <p class="small muted">Approved alternates of this asset (EPS, PDF, AI, a PNG lockup…). People pick them under Format in the download panel.</p>
@@ -563,13 +611,9 @@ export async function manageAssetView(main, id) {
     const t = e.target;
     try {
       if (t.hasAttribute('data-newversion') && t.files[0]) {
-        const im = await import('./import.js');
-        const prog = $('[data-verprog]', root);
-        const prep = await im.prepare(t.files[0]);
-        if (prep.problem) toast(prep.problem, { error: true });
-        const ids = await im.uploadPrepared(prep, (pct) => { prog.textContent = `Uploading… ${pct}%`; });
-        await api(`assets/${a.id}/versions`, { method: 'POST', body: { ...ids, width: prep.width, height: prep.height, sha256: prep.sha256, has_alpha: prep.hasAlpha, note: '' } });
-        toast('New version uploaded and made current.'); reload();
+        const msg = await uploadNewVersion(a, [...t.files], (txt) => { $('[data-verprog]', root).textContent = txt; });
+        t.value = '';
+        if (msg) { toast(msg); reload(); }
       }
       if (t.hasAttribute('data-webmaster') && t.files[0]) {
         const im = await import('./import.js');

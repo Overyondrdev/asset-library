@@ -150,7 +150,9 @@ export async function resetStaging(env) {
   let files = 0;
   do {
     const page = await env.FILES.list({ cursor, limit: 1000 });
-    if (page.objects.length) { await env.FILES.delete(page.objects.map((o) => o.key)); files += page.objects.length; }
+    // pdf.js (vendor/…, src/vendor.js) is app code, not test data: it stays, as in production.
+    const keys = page.objects.map((o) => o.key).filter((k) => !k.startsWith('vendor/'));
+    if (keys.length) { await env.FILES.delete(keys); files += keys.length; }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   const ts = new Date().toISOString();
