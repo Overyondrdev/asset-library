@@ -296,3 +296,19 @@ export const SHORTCUTS = [
   ['A (with a comment open)', 'Assign it'], ['Arrows, Enter', 'Move the cross on the asset, comment there'], ['Ctrl/⌘ + Enter', 'Post or send'],
   ['F', 'Full screen'], ['Esc', 'Cancel, back or close'], ['?', 'This list'],
 ];
+
+// The running conversation about an asset (owner, 23 Dec 2026: "a tab for a running conversation where people can leave
+// comments without having to comment on the asset specifically"): one feedback item per asset with no spot, titled
+// "Conversation" (topic "conversation"); each message after the first is a reply in it. Kept out of the comments list.
+export const CONVERSATION_TITLE = 'Conversation';
+export const isConversation = (it) => !!it && !it.anchor && it.title === CONVERSATION_TITLE;
+/** The conversation's messages in order: each root item's own message, then its replies (internal notes left out). */
+export function conversationMessages(roots, threads) {
+  const out = [];
+  for (const r of [...roots].sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || x.id - y.id)) {
+    out.push({ id: `i${r.id}`, root: r.id, author: r.author, author_name: r.author_name, mine: !!r.mine, created_at: r.created_at, body: r.message });
+    const t = threads.get(r.id);
+    for (const c of (t && t.comments) || []) if (!c.internal) out.push({ id: `c${c.id || `${r.id}-${c.created_at}`}`, root: r.id, author: c.author, author_name: c.author_name, mine: !!c.mine, created_at: c.created_at, body: c.body });
+  }
+  return out.sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)));
+}

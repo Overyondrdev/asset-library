@@ -68,7 +68,10 @@ const round = (page) => page.locator('[data-rv-strip]');
 const marker = (page, id) => page.locator(`[data-mk="${id}"]`);
 const card = (page, id) => panel(page).locator(`[data-card="${id}"]`);
 const heading = (page) => panel(page).locator('#rv-tv-h');
-const ddPick = async (page, key, value, scope = page) => { await scope.locator(`[data-dd-btn="${key}"]`).click(); await scope.locator(`[data-dd-item="${key}"][data-v="${value}"]`).click(); };
+const ddPick = async (page, key, value, scope = page) => {
+  // Comment filters (fpage, ftype, fround, …) sit behind the Filter button since the calmer panel (#61).
+  if (/^f/.test(key) && await page.locator('[data-rv-panel] #rv-fbar').count() && await page.locator('[data-rv-panel] #rv-fbar').isHidden()) await page.locator('[data-rv-panel] [data-filters-toggle]').click();
+  await scope.locator(`[data-dd-btn="${key}"]`).click(); await scope.locator(`[data-dd-item="${key}"][data-v="${value}"]`).click(); };
 async function open(page, query = '', id = DEMO.id) {
   await page.goto(`/a/${id}${query}`);
   await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
@@ -107,8 +110,23 @@ async function noLoops(page, where) {
   expect(loops, `infinite animations ${where}`).toEqual([]);
 }
 async function openFromCard(page, id) {
+  // A published asset starts with its comments hidden (asset page by stage, #56): show them first.
+  if (!(await panel(page).isVisible())) {
+    const show = page.getByRole('button', { name: /^Show comments \(.+ open\)$/ });
+    if (await show.count()) await show.first().click();
+    await expect(panel(page)).toBeVisible();
+  }
   if (await heading(page).count()) await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
   if (!(await card(page, id).count())) { await panel(page).getByRole('radio', { name: 'All' }).click(); await ddPick(page, 'fround', 'all', panel(page)); }
+  // The list redraws a moment after a filter change, so keep looking for a few seconds: open comments from earlier
+  // versions are folded (#65), and the list shows 40 at a time (Show more).
+  const fold = panel(page).locator('[data-earlier-toggle]');
+  const more = panel(page).locator('[data-more-list]');
+  for (let k = 0; k < 20 && !(await card(page, id).isVisible()); k++) {
+    if (await fold.count() && (await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    else if (await more.count()) await more.click();
+    await page.waitForTimeout(250);
+  }
   await card(page, id).click();
   await expect(heading(page)).toBeVisible();
   await expect(panel(page).locator('[data-thread-loading]')).toHaveCount(0);
@@ -269,7 +287,9 @@ test('fine marks: highlight, arrow and area are about 2 px at 100 % and scale wi
   await expect(heading(page)).toBeVisible();
   const pen = page.locator('.rv-pen').first();
   await expect(pen).toBeVisible();
-  const sw = () => pen.evaluate((el) => parseFloat(getComputedStyle(el).strokeWidth));
+  // The marks are redrawn on hover and selection, so a single read can land mid-redraw: read until there is a number.
+  const read = () => pen.evaluate((el) => parseFloat(getComputedStyle(el).strokeWidth)).catch(() => NaN);
+  const sw = async () => { for (let k = 0; k < 40; k++) { const v = await read(); if (Number.isFinite(v)) return v; await page.waitForTimeout(100); } return NaN; };
   const atFit = await sw();
   expect(atFit).toBeLessThanOrEqual(2);
   expect(atFit).toBeGreaterThanOrEqual(1.25);
@@ -298,6 +318,8 @@ test('dropdowns are the site component (menu button + .menu-pop), never a native
   await expect(round(page)).toContainText('Go to the current round');
   await round(page).getByRole('button', { name: 'Go to the current round' }).click();
   await expect(round(page)).toContainText('Round 3');
+  // The filters are folded under the Filter button (owner, 23 Dec 2026).
+  await panel(page).locator('[data-filters-toggle]').click();
   // Keyboard: open, arrow, Escape.
   await page.locator('[data-dd-btn="group"]').focus();
   await page.keyboard.press('Enter');
@@ -348,6 +370,8 @@ test('the round header: one line, details drawer (reviewers, decisions, due date
   await drawer.getByLabel('Due date').dispatchEvent('change');
   await expect(round(page)).toContainText('Due Thu 31 Dec');
   await drawer.getByLabel(/Require these reviewers to approve/).check();
+  // The tick saves in the background: wait for that save before deciding, or the server may not know it yet.
+  await page.waitForLoadState('networkidle');
   await ddPick(page, 'rstate', 'approved', round(page));
   await expect(page.locator('.toast.err')).toContainText(/every named reviewer/);
   await expect(round(page).locator('.rv-state')).toHaveText('In review');
@@ -489,7 +513,7 @@ test('status: Resolve, the status menu (In progress, Back to Open, Won’t chang
 test('bulk and fast triage: the brand team selects several and resolves, assigns or moves them; R and A from the keyboard', async ({ browser }) => {
   const page = await pageAs(browser, P.admin, LAPTOP);
   await open(page);
-  await panel(page).getByRole('button', { name: /Select several/ }).click();
+  await panel(page).getByRole('button', { name: 'Select', exact: true }).click();
   const picks = panel(page).locator('[data-pick]');
   await expect(picks.first()).toBeVisible();
   for (let i = 0; i < 3; i++) await picks.nth(i).check();
@@ -510,7 +534,9 @@ test('bulk and fast triage: the brand team selects several and resolves, assigns
   await panel(page).locator('[data-bulk="done"]').click();
   await expect(page.locator('.toast').last()).toContainText(/Resolved 3 comments/);
   for (const id of chosen) await expect(card(page, id)).toContainText('Resolved');
-  await panel(page).getByRole('button', { name: 'Cancel' }).click();
+  // A group resolve leaves Select by itself (it offers Undo instead); Cancel is only there if it didn't.
+  const cancel = panel(page).locator('[data-bulk-off]');
+  if (await cancel.count()) await cancel.click();
   // Keyboard triage: J opens the next comment, R resolves it, A opens Assign.
   await panel(page).getByRole('radio', { name: 'Open' }).click();
   await page.locator('[data-canvas]').first().focus();
@@ -556,6 +582,41 @@ test('markers: a light preview without redraws; click opens the thread in the pa
   await marker(page, id).click();
   await page.keyboard.press('Escape');
   await expect(heading(page)).toHaveCount(0);
+  await page.context().close();
+});
+
+test('the list follows the page being viewed; Back from a comment returns to the same spot in the list', async ({ browser }) => {
+  const page = await pageAs(browser, P.admin, LAPTOP);
+  await open(page);
+  const list = panel(page).locator('[data-rv-list]');
+  await expect(list.locator('[data-gpage="1"]')).toHaveAttribute('aria-current', 'page');
+  // The element that scrolls the list (the list box on a laptop).
+  const scroller = () => list.evaluate((box) => { for (let el = box; el; el = el.parentElement) { if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el === box ? 'box' : 'other'; } return 'none'; });
+  expect(await scroller()).toBe('box');
+  const top = () => list.evaluate((box) => box.scrollTop);
+  // Next page: page 2's comments come to the top of the list and are marked as the page being viewed.
+  await page.getByRole('button', { name: /Next page/ }).first().click();
+  const p2 = list.locator('[data-gpage="2"]');
+  await expect(p2).toHaveAttribute('aria-current', 'page');
+  await expect(list.locator('[data-gpage="1"]')).not.toHaveAttribute('aria-current', 'page');
+  await expect.poll(async () => Math.abs((await p2.boundingBox()).y - (await list.boundingBox()).y), { timeout: 5_000 }).toBeLessThan(40);
+  // Back to page 1: the list goes back to the top.
+  await page.getByRole('button', { name: /Previous page/ }).first().click();
+  await expect(list.locator('[data-gpage="1"]')).toHaveAttribute('aria-current', 'page');
+  await expect.poll(top, { timeout: 5_000 }).toBeLessThan(40);
+  // Scroll part-way down, open a comment there, come Back: the same spot.
+  await list.evaluate((box) => { box.scrollTop = Math.round(box.scrollHeight / 3); });
+  await page.waitForTimeout(200);
+  const before = await top();
+  expect(before).toBeGreaterThan(100);
+  const cardThere = await list.evaluate((box) => { const r = box.getBoundingClientRect(); const c = [...box.querySelectorAll('[data-card]')].find((x) => { const b = x.getBoundingClientRect(); return b.top > r.top + 40 && b.bottom < r.bottom; }); return c && c.getAttribute('data-card'); });
+  expect(cardThere).toBeTruthy();
+  await list.locator(`[data-card="${cardThere}"]`).click();
+  await expect(heading(page)).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Back to all comments' }).click();
+  await expect.poll(async () => Math.abs((await top()) - before), { timeout: 5_000 }).toBeLessThan(3);
+  await expect(panel(page).locator(`[data-card="${cardThere}"]`)).toBeFocused();
+  expect(page.errors).toEqual([]);
   await page.context().close();
 });
 
@@ -616,9 +677,9 @@ test('phones: a two-row toolbar with every tool; a tapped marker opens the threa
   const h = (await tb.boundingBox()).height;
   expect(h).toBeLessThan(110); // at most two rows
   await shot(page, '10-phone-toolbar');
-  await page.getByRole('button', { name: /^Comments: \d+ open$/ }).tap();
+  await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).first().tap();
   await expect(panel(page)).toBeVisible();
-  await panel(page).getByRole('button', { name: 'Close comments' }).tap();
+  await panel(page).getByRole('button', { name: 'Hide comments' }).tap();
   await expect(panel(page)).toBeHidden();
   const first = page.locator('[data-mk]').first();
   const tapped = Number(await first.getAttribute('data-mk'));
@@ -651,7 +712,7 @@ for (const width of [375, 768, 1280]) {
     await round(page).locator('[data-round-toggle]').click();
     await expectCleanLayout(page, `round drawer at ${width}`, NO_TAB);
     await round(page).locator('[data-round-toggle]').click();
-    if (width < 1000) await page.getByRole('button', { name: /^Comments: \d+ open$/ }).click();
+    if (width < 1000) await page.getByRole('button', { name: /^Show comments \(\d+ open\)$/ }).first().click();
     await openFromCard(page, ids.headline);
     await expectCleanLayout(page, `thread at ${width}`, NO_TAB);
     await shot(page, `11-layout-thread-${width}`);
@@ -720,7 +781,8 @@ test('Publish as Lee (library owner, not a feedback owner): Bea approves round 3
   await dlg.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(round(page)).toContainText(/Published by Lee L\. on/);
   await expect(round(page).locator('.rv-state')).toHaveText('Published');
-  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
+  // Published: the asset page shows its ready-to-use layout (#56): no commenting tools, comments hidden until shown.
+  await expect(page.getByRole('button', { name: 'Comment (C)' })).toHaveCount(0);
   await openFromCard(page, ids.headline);
   await expect(panel(page)).toContainText('Read-only: this asset was published');
   await round(page).getByRole('button', { name: 'Reopen review…' }).click();
@@ -744,10 +806,41 @@ test('the feedback tool unreachable: the asset still shows, with a calm notice a
   await page.goto(`/a/${DEMO.id}`);
   await expect(page.locator('[data-review] .rv-img').first()).toBeVisible();
   await expect(page.locator('[data-rv-notice]')).toContainText('Comments can’t be loaded right now');
-  await expect(page.getByRole('button', { name: 'Comment (C)' })).toBeDisabled();
+  // No commenting while comments can't load: the tool is disabled, or not there at all on a published asset, whose
+  // comments start hidden (the test before this one publishes the demo; asset page by stage, #56).
+  const tool = page.getByRole('button', { name: 'Comment (C)' });
+  if (await tool.count()) await expect(tool).toBeDisabled();
+  // A published asset keeps notices out of the way until comments are opened (app.css `.ap-ready`): open them first.
+  const show = page.getByRole('button', { name: /^Show comments \(.+ open\)$/ });
+  if (await show.count()) await show.first().click();
   await page.unroute(`${FEEDBACK}/api/**`);
   await page.locator('[data-rv-notice]').getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('[data-rv-notice]')).toBeHidden();
   await expect(page.locator('[data-mk]').first()).toBeVisible();
   await page.context().close();
 });
+
+// Owner's screenshot, 25 Dec 2026: a reused class name laid the open comment out side by side (name, text, spot and
+// Agree squeezed into columns). An open comment reads top to bottom: name, text, where, reactions, each the panel's width.
+for (const width of [1000, 1440, 375]) {
+  test(`an open comment reads top to bottom, full width, at ${width}px`, async ({ browser }) => {
+    const page = await pageAs(browser, P.admin, { width });
+    await open(page);
+    if (width < 700) await page.locator('[data-rv-tab], .rv-tab').first().click().catch(() => {});
+    await openFromCard(page, ids.headline);
+    const parts = await panel(page).locator('[data-tv-body] .rv-msg').evaluate((msg) => {
+      const body = msg.getBoundingClientRect();
+      return [...msg.children].filter((c) => c.getBoundingClientRect().height > 0).map((c) => { const r = c.getBoundingClientRect(); return { cls: c.className, left: r.left - body.left, top: r.top, bottom: r.bottom, width: r.width / body.width }; });
+    });
+    expect(parts.length).toBeGreaterThan(2);
+    for (let k = 1; k < parts.length; k++) {
+      expect(parts[k].top, `${parts[k].cls} starts below ${parts[k - 1].cls}`).toBeGreaterThanOrEqual(parts[k - 1].bottom - 1);
+      expect(Math.abs(parts[k].left), `${parts[k].cls} starts at the left edge`).toBeLessThan(2);
+    }
+    const text = parts.find((p) => /rv-msg-text/.test(p.cls));
+    expect(text.width, 'the comment text uses the panel width').toBeGreaterThan(0.9);
+    await expectCleanLayout(page, `open comment at ${width}`, NO_TAB);
+    expect(page.errors).toEqual([]);
+    await page.context().close();
+  });
+}

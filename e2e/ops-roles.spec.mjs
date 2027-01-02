@@ -23,7 +23,7 @@ test('a Brand admin (not an owner) gets 403 through the Ops path', async ({ brow
 test('an owner sets and removes a role; can’t change their own', async ({ browser }) => {
   const oscar = await pageAs(browser, P.owner);
   const list = await (await ops(oscar, 'GET')).json();
-  expect(list.roles.map((r) => r.id)).toEqual(['contributor', 'admin', 'owner']);
+  expect(list.roles.map((r) => r.id)).toEqual(['reviewer', 'contributor', 'admin', 'owner']);
   const set = await ops(oscar, 'PUT', { email: P.viewer, role: 'contributor' });
   expect(set.status()).toBe(200);
   expect((await set.json()).people.find((p) => p.email === P.viewer).role).toBe('contributor');

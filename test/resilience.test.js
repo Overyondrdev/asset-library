@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import worker from '../src/index.js';
 import { maybeRunDaily, resetDailyCache } from '../src/daily.js';
 import { notFound } from '../src/http.js';
-import { quietly, retry } from '../src/util.js';
+import { clock, quietly, retry } from '../src/util.js';
 import { call, CONTRIB, makeEnv, OWNER, publishedPhoto, STAFF, upload } from './helpers.js';
 
 const noWait = async () => {};
@@ -110,11 +110,14 @@ test('notifications failing: submitting for review still works', async () => {
   assert.equal(r.data.status, 'review');
 });
 
-test('daily job: if claiming the day fails, a later request in the same isolate tries again', async () => {
+test('daily job: if claiming the day fails, a later request in the same isolate tries again', async (t) => {
+  const real = clock.now;
+  clock.now = () => Date.parse('2026-12-21T15:00:00Z'); // a Monday, 10:00 in New York (working hours)
+  t.after(() => { clock.now = real; });
   const env = await makeEnv();
   await call(env, worker, '/api/me');
   resetDailyCache();
-  env.DB.sqlite.exec("DELETE FROM settings WHERE key = 'job:daily'");
+  env.DB.sqlite.exec("DELETE FROM settings WHERE key IN ('job:daily', 'job:tick')");
   env.DB.sqlite.exec("CREATE TRIGGER fail_claim BEFORE INSERT ON settings BEGIN SELECT RAISE(FAIL, 'simulated D1 failure'); END");
   const waits = [];
   await silence(async () => { maybeRunDaily(env, { waitUntil: (p) => waits.push(p) }); await Promise.all(waits.splice(0)); });

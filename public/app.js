@@ -36,6 +36,10 @@ const ROUTES = [
   [/^\/insights$/, async () => (await import('./js/manage.js')).insightsView(main)],
   [/^\/people$/, async () => (await import('./js/manage.js')).peopleView(main)],
   [/^\/settings$/, async () => (await import('./js/manage.js')).settingsView(main)],
+  // The bell and Email settings (the platform's email rule, handbook 06): everyone signed in.
+  [/^\/notifications$/, async () => (await import('./js/notifications.js')).notificationsView(main)],
+  // Email settings live on the profile (owner, 20 Dec 2026): the old address still opens them there.
+  [/^\/email-settings$/, () => { history.replaceState(null, '', '/me#email'); return meView(); }],
 ];
 // Browse pages carry the vertical in the address (?v=education), so a link someone shares opens the same view.
 const BROWSE = /^\/($|c\/|search$|collections|my-collections)/;
@@ -150,8 +154,13 @@ function shellGroups() {
     { id: 'requests', label: 'Requests', icon: 'chat', href: admin ? '/requests?all=1' : '/requests', count: admin ? c.open_requests || 0 : 0, countLabel: `${c.open_requests || 0} open` },
   ];
   if (can('contributor') && !admin) library.push({ id: 'manage', label: 'My uploads', icon: 'file', href: '/manage', count: c.my_drafts || 0, countLabel: `${c.my_drafts || 0} drafts` });
+  // Reviewers (owner, 31 Dec 2026): everything waiting for review, to look at and comment on.
+  // Someone asked to review an asset (the person who requested it): it's waiting here.
+  if (!can('reviewer') && c.to_review) library.push({ id: 'manage', label: 'To review', icon: 'file', href: '/manage', count: c.to_review, countLabel: `${c.to_review} to review` });
+  if (can('reviewer') && !can('contributor')) library.push({ id: 'manage', label: 'In review', icon: 'file', href: '/manage', count: c.in_review || 0, countLabel: `${c.in_review || 0} in review` });
   const groups = [
-    { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' }] },
+    { items: [{ id: 'browse', label: 'Browse', icon: 'image', href: '/' },
+      { id: 'notifications', label: 'Notifications', icon: 'bell', href: '/notifications', count: c.notifications || 0, countLabel: `${c.notifications || 0} unread` }] },
     { label: 'Verticals', items: VERTICAL_KEYS.map((k) => ({ id: `v-${k}`, label: VERTICALS[k].label, color: VERTICALS[k].color, href: `/?v=${k}` })) },
     { label: 'Library', items: library },
   ];
@@ -169,7 +178,8 @@ function activeFor(path) {
   if (/^\/(my-)?collections/.test(path)) return 'collections';
   if (path === '/manage/guidelines') return 'guidelines';
   if (path.startsWith('/manage')) return 'manage';
-  if (path === '/me' || path === '/downloads') return 'me';
+  if (path === '/me' || path === '/downloads' || path === '/email-settings') return 'me';
+  if (path === '/notifications') return 'notifications';
   const m = path.match(/^\/(requests|insights|people|settings)$/);
   return m ? m[1] : null;
 }
@@ -212,6 +222,7 @@ const displayName = (p) => p.name || String(p.email || '').split('@')[0].split(/
 function refreshShell() {
   if (!shell) return;
   const c = state.me.counts || {};
+  shell.setCount('notifications', c.notifications || 0);
   if (can('admin')) { shell.setCount('manage', c.review || 0); shell.setCount('requests', c.open_requests || 0); }
   else if (can('contributor')) shell.setCount('manage', c.my_drafts || 0);
 }
@@ -244,8 +255,23 @@ function chooseVertical(v) {
 // "Tour" in the sidebar (and Tutorial in the review toolbar's ⋯ menu) replays it. It opens an asset page for two steps
 // and comes back where it started. A new step: add it with since: TOUR_VERSION + 1, then bump TOUR_VERSION (existing
 // people get a mini tour of the new steps once); major: false keeps it out of the full tour (put its text in the README).
-const TOUR_VERSION = 1;
+const TOUR_VERSION = 2; // 2: comments and conversation, file details, views, deck order (23 Dec 2026)
 let tourStart = null;
+/** Wait until the page has stopped moving under `sel` (fonts, "Read more", thumbnails and comments arrive after the
+ *  first draw), so the tour's highlight lines up with its target (owner, 23 Dec 2026: "this isn't lined up"). */
+async function settle(sel, { max = 2500, step = 80 } = {}) {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready.catch(() => {});
+  let last = ''; let same = 0;
+  for (let t = 0; t < max; t += step) {
+    const el = document.querySelector(sel); const r = el && el.getBoundingClientRect();
+    const key = r ? `${Math.round(r.top + window.scrollY)}:${Math.round(r.left)}:${Math.round(r.width)}:${Math.round(r.height)}:${document.documentElement.scrollHeight}` : '';
+    same = key && key === last ? same + 1 : 0; last = key;
+    if (same >= 3) return true;
+    await new Promise((res) => setTimeout(res, step));
+  }
+  return true;
+}
+const settled = (sel, before) => async () => { const ok = await before(); if (ok === false) return false; await settle(sel); return ok; };
 /** Open the first published asset for the asset-page steps (its download panel and review toolbar). */
 async function tourAsset() {
   if (assetIdFromPath(location.pathname)) return true;
@@ -257,10 +283,26 @@ async function tourAsset() {
   for (let i = 0; i < 40 && !$('[data-dl]'); i++) await new Promise((r) => setTimeout(r, 50)); // the page draws after its data
   return true;
 }
+/** Open a deck with slides for the deck steps (views, reordering); false skips the step when there is none. */
+async function tourDeck() {
+  const cur = assetIdFromPath(location.pathname);
+  const all = await loadCatalog().catch(() => []);
+  const isDeckish = (x) => x && x.type === 'deck' && Array.isArray(x.pages) && x.pages.length >= 2;
+  if (cur && isDeckish((all || []).find((x) => x.id === cur))) return true;
+  const a = (all || []).find((x) => isDeckish(x) && x.status === 'published') || (all || []).find(isDeckish);
+  if (!a) return false;
+  history.pushState(null, '', assetPath(a)); window.scrollTo(0, 0);
+  await route();
+  for (let i = 0; i < 60 && !$('[data-thumbs] [data-tgo]'); i++) await new Promise((r) => setTimeout(r, 50));
+  return true;
+}
 const TOUR_STEPS = [
   { id: 'find', target: '.y-sb-search', title: 'Find any asset', body: 'Search by name, or pick your vertical in the sidebar. Press / anywhere.', since: 1 },
-  { id: 'download', target: '[data-dl]', before: tourAsset, title: 'Download the right file', body: 'Every asset page has its sizes and formats. Drafts never download.', since: 1 },
-  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: tourAsset, title: 'Comment on the spot', body: 'Click the asset to comment. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'download', target: '[data-dl]', before: settled('[data-dl]', tourAsset), title: 'Download the right file', body: 'Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download.', since: 1 },
+  { id: 'views', target: '.ap-views', before: settled('.ap-views', tourDeck), title: 'See it your way', body: 'Slide by slide, or every slide at once (brochures also turn like a booklet). The view you are in is filled.', since: 2, major: false },
+  { id: 'review', target: '[data-rv-toolbar], [data-rv-host]', before: settled('[data-rv-host]', tourAsset), title: 'Comment on the spot', body: 'Click the asset to comment on that spot. Reply, agree, or @mention a colleague.', since: 1 },
+  { id: 'comments', target: '.rv-tab, .rv-ptabs', before: settled('[data-rv-host]', tourAsset), title: 'Comments and conversation', body: 'Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu.', since: 2 },
+  { id: 'order', target: '[data-thumbs]', before: settled('[data-thumbs]', tourDeck), title: 'Reorder a deck', body: 'Drag the slide thumbnails, or the slides in All slides, to change the order. The changes go with the feedback.', since: 2, major: false },
   { id: 'collections', target: '[data-y-id="collections"]', title: 'Keep your favourites', body: 'Save the assets you use most in a collection.', since: 1 },
   { id: 'upload', target: '.y-sb-action', roles: ['contributor'], title: 'Add new assets', body: 'Upload here. A Brand admin approves them before anyone sees them.', since: 1 },
   { id: 'manage', target: '[data-y-id="manage"]', roles: ['admin'], title: 'Approve uploads', body: 'New uploads and review rounds wait here for your approval.', since: 1 },
@@ -745,12 +787,14 @@ async function downloadsView() {
     </tbody></table></div>` : html`<div class="empty"><h2>Nothing downloaded yet</h2><p>Find a logo, font or photo and download it: it'll be listed here.</p><a class="btn primary" href="/" data-link>Browse the library</a></div>`}</div>`);
 }
 
-// ---------- you: the signed-in person's own pages, and Sign out ----------
-function meView() {
+// ---------- you (the picture at the foot of the sidebar): who you are, Email settings in place, your pages, Sign out ----------
+async function meView() {
   const me = state.me; const c = me.counts || {};
   render(main, html`<div class="wrap"><div class="page-head me-head">
       ${raw(window.YondrAvatar ? window.YondrAvatar.html(me.email, { name: displayName(me), size: 'lg' }) : '')}
       <div><h1>${displayName(me)}</h1><p>${ROLE_LABEL[me.role]} · ${me.email}</p></div></div>
+    <section class="section me-email" id="email" aria-labelledby="email-h" data-email-slot><p class="muted">Loading Email settings…</p></section>
+    <h2 class="h3">Your pages</h2>
     <ul class="me-links" aria-label="Your pages">
       <li><a class="y-card y-card--link" href="/downloads" data-link>${ICON.download} My downloads</a></li>
       <li><a class="y-card y-card--link" href="/requests" data-link>${ICON.chat} My requests</a></li>
@@ -758,6 +802,9 @@ function meView() {
       ${can('contributor') ? html`<li><a class="y-card y-card--link" href="/manage" data-link>${ICON.upload} ${can('admin') ? 'Review & manage' : 'My uploads'}${(can('admin') ? c.review : c.my_drafts) ? html` <span class="count">${can('admin') ? c.review : c.my_drafts}</span>` : ''}</a></li>` : ''}
     </ul>
     <p><a class="btn" href="${SIGN_OUT()}">Sign out</a></p></div>`);
+  const slot = $('[data-email-slot]', main);
+  await (await import('./js/notifications.js')).emailSettingsPanel(slot);
+  if (location.hash === '#email' && slot.isConnected) slot.scrollIntoView({ block: 'start' }); // emails link here
 }
 
 // ---------- requests ----------
@@ -784,7 +831,7 @@ function openRequestDialog({ q = '', type = null } = {}) {
     try {
       await api('requests', { method: 'POST', body });
       close();
-      toast('Request sent to the brand team. You\'ll get an email when they answer.', { action: 'See my requests', onAction: () => go('/requests') });
+      toast('Request sent to the brand team. Their answer shows in Notifications and My requests.', { action: 'See my requests', onAction: () => go('/requests') });
     } catch (err) { $('[data-err]', dlg).textContent = err.message; }
   });
 }

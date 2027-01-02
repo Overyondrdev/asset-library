@@ -176,3 +176,16 @@ test('live anchors from the feedback widget (usedufly1, ids 104 and 105) read as
   assert.equal(M.applyFilters(rows, { seg: 'open', round: 'here' }, { rounds: [] }).length, 12);
   assert.equal(JSON.stringify(rows), before, 'read only: nothing rewritten');
 });
+
+test('the running conversation: recognised, kept out of comments, messages in order without internal notes', async () => {
+  const { isConversation, conversationMessages, CONVERSATION_TITLE } = await import('../public/js/review-model.js');
+  const root = { id: 7, title: CONVERSATION_TITLE, anchor: null, message: 'First', author_name: 'Bea', created_at: '2026-12-23T10:00:00Z' };
+  assert.equal(isConversation(root), true);
+  assert.equal(isConversation({ ...root, anchor: { page: 1, x: 0.1, y: 0.1 } }), false, 'a pinned comment is never the conversation');
+  assert.equal(isConversation({ ...root, title: null }), false, 'a general comment stays a comment');
+  const msgs = conversationMessages([root], new Map([[7, { comments: [
+    { id: 2, body: 'Second', author_name: 'Cy', created_at: '2026-12-23T11:00:00Z' },
+    { id: 3, body: 'Team only', author_name: 'Ada', internal: 1, created_at: '2026-12-23T11:30:00Z' },
+  ] }]]));
+  assert.deepEqual(msgs.map((m) => m.body), ['First', 'Second']);
+});

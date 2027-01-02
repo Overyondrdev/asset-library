@@ -39,7 +39,7 @@ test('first visit: the full tour shows once, walks the real UI and comes back; n
   await page.goto('/');
   await expect(card(page)).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Find any asset' })).toBeVisible();
-  await expect(page.locator('.yt-count')).toHaveText('1 of 4'); // a viewer: no Upload or Manage step
+  await expect(page.locator('.yt-count')).toHaveText('1 of 5'); // a viewer: no Upload or Manage step
   await expect(page.locator('[data-yt-next]')).toBeFocused();
   await expect(page.locator('.yt-ring')).toBeVisible();
   await shot(page, 'assets-step1-1280');
@@ -58,6 +58,10 @@ test('first visit: the full tour shows once, walks the real UI and comes back; n
   await page.keyboard.press('ArrowLeft');
   await expect(title(page)).toHaveText('Download the right file');
   await page.keyboard.press('ArrowRight');
+  // Wait for the step to settle: a click while the tour is still moving to it is ignored (a flaky run, 2 Jan 2027).
+  await expect(title(page)).toHaveText('Comment on the spot');
+  await page.locator('[data-yt-next]').click();
+  await expect(title(page)).toHaveText('Comments and conversation');
   await page.locator('[data-yt-next]').click();
   await expect(title(page)).toHaveText('Keep your favourites');
   await card(page).getByRole('button', { name: 'Done', exact: true }).click();
@@ -76,7 +80,7 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   const page = await pageAs(browser, P.contributor, { tour: true });
   await page.goto('/');
   await expect(card(page)).toBeVisible();
-  await expect(page.locator('.yt-count')).toHaveText('1 of 5');
+  await expect(page.locator('.yt-count')).toHaveText('1 of 6');
   await card(page).getByRole('button', { name: 'Skip', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
   await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
@@ -85,7 +89,12 @@ test('Skip counts as seen; "Tour" replays the full tour; a contributor gets the 
   await expect(card(page)).toHaveCount(0);
   await page.locator('[data-y-id="tour"]').click();
   await expect(page.getByRole('dialog', { name: 'Find any asset' })).toBeVisible();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight'), await page.waitForTimeout(400);
+  // The tour ignores keys while a step is still opening its page (yondr-tour.js `busy`), so wait for each step to
+  // show before the next press: fixed 400 ms gaps dropped a press whenever staging was slow (17 Dec 2026).
+  for (let k = 2; k <= 6; k++) {
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.yt-count')).toHaveText(`${k} of 6`, { timeout: 15_000 });
+  }
   await expect(title(page)).toHaveText('Add new assets');
   await expect(card(page).getByRole('button', { name: 'Done', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -101,13 +110,14 @@ test('a new step after a version bump comes back once, as a mini tour of that st
   await expect(page.locator('.yt-count')).toHaveText('New · 1 of 1');
   await card(page).getByRole('button', { name: 'Got it', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
-  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(2);
+  // The bump adds one to the portal's tour version (TOUR_VERSION in public/app.js, 2 since 23 Dec 2026).
+  await expect.poll(async () => (await progress(page)).seen_version, { timeout: 10_000 }).toBe(3);
   await page.reload();
   await page.waitForTimeout(1500);
   await expect(card(page)).toHaveCount(0);
   // The full tour (Tour) leaves the minor step out.
   await page.locator('[data-y-id="tour"]').click();
-  await expect(page.locator('.yt-count')).toHaveText('1 of 4');
+  await expect(page.locator('.yt-count')).toHaveText('1 of 5');
   await page.keyboard.press('Escape');
   await page.context().close();
 });
@@ -116,8 +126,11 @@ test('Brand admin: the Manage step; owner on a phone: a bottom card', async ({ b
   const admin = await pageAs(browser, P.admin, { tour: true });
   await admin.goto('/');
   await expect(card(admin)).toBeVisible();
-  await expect(admin.locator('.yt-count')).toHaveText('1 of 5');
-  for (let i = 0; i < 4; i++) await admin.keyboard.press('ArrowRight'), await admin.waitForTimeout(400);
+  await expect(admin.locator('.yt-count')).toHaveText('1 of 6');
+  for (let k = 2; k <= 6; k++) { // wait for each step before the next key (see the contributor test above)
+    await admin.keyboard.press('ArrowRight');
+    await expect(admin.locator('.yt-count')).toHaveText(`${k} of 6`, { timeout: 15_000 });
+  }
   await expect(title(admin)).toHaveText('Approve uploads');
   await admin.keyboard.press('Escape');
   await admin.context().close();

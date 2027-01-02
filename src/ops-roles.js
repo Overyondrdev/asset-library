@@ -3,7 +3,7 @@
 // changes its OWN roles with its OWN rules. Ops never writes this database.
 //
 //   GET /api/ops/roles   the library's roles and who holds them (owners from OWNER_EMAILS are listed, locked)
-//   PUT /api/ops/roles   { email, role }  role: 'contributor' | 'admin' | 'owner' | null (= Viewer, no role)
+//   PUT /api/ops/roles   { email, role }  role: 'reviewer' | 'contributor' | 'admin' | 'owner' | null (= Viewer, no role)
 //
 // Who: the signed-in person's own Yondr session (Ops forwards only the yondr_session cookie, over its service binding),
 // and only an OWNER of the library (OWNER_EMAILS or a D1 owner). Brand admins, contributors and viewers get 403
@@ -17,6 +17,7 @@ import { audit, EMAIL_RE, nowIso, str } from './util.js';
 
 export const OPS_ROLES_PATH = 'ops/roles';
 export const ROLES = [
+  { id: 'reviewer', label: 'Reviewer', admin: false },
   { id: 'contributor', label: 'Contributor', admin: false },
   { id: 'admin', label: 'Brand admin', admin: true },
   { id: 'owner', label: 'Owner', admin: true },

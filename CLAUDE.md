@@ -23,7 +23,7 @@ rules, data, roles, secrets and deploy.
 | `src/uploads.js` | Single and multipart uploads to R2 |
 | `src/files.js` | Serving stored files (sandboxing CSP, attachments) |
 | `src/schema.js` | D1 schema, applied automatically; additive only (`ADDED_COLUMNS`) |
-| `src/notify.js`, `src/daily.js` | Email notifications (Resend; off until `RESEND_API_KEY` is set) and the once-a-day job (rights-expiry reminders) |
+| `src/notify.js`, `src/daily.js`, `src/mailrules.js` | Notifications (the bell) and email under the platform's email rule (Resend; off until `RESEND_API_KEY` is set), Email settings, the timed jobs run on requests (held emails, reminders, daily summaries, rights expiry) |
 | `src/settings.js` | Owner settings: transformation cap, warning level, `require_review` |
 | `src/staging.js`, `src/test-people.js` | The staging twin only (`STAGING = "1"`): test sign-in, reset, sample library, Outbox, ribbon |
 | `src/yondr-session.js` | **Unchanged copy** of `overyondr-website-v1/auth/src/session.js` (CI compares) |
@@ -52,7 +52,9 @@ needs a deploy too). Keep `FORBIDDEN` identical in `autofix.yml` and `autofix-gu
 through the owner (CODEOWNERS `.github/`).
 
 ## Rules
-- **Sign-in on everything** except `/robots.txt`, `/brand/*` and the token-only `GET /api/ops/usage`. Pages → 302 to
+- **Sign-in on everything** except `/robots.txt`, `/brand/*`, the token-only `GET /api/ops/usage` and the signed
+  one-click `/email/unsubscribe` (it can only turn one person's roundup off; its signing key is derived from
+  `RESEND_API_KEY`, no new secret; README "Notifications and email"). Pages → 302 to
   `loginUrl(request)`, API → 401 JSON. No Cloudflare Access fallback. `workers_dev` and `preview_urls` stay `false`.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js`; update it in a PR of
   its own when upstream changes.
@@ -64,8 +66,10 @@ through the owner (CODEOWNERS `.github/`).
 - **Staging** (`src/staging.js`): everything staging-only is behind `STAGING = "1"`, which only `env.staging` in
   `wrangler.jsonc` may set; `npm run check:staging` fails if `STAGING`/`STAGING_TEST_JWK` reach the production config,
   or staging shares a database, bucket or host, sends email, or has an Images cap above 100. Fictional people only.
-- **Email** goes through `notify()` in `src/notify.js` (Resend, `assets@overyondrdev.com`; on staging the Outbox).
-  A new notification is listed in README "Notifications".
+- **Email** goes through `notify()` in `src/notify.js` (Resend, `assets@overyondrdev.com`; on staging the Outbox) and
+  follows the platform's email rule (handbook 06; `src/mailrules.js`): only asks are emailed (right away, never
+  switched off, at most two reminders); everything else is the bell (Notifications) and the optional daily summary.
+  A new notification gets a kind in `KINDS` and is listed in README "Notifications and email", with a test.
 - **Person fields use the shared directory picker** (overyondr-website-v1 docs/PLATFORM.md §8): `data-people` on the
   input, `https://auth.overyondrdev.com/people-picker.js` in `public/index.html`, the auth host in the CSP's
   `script-src`/`connect-src`. No `<datalist>`s or staff dropdowns.

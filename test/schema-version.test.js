@@ -57,9 +57,9 @@ beforeEach(() => resetSchemaCache());
 test('SCHEMA_VERSION moves with the schema: changing SCHEMA, ADDED_COLUMNS or the seeded guidelines needs a bump', () => {
   const fp = createHash('sha256').update(JSON.stringify({ SCHEMA, ADDED_COLUMNS, SEEDED_GUIDELINES, RETIRED_GUIDELINES, REWORDED_GUIDELINES })).digest('hex').slice(0, 16);
   // If this fails you changed the schema or the seed: bump SCHEMA_VERSION in src/schema.js, then put the new pair here.
-  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 5, fp: FINGERPRINT });
+  assert.deepEqual({ version: SCHEMA_VERSION, fp }, { version: 9, fp: FINGERPRINT });
 });
-const FINGERPRINT = '8f393f62d6431128';
+const FINGERPRINT = '354d5431497cb0b8';
 
 test('a retired seed (the Fraunces typeface guideline) is archived once, only while it is still exactly the seed', async () => {
   const db = fakeD1();
@@ -160,10 +160,16 @@ test('an older stored version runs the DDL again (and adds a missing column); a 
   assert.equal(await storedVersion(db), SCHEMA_VERSION + 5);
 });
 
-test('concurrent first requests share one check; two isolates upgrading at once both succeed', async () => {
+test('concurrent first requests each check (no shared promise); once done, later requests read nothing; two isolates upgrading at once both succeed', async () => {
   const db = counting(fakeD1());
+  // No promise is shared between requests: workerd fails a request that awaits a promise from a request that has
+  // ended (17 Dec 2026). Each concurrent first request does its own idempotent check, and all succeed.
   await Promise.all([ensureSchema(db), ensureSchema(db), ensureSchema(db)]);
-  assert.equal(db.n.sql.filter((s) => /FROM schema_meta/.test(s)).length, 1, 'one version read for three requests');
+  const reads = db.n.sql.filter((s) => /FROM schema_meta/.test(s)).length;
+  assert.ok(reads >= 1 && reads <= 3, 'at most one version read per request');
+  await ensureSchema(db);
+  assert.equal(db.n.sql.filter((s) => /FROM schema_meta/.test(s)).length, reads, 'nothing read once the schema is done');
+  assert.equal(await storedVersion(db), SCHEMA_VERSION);
   // Two isolates (separate caches) racing on the same database: both read "old", both run the DDL and seed, their
   // steps interleaved as D1 would run them. Nothing fails; one version row, no duplicate guidelines.
   const shared = serialized(productionDb({ without: ['feedback_open'] }));

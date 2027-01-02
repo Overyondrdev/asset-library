@@ -12,6 +12,7 @@
 import { $, $$, closeX, confirmDialog, hooks, html, openDialog, raw, render, state, toast } from './core.js';
 import { review as API } from './review-api.js';
 import * as M from './review-model.js';
+import { agentReport, humanReport, orderChanges, orderReportHtml, orderReportMd, pickItems } from './review-export.js';
 
 const SVG = (d, w = 18) => `<svg class="i" viewBox="0 0 24 24" width="${w}" height="${w}" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -28,6 +29,7 @@ const I = {
   compare: SVG('<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>'),
   chat: SVG('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   more: SVG('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+  exportIc: SVG('<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>'),
   close: SVG('<path d="M6 6l12 12M18 6L6 18"/>'),
   caret: SVG('<path d="m7 10 5 5 5-5"/>', 14),
   up: SVG('<path d="M7 10v10H4V10zM7 10l4-7c1.5 0 2.5 1 2.2 2.6L12.6 9H19a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.8 20H7"/>', 16),
@@ -83,22 +85,33 @@ const waitingText = (it) => (it.mine ? 'Waiting for your answer' : `Waiting for 
  * publishAsset/afterPublish/assetStatus: the library's side of Publish. (Feedback about the site itself is in the site's
  * footer, never in the review: owner, 8 Dec 2026.)
  */
-export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status } = {}) {
+// start: how the viewer opens (owner, 23 Dec 2026: in review, viewing and commenting lead; once published, viewing,
+// downloading and the rules lead and comments step back). { panel, tool, markup }; a ?comment= link always opens the panel.
+export function mountReview(host, d, { publishAsset = async () => {}, afterPublish = () => {}, assetStatus = () => d.asset.status, onPage = () => {}, onPanel = () => {}, start = {}, slideOrder = null, pageOrder = null } = {}) {
   const a = d.asset;
+  // A deck's pages are slides (owner, 21 Dec 2026: "slide by slide"): the words follow.
+  const U = a.type === 'deck' ? 'Slide' : 'Page', u = U.toLowerCase();
   const versions = (d.review && d.review.versions) || [];
   const current = versions.find((v) => v.current) || versions[0];
   if (!current) return null;
   const S = {
     version: current.id, compare: false, compareWith: (versions.find((v) => !v.current) || {}).id || null,
-    page: 1, tool: 'comment', markup: true, filter: 'open', person: '', sort: 'number', items: [], numbers: new Map(),
+    page: 1, tool: start.tool || 'comment', markup: start.markup !== false, filter: 'open', person: '', sort: 'number', items: [], numbers: new Map(),
     me: null, scope: 'own', canManage: false, isAdmin: false, canPublish: false, review: null, digest: null, frozen: false,
     loaded: false, failed: false, view: null, fitS: 1, sel: null, thread: null, only: null, draft: null, hover: null, cross: null,
-    panel: !narrow(), space: false, placing: null, full: false,
+    panel: !narrow() && (start.panel !== false || new URLSearchParams(location.search).has('comment')), space: false, placing: null, full: false,
     // v4: zoom fit mode, panel search/filters/group, paging, bulk selection, rounds, the email preference.
     fitMode: 'screen', kind: 'design', q: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE, bulk: false, picked: new Set(),
     rounds: [], digestMe: false, drawer: false,
+    tab: 'comments', conv: [], convMsgs: null, convBusy: false,
   };
+  let wideOpen = S.panel || start.panel !== false; // the panel's state on wide screens (see onMq)
   const vOf = (id) => versions.find((v) => v.id === id) || current;
+  // A deck's review order (owner, 23 Dec 2026): previous / next and the position follow it on the current version.
+  // pageOrder() gives the original slide numbers in order, or null; slides keep their numbers (comments stay put).
+  const seq = () => { const o = pageOrder && S.version === current.id && !S.compare ? pageOrder() : null; return Array.isArray(o) && o.length === maxPages() ? o : null; };
+  const posOf = (p) => { const o = seq(); return o ? o.indexOf(p) + 1 : p; };
+  const step = (d) => { const o = seq(); if (!o) return goPage(S.page + d); const i = o.indexOf(S.page) + d; if (i >= 0 && i < o.length) goPage(o[i]); };
   const pagesOf = (vid) => vOf(vid).pages;
   const maxPages = () => Math.max(...(S.compare ? [S.compareWith, S.version] : [S.version]).map((v) => pagesOf(v).length));
   const writable = () => S.loaded && !S.failed && !S.frozen;
@@ -116,6 +129,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <div class="rv-peek" data-rv-peek data-overlay hidden aria-hidden="true"></div>
         <div class="rv-compose" data-rv-compose data-overlay role="dialog" aria-modal="false" aria-labelledby="rv-compose-h" hidden></div>
       </div>
+      <button type="button" class="rv-tab" data-panel-toggle aria-controls="rv-panel" aria-expanded="false" aria-label="Show comments">${raw('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/></svg>')}<span class="rv-tab-l">Comments</span><span class="rv-tab-n" data-tab-n>–</span></button>
       <aside class="rv-panel" id="rv-panel" data-rv-panel aria-label="Comments on this asset"></aside>
     </div>
     <div class="rv-scrim" data-rv-scrim hidden></div>
@@ -169,6 +183,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     });
     S.view = null;
     layout(true);
+    // The page (slide) now shown, for the page around the viewer (a deck's speaker notes, README "Decks").
+    try { const v = vOf(S.version); onPage({ page: S.page, total: v.pages.length, notes: (v.pages[S.page - 1] || {}).notes || '', anyNotes: v.pages.some((x) => x.notes), current: !!v.current, version: v.version }); } catch { /* never breaks the viewer */ }
   }
 
   // ------------------------------------------------------------------ zoom (owner, 8 Dec 2026: "The 100% button doesn't do anything")
@@ -491,7 +507,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   async function startComment(pane, gest) {
     if (!writable() && !S.placing) return;
     const v = vOf(pane.vid); const pg = v.pages[S.page - 1];
-    const anchor = M.anchorFor(gest, { asset: a.id, page: S.page, version: pane.vid, ar: pane.iw / pane.ih, label: pg.label || `Page ${S.page}` });
+    const anchor = M.anchorFor(gest, { asset: a.id, page: S.page, version: pane.vid, ar: pane.iw / pane.ih, label: pg.label || `${U} ${S.page}` });
     if (S.placing) { placeGeneral(S.placing, anchor); return; }
     if (S.draft && !(await discardDraft({ ask: true }))) return;
     dismissHint();
@@ -675,10 +691,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   // (Assign, Resolve), the conversation, and the reply box pinned to the bottom.
   function drawPanel() {
     hideMenus();
-    if (S.sel && itemOf(S.sel)) drawThreadView(); else drawListView();
+    if (S.tab === 'conversation') drawConversation(); else if (S.sel && itemOf(S.sel)) drawThreadView(); else drawListView();
   }
   // The list scales to hundreds of comments (owner, 8 Dec 2026): search, filters (status, round, page, person, type,
   // waiting for an answer), group by page / person / status, bulk select for the brand team, a paged list.
+  /** How many list filters are set beyond the defaults (the Filter button shows it). */
+  function activeFilters() { return [S.person, S.fPage, S.fType, S.fRound !== 'here' && S.rounds.length ? 1 : '', S.group !== 'page' ? 1 : ''].filter(Boolean).length; }
   function filterBar() {
     const people = M.peopleIn(S.items);
     const pages = Math.max(1, ...versions.map((v) => v.pages.length));
@@ -687,7 +705,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const any = S.q || S.person || S.fPage || S.fType || (S.fRound !== 'here' && rounds.length) || S.group !== 'page';
     return html`<div class="rv-fbar" role="group" aria-label="Filter and group">
       ${rounds.length ? dd('fround', { label: S.fRound === 'here' ? 'This round' : S.fRound === 'all' ? 'All rounds' : `Round ${S.fRound}`, aria: 'Round', items: [['here', 'This round'], ...[...rounds].reverse().map((r) => [String(r.number), `Round ${r.number}${r.current ? ' (current)' : ''}`]), ['all', 'All rounds']], value: S.fRound, onPick: (v) => setF('fRound', v), cls: S.fRound !== 'here' ? 'is-set' : '' }) : ''}
-      ${pages > 1 ? dd('fpage', { label: S.fPage ? `Page ${S.fPage}` : 'Any page', aria: 'Page', items: [['', 'Any page'], ...Array.from({ length: pages }, (_, i) => [String(i + 1), `Page ${i + 1}`])], value: S.fPage, onPick: (v) => setF('fPage', v), cls: S.fPage ? 'is-set' : '' }) : ''}
+      ${pages > 1 ? dd('fpage', { label: S.fPage ? `${U} ${S.fPage}` : `Any ${u}`, aria: U, items: [['', `Any ${u}`], ...Array.from({ length: pages }, (_, i) => [String(i + 1), `${U} ${i + 1}`])], value: S.fPage, onPick: (v) => setF('fPage', v), cls: S.fPage ? 'is-set' : '' }) : ''}
       ${dd('fperson', { label: S.person === '@me' ? 'Mine' : S.person ? nameOf(S.person) : 'Anyone', aria: 'Person', items: [['', 'Anyone'], ['@me', 'Mine'], ...people.filter((p) => p.name !== 'You').map((p) => [p.name, `${nameOf(p.name)} (${p.n})`])], value: S.person, onPick: (v) => setF('person', v), cls: S.person ? 'is-set' : '' })}
       ${types.length > 1 ? dd('ftype', { label: S.fType ? M.KIND_LABEL[S.fType] || S.fType : 'Any type', aria: 'Type', items: [['', 'Any type'], ...types.map((t) => [t, M.KIND_LABEL[t] || t])], value: S.fType, onPick: (v) => setF('fType', v), cls: S.fType ? 'is-set' : '' }) : ''}
       ${dd('group', { label: `Group: ${(M.GROUPS.find(([k]) => k === S.group) || [])[1] || 'Page'}`, aria: 'Group by', items: [...M.GROUPS, ['newest', 'Newest first']], value: S.group, onPick: (v) => setF('group', v), cls: S.group !== 'page' ? 'is-set' : '' })}
@@ -696,26 +714,74 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   function setF(k, v) { S[k] = v; S.limit = PAGE_SIZE; S.only = null; drawListBody(); drawMarkers(); $(`[data-dd-btn="${{ fRound: 'fround', fPage: 'fpage', person: 'fperson', fType: 'ftype', group: 'group' }[k]}"]`, panel)?.focus(); drawFilterBar(); }
   function drawFilterBar() { const fb = $('[data-fbar]', panel); if (fb) { const keep = focusKey(fb); render(fb, filterBar()); refocus(fb, keep); } }
+  // ---- the running conversation (owner, 23 Dec 2026): a second tab in the panel, not tied to a spot on the asset.
+  const convCount = () => S.conv.reduce((n, r) => n + 1 + (r.replies || 0), 0);
+  // Comments still open from earlier versions (owner, 23 Dec 2026: "the feedback that I already resolved is showing back
+  // up … any new feedback still needs to be shown"): folded into one line on a new version and left out of the counts,
+  // so the new version's feedback leads. Resolved ones stay resolved; "Show" opens the folded ones to review or resolve.
+  const earlierHidden = (it) => !S.showEarlier && S.version === current.id && M.fromEarlier(it, current.id);
+  const openNow = () => M.filterItems(S.items, 'open').filter((it) => !M.fromEarlier(it, current.id)).length;
+  function panelTabs(openCount) {
+    return html`<div class="rv-ptabs" role="tablist" aria-label="Comments and conversation">
+      <button type="button" role="tab" id="rv-tab-c" aria-selected="${String(S.tab === 'comments')}" data-ptab="comments">Comments${S.loaded ? html` <span class="rv-ph-n" title="${openCount} open">${openCount}</span><span class="sr"> open</span>` : ''}</button>
+      <button type="button" role="tab" id="rv-tab-v" aria-selected="${String(S.tab === 'conversation')}" data-ptab="conversation">Conversation${S.loaded && convCount() ? html` <span class="rv-ph-n">${convCount()}</span>` : ''}</button></div>`;
+  }
+  async function loadConversation() {
+    const threads = new Map();
+    await Promise.all(S.conv.map(async (r) => { try { threads.set(r.id, await API.thread(r.id)); } catch { threads.set(r.id, { comments: [] }); } }));
+    S.convMsgs = M.conversationMessages(S.conv, threads);
+  }
+  function drawConversation() {
+    const msgs = S.convMsgs;
+    render(panel, html`<div class="rv-lv rv-conv">
+      <div class="rv-ph">${panelTabs(openNow())}<span class="rv-grow"></span>
+        <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
+      <p class="small muted rv-conv-help">A running conversation about this asset for everyone reviewing it. To comment on a spot, use Comments.</p>
+      <div class="rv-conv-list" data-conv-list role="log" aria-live="polite" aria-label="Conversation">
+        ${!S.loaded ? html`<p class="muted small">Loading…</p>` : !msgs ? html`<p class="muted small">Loading the conversation…</p>` : !msgs.length ? html`<div class="rv-empty">${raw(SVG('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>', 28))}<p><b>No messages yet</b></p><p class="small muted">Start the conversation: questions, context or anything not about one spot.</p></div>`
+          : msgs.map((m) => html`<div class="rv-cmsg${m.mine ? ' is-mine' : ''}">${avatar(m.author, '', m.mine ? myEmail() : '')}<div class="rv-cmsg-b"><p class="rv-cmsg-h"><b>${nameOf(m.author_name)}</b> <span class="muted small" title="${new Date(m.created_at).toLocaleString('en-GB')}">${M.ago(m.created_at)}</span></p><p class="rv-cmsg-t">${m.body}</p></div></div>`)}
+      </div>
+      ${writable() ? html`<form class="rv-conv-form" data-conv-form novalidate><label class="sr" for="rv-conv-in">Message everyone reviewing</label>
+        <textarea id="rv-conv-in" class="input" rows="2" maxlength="5000" placeholder="Write to everyone reviewing…" data-conv-in></textarea>
+        <div class="rv-conv-acts"><span class="small muted">Ctrl + Enter to send</span><button type="submit" class="btn sm primary" data-conv-send>Send</button></div></form>`
+        : html`<p class="small muted">${S.frozen ? 'The review is closed: the conversation is read-only.' : ''}</p>`}
+    </div>`);
+    const list = $('[data-conv-list]', panel); if (list) list.scrollTop = list.scrollHeight;
+    if (S.loaded && !msgs && !S.convBusy) { S.convBusy = true; loadConversation().finally(() => { S.convBusy = false; if (S.tab === 'conversation') drawConversation(); }); }
+  }
+  async function sendMessage(text) {
+    const body = String(text || '').trim(); if (!body) return;
+    try {
+      const root = [...S.conv].sort((x, y) => x.id - y.id)[0];
+      if (root) await API.reply(root.id, { body });
+      else await API.create({ asset: a.id, assetLabel: a.title, type: 'other', title: M.CONVERSATION_TITLE, topic: 'conversation', message: body, url: location.href, path: location.pathname, pageTitle: document.title });
+      await reload({ quiet: true }); S.convMsgs = null; await loadConversation(); drawPanel();
+      $('[data-conv-in]', panel)?.focus();
+      say('Message sent.');
+    } catch (ex) { toast(ex.message || 'The message couldn\'t be sent.', { error: true }); }
+  }
   function drawListView() {
-    const openCount = M.filterItems(S.items, 'open').length;
+    const openCount = openNow();
     render(panel, html`<div class="rv-lv">
-      <div class="rv-ph"><h2 class="h3" id="rv-ph-h">Comments${S.loaded ? html` <span class="rv-ph-n">${openCount} open</span>` : ''}</h2>
-        ${S.loaded && !S.failed ? dd('email', { label: S.digestMe ? 'Daily digest' : 'Each update', aria: 'Your emails about comments', items: [['each', 'Email me each update'], ['digest', 'One daily digest']], value: S.digestMe ? 'digest' : 'each', onPick: setDigest, cls: 'rv-email', icon: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 16) }) : ''}
-        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button></div>
-      <div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
-      <div class="rv-seg" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
-      <div data-fbar>${filterBar()}</div>
-      ${S.canManage && !S.frozen ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
+      <div class="rv-ph">${panelTabs(openCount)}
+        <span class="rv-grow"></span>
+        <button type="button" class="rv-hide" data-sheet-close aria-label="Hide comments" title="Hide comments"><span>Hide</span>${raw(SVG('<path d="m9 6 6 6-6 6"/>', 16))}</button></div>
+      <div class="rv-findrow"><div class="rv-search">${raw(I.search)}<label class="sr" for="rv-q">Search comments</label><input id="rv-q" class="input" type="search" data-q placeholder="Search comments" value="${S.q}" autocomplete="off" /></div>
+        <button type="button" class="rv-filt${activeFilters() ? ' is-set' : ''}" data-filters-toggle aria-expanded="${String(!!S.filtersOpen)}" aria-controls="rv-fbar">${raw(SVG('<path d="M4 6h16M7 12h10M10 18h4"/>', 16))}<span>Filter${activeFilters() ? ` · ${activeFilters()}` : ''}</span></button>
+        ${S.loaded && !S.failed ? dd('pmore', { label: '', aria: 'Comment options: emails and export', items: [['each', 'Email me each update'], ['digest', 'Email me one daily digest'], ...(S.items.length ? [['export', 'Export feedback…']] : [])], value: S.digestMe ? 'digest' : 'each', onPick: (v) => (v === 'export' ? exportDialog() : setDigest(v)), cls: 'rv-pmore', icon: I.more }) : ''}</div>
+      <div class="rv-seg rv-tabs" role="radiogroup" aria-label="Show">${M.FILTERS.map(([k, l]) => html`<button type="button" role="radio" data-filter="${k}" aria-checked="${String(S.filter === k)}" tabindex="${S.filter === k ? 0 : -1}">${l}</button>`)}</div>
+      <div data-fbar id="rv-fbar"${S.filtersOpen ? '' : ' hidden'}>${filterBar()}</div>
+      ${canGroup() && (S.bulk || shownOpen().length > 1) ? html`<div class="rv-bulkrow">${S.bulk ? html`<div class="rv-bulkbar" role="group" aria-label="Bulk actions">
           <span class="small"><b data-picked-n>${S.picked.size}</b> selected</span>
           <button type="button" class="link small" data-pick-all>Select all shown</button>
           <span class="rv-grow"></span>
-          <div class="menu"><button type="button" class="vbtn rv-ddb" data-bulk-assign aria-expanded="false"${S.picked.size ? '' : ' disabled'}>${raw(I.person)}<span>Assign</span></button></div>
-          <button type="button" class="btn sm" data-bulk="in_progress"${S.picked.size ? '' : ' disabled'}>In progress</button>
+          ${S.canManage ? html`<div class="menu"><button type="button" class="vbtn rv-ddb" data-bulk-assign aria-expanded="false"${S.picked.size ? '' : ' disabled'}>${raw(I.person)}<span>Assign</span></button></div>
+          <button type="button" class="btn sm" data-bulk="in_progress"${S.picked.size ? '' : ' disabled'}>In progress</button>` : ''}
           <button type="button" class="btn sm primary" data-bulk="done"${S.picked.size ? '' : ' disabled'}>${raw(I.check)} Resolve</button>
           <button type="button" class="btn sm ghost" data-bulk-off>Cancel</button></div>
           <form class="rv-inline" data-bulk-assign-form hidden novalidate><label class="small" for="rv-bulk-to">Assign the selected comments to</label>
             <div class="rv-inline-row"><input id="rv-bulk-to" class="input" type="email" data-people autocomplete="off" placeholder="Start typing a name" /><button type="button" class="btn sm ghost" data-bulk-assign-cancel>Cancel</button></div></form>`
-        : html`<button type="button" class="link small rv-bulk-on" data-bulk-on>${raw(I.select)} Select several</button>`}</div>` : ''}
+        : html`<button type="button" class="link small" data-bulk-on>Select</button><span class="rv-dot" aria-hidden="true">·</span><button type="button" class="link small" data-resolve-shown>Resolve all ${shownOpen().length}</button>`}</div>` : ''}
       <div class="rv-list" data-rv-list></div>
     </div>`);
     drawListBody();
@@ -740,8 +806,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const total = list.length;
     if (!total) {
       const first = !S.items.length;
-      render(box, html`<div class="rv-empty">${raw(SVG('<path d="M4 5h16v11H9l-5 4z"/>', 28))}<p><b>${first ? 'No comments yet' : 'Nothing here'}</b></p>
-        <p class="small muted">${first ? (writable() ? 'Click anywhere on the asset to leave the first comment.' : 'Comments left on this asset show here.') : html`No comments match. <button type="button" class="link" data-filter="all">Show all</button>`}</p></div>`);
+      const filtered = S.q || activeFilters();
+      const title = first ? 'No comments yet' : filtered ? 'No comments match' : S.filter === 'open' ? 'No open comments' : 'None here';
+      const hint = first ? (writable() ? 'Click a spot on the design to add the first one.' : 'Comments left on this asset show here.')
+        : filtered ? html`<button type="button" class="link" data-clear-filters>Clear the search and filters</button>`
+          : html`<button type="button" class="link" data-filter="all">See all ${plural(S.items.length, 'comment')}</button>`;
+      render(box, html`<div class="rv-empty">${raw(SVG('<path d="M4 5h16v11H9l-5 4z"/>', 28))}<p><b>${title}</b></p><p class="small muted">${hint}</p></div>`);
       return;
     }
     // Paged: the first S.limit cards; more as you scroll (or with the button).
@@ -750,10 +820,15 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       : S.group === 'newest' ? [{ key: 'all', title: '', items: page }]
         : M.groupBy(page, S.group, { versionId: S.version, currentId: current.id, pageLabels: vOf(S.version).pages.map((p) => p.label) });
     const keep = focusKey(box);
-    render(box, html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>
+    // The count line only while a search or filter narrows the list (the groups carry their own counts).
+    render(box, html`${S.q || activeFilters() ? html`<p class="rv-count-line small muted" aria-live="polite">${total === S.items.length ? plural(total, 'comment') : `${total} of ${S.items.length} comments`}</p>` : html`<p class="sr" aria-live="polite">${plural(total, 'comment')} shown</p>`}
       ${S.only ? html`<p class="rv-only small">Showing the comments in that stack. <button type="button" class="link" data-show-all>Show all</button></p>` : ''}
-      ${groups.map((g) => html`<section class="rv-group" aria-label="${g.title || 'Comments'}">${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
-      <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}">${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
+      ${groups.map((g) => g.key === 'earlier' && !S.only ? html`<section class="rv-group rv-earlier" aria-label="Open comments from earlier versions">
+        <button type="button" class="rv-earlier-t" data-earlier-toggle aria-expanded="${String(!!S.showEarlier)}">${raw(SVG(S.showEarlier ? '<path d="m6 15 6-6 6 6"/>' : '<path d="m6 9 6 6 6-6"/>', 16))}<span><b>${plural(g.items.length, 'open comment')} from earlier versions</b> <span class="muted small">${S.showEarlier ? 'Hide' : 'Show'}</span></span></button>
+        ${S.showEarlier ? html`<p class="small muted rv-earlier-h">Left on an earlier version and not resolved. Resolve the ones the new version deals with${canGroup() ? html`, or <button type="button" class="link" data-resolve-earlier>resolve all ${g.items.length}</button>` : ''}.</p>
+        <ul role="list">${g.items.map((it) => html`<li class="${!S.bulk && quickCan(it) ? 'rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${card(it, g.key)}</li>`)}</ul>` : ''}</section>`
+      : html`<section class="rv-group${g.page && g.page === S.page ? ' is-here' : ''}" aria-label="${g.title || 'Comments'}"${g.page ? html` data-gpage="${g.page}"` : ''}${g.page && g.page === S.page ? html` aria-current="page"` : ''}>${g.title ? html`<h3 class="rv-gh">${g.title} · ${g.items.length}</h3>` : ''}
+      <ul role="list">${g.items.map((it) => html`<li class="${S.bulk ? 'rv-pickable' : ''}${!S.bulk && quickCan(it) ? ' rv-quickable' : ''}">${!S.bulk && quickCan(it) ? html`<button type="button" class="rv-quick" data-quick-resolve="${it.id}" aria-label="Resolve comment ${S.numbers.get(it.id)}" title="Resolve">${raw(I.check)}</button>` : ''}${S.bulk ? html`<label class="rv-pick"><input type="checkbox" data-pick="${it.id}"${S.picked.has(it.id) ? ' checked' : ''} /><span class="sr">Select comment ${S.numbers.get(it.id)}</span></label>` : ''}${card(it, g.key)}</li>`)}</ul></section>`)}
       ${total > S.limit ? html`<div class="rv-more" data-more-sentinel><button type="button" class="btn sm" data-more-list>Show ${Math.min(PAGE_SIZE, total - S.limit)} more (${total - S.limit} left)</button></div>` : ''}`);
     refocus(box, keep);
     if (moreObserver) moreObserver.disconnect();
@@ -762,6 +837,54 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       moreObserver = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { moreObserver.disconnect(); S.limit += PAGE_SIZE; drawListBody(); } }, { root: box, rootMargin: '120px' });
       moreObserver.observe(sentinel);
     }
+  }
+  // The list follows the page being viewed (owner, 19 Dec 2026): grouped by page, a page change scrolls that page's
+  // comments to the top of the list (the next page with comments if it has none), loading more of the list first if
+  // they are past "Show more". Never while a thread is open, and only on a page change: it doesn't fight scrolling.
+  const reduceMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  /** The element that actually scrolls the list: the list box, or (narrow screens) the panel or sheet around it. */
+  function listScroller(box) {
+    for (let el = box; el && el !== root.parentNode; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return box;
+  }
+  function snapToPage() {
+    if (S.sel || S.only || S.group !== 'page' || !S.loaded || S.failed) return;
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    const list = listed();
+    const pageOf = (it) => (it.anchor && M.onVersion(it, S.version, current.id) ? it.anchor.page || 1 : 0);
+    const target = Math.min(...list.map(pageOf).filter((pg) => pg >= S.page), Infinity);
+    if (target !== Infinity) {
+      // Every comment of that page in the shown part of the list (it is paged in comment-number order).
+      let last = -1;
+      list.forEach((it, i) => { if (pageOf(it) === target) last = i; });
+      if (last >= S.limit) S.limit = Math.ceil((last + 1) / PAGE_SIZE) * PAGE_SIZE;
+    }
+    drawListBody(); // marks the page being viewed
+    const sec = target === Infinity ? null : $(`[data-gpage="${target}"]`, box);
+    const sc = listScroller(box);
+    const top = sec ? sc.scrollTop + sec.getBoundingClientRect().top - sc.getBoundingClientRect().top - 4 : 0;
+    if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: Math.max(0, top), behavior: reduceMotion() ? 'auto' : 'smooth' }); else sc.scrollTop = Math.max(0, top);
+  }
+  // Back from a comment returns to the same spot in the list (owner, 19 Dec 2026): the list's scroll position (and how
+  // much of it was shown) is kept when a comment is opened from the list, and put back on Back.
+  let listMemory = null;
+  function rememberList() {
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    const sc = listScroller(box);
+    listMemory = { top: sc.scrollTop, inBox: sc === box, limit: S.limit };
+  }
+  function restoreList() {
+    const m = listMemory; listMemory = null;
+    if (!m) return;
+    const box = $('[data-rv-list]', panel);
+    if (!box) return;
+    if (m.limit > S.limit) { S.limit = m.limit; drawListBody(); }
+    const sc = m.inBox ? box : listScroller(box);
+    sc.scrollTop = m.top;
   }
   function card(it, gkey) {
     const n = S.numbers.get(it.id);
@@ -772,19 +895,137 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <span class="rv-card-meta small">${cardChip(it)}${it.assignee_person ? html`<span class="rv-card-as">${avatar(it.assignee_person, 'xs')} ${it.assigned_to_me ? 'You' : nameOf(it.assignee_person.name)}</span>` : ''}${it.reactions && it.reactions.agree ? html`<span>${raw(I.up)} ${it.reactions.agree}</span>` : ''}${it.replies ? html`<span>${plural(it.replies, 'reply', 'replies')}</span>` : ''}${gkey === 'earlier' && it.anchor.version ? html`<span>v${ver(it.anchor.version)}</span>` : ''}${(it.carried || []).includes(S.version) ? html`<span>from v${ver(it.anchor.version)}</span>` : ''}</span>
     </button>`;
   }
-  /** Bulk actions (Brand admins and owners): one call per comment, a few at a time; the result in one line. */
-  async function bulk(label, fn) {
-    const ids = [...S.picked];
+  // ---- export (owner, 22 Dec 2026): a report for people (HTML) and one for an agent (Markdown + JSON), of all feedback or
+  // only what I agreed with, for the version being viewed. js/review-export.js builds them; this gathers the threads and
+  // the page pictures (only pages with comments) and hands over a file.
+  function exportDialog() {
+    const onThis = (it) => M.onVersion(it, S.version, current.id);
+    const count = (scope, status) => pickItems(S.items, { scope, status, keep: onThis }).length;
+    const v = vOf(S.version);
+    const { dlg, close } = openDialog(html`<div class="dlg rv-export"><div class="dlg-head"><h2 id="rv-ex-h">Export feedback</h2>${closeX}</div>
+      <p class="small muted">${a.title}, v${v.version}${v.current ? ' (current)' : ''}. Two reports: one for people to read, one for an agent to implement.</p>
+      <fieldset class="rv-ex-f"><legend>Which feedback</legend>
+        <label><input type="radio" name="ex-scope" value="all" checked /> All feedback <span class="muted small" data-ex-n="all"></span></label>
+        <label><input type="radio" name="ex-scope" value="agreed" /> Only feedback I agreed with <span class="muted small" data-ex-n="agreed"></span></label></fieldset>
+      <fieldset class="rv-ex-f"><legend>Status</legend>
+        <label><input type="radio" name="ex-status" value="all" checked /> Every status (resolved ones as context)</label>
+        <label><input type="radio" name="ex-status" value="open" /> Open comments only</label></fieldset>
+      <fieldset class="rv-ex-f" data-ex-orderf hidden><legend>Slide order changes</legend>
+        <label><input type="radio" name="ex-what" value="both" checked /> Feedback and the slide order changes</label>
+        <label><input type="radio" name="ex-what" value="feedback" /> Feedback only</label>
+        <label><input type="radio" name="ex-what" value="order" /> Slide order changes only</label></fieldset>
+      <p class="small" data-ex-sum aria-live="polite"></p>
+      <div class="dlg-foot rv-ex-foot"><button type="button" class="btn" data-ex="human">${raw(I.exportIc)} Report for people (.html)</button><button type="button" class="btn primary" data-ex="agent">${raw(I.exportIc)} Report for an agent (.md)</button></div></div>`, { labelledBy: 'rv-ex-h' });
+    const val = (n) => (dlg.querySelector(`[name="${n}"]:checked`) || {}).value;
+    const sum = dlg.querySelector('[data-ex-sum]');
+    const refresh = () => {
+      const st = val('ex-status');
+      dlg.querySelector('[data-ex-n="all"]').textContent = `(${count('all', st)})`;
+      dlg.querySelector('[data-ex-n="agreed"]').textContent = `(${count('agreed', st)})`;
+      // A deck whose order changed in the review: with the feedback, on its own, or not (owner, 23 Dec 2026).
+      const moved = orderState ? orderChanges(orderState.order).length : 0;
+      dlg.querySelector('[data-ex-orderf]').hidden = !moved;
+      const what = moved ? val('ex-what') : 'feedback';
+      const n = what === 'order' ? 0 : count(val('ex-scope'), st);
+      const withOrder = moved && what !== 'feedback';
+      dlg.querySelectorAll('.rv-ex-f:not([data-ex-orderf])').forEach((f) => { f.disabled = what === 'order'; });
+      sum.textContent = what === 'order' ? `The ${plural(moved, 'moved slide')}, from their place in the upload to their place now.`
+        : n ? `${plural(n, 'comment')}${withOrder ? ` and the ${plural(moved, 'moved slide')}` : ''}${convCount() ? `, plus the conversation (${plural(convCount(), 'message')})` : ''} will be in the report.` : withOrder ? `No comments match; the report will have the ${plural(moved, 'moved slide')}.` : 'No comments match: choose another option.';
+      dlg.querySelectorAll('[data-ex]').forEach((b) => { b.disabled = !n && !withOrder; });
+    };
+    // A deck's slide order and its change log (fetched once for the version shown).
+    let orderState = null;
+    if (slideOrder) slideOrder(v.id).then((o) => { orderState = o; refresh(); });
+    dlg.addEventListener('change', refresh);
+    refresh();
+    dlg.querySelectorAll('[data-ex]').forEach((b) => b.addEventListener('click', async () => {
+      const kind = b.dataset.ex;
+      const scope = val('ex-scope'); const status = val('ex-status');
+      const what = orderState && orderChanges(orderState.order).length ? val('ex-what') : 'feedback';
+      const list = what === 'order' ? [] : pickItems(S.items, { scope, status, keep: onThis });
+      dlg.querySelectorAll('[data-ex]').forEach((x) => { x.disabled = true; });
+      try {
+        sum.textContent = `Gathering ${plural(list.length, 'conversation')}…`;
+        const threads = new Map();
+        const queue = [...list];
+        const work = async () => { while (queue.length) { const it = queue.shift(); try { threads.set(it.id, await API.thread(it.id)); } catch { threads.set(it.id, { comments: [] }); } } };
+        await Promise.all([work(), work(), work(), work()]);
+        const pages = v.pages.map((p) => ({ label: p.label }));
+        if (kind === 'human') {
+          const want = [...new Set(list.filter((it) => it.anchor).map((it) => it.anchor.page || 1))];
+          let done = 0;
+          for (const k of want) {
+            sum.textContent = `Adding the pictures (${++done} of ${want.length})…`;
+            const pg = v.pages[k - 1];
+            if (pg && pg.src) pages[k - 1].image = await pictureOf(pg.src).catch(() => null);
+          }
+        }
+        // A deck's slide order and its change log go with the feedback (owner, 23 Dec 2026).
+        const order = what === 'feedback' ? null : (orderState || (slideOrder ? await slideOrder(v.id) : null));
+        // The general conversation goes with the feedback (owner, 23 Dec 2026), not with the order changes alone.
+        if (what !== 'order' && S.conv.length && !S.convMsgs) await loadConversation();
+        const conversation = what !== 'order' ? (S.convMsgs || []) : [];
+        const ctx = { conversation, slideOrder: order, asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version, note: v.note || '' },
+          items: list, threads, numbers: S.numbers, pages, scope, status, by: (S.me && S.me.name) || '', now: new Date().toISOString() };
+        const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+        const stamp = new Date().toISOString().slice(0, 10);
+        if (what === 'order') {
+          if (kind === 'human') saveFile(orderReportHtml(ctx), `${slug}-slide-order-${stamp}.html`, 'text/html');
+          else saveFile(orderReportMd(ctx), `${slug}-slide-order-for-agent-${stamp}.md`, 'text/markdown');
+          sum.textContent = 'Saved: the slide order changes.';
+        } else {
+          if (kind === 'human') saveFile(humanReport(ctx), `${slug}-feedback-${stamp}.html`, 'text/html');
+          else saveFile(agentReport(ctx), `${slug}-feedback-for-agent-${stamp}.md`, 'text/markdown');
+          sum.textContent = `Saved: ${plural(list.length, 'comment')}.`;
+        }
+        say(`${kind === 'human' ? 'Report for people' : 'Report for an agent'} saved.`);
+      } catch (ex) { sum.textContent = ''; toast(ex.message || 'The report could not be made.', { error: true }); }
+      finally { refresh(); }
+    }));
+    return close;
+  }
+  /** A page picture as a JPEG data URL (up to 1,400 px wide), for the report for people. */
+  async function pictureOf(src) {
+    const res = await fetch(src, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('picture');
+    const bmp = await createImageBitmap(await res.blob());
+    const w = Math.min(1400, bmp.width); const h = Math.round((bmp.height * w) / bmp.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    return c.toDataURL('image/jpeg', 0.82);
+  }
+  function saveFile(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+    const link = document.createElement('a');
+    link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  /** Can this person resolve this comment from the list (owner, 22 Dec 2026: without opening it)? The server decides. */
+  function quickCan(it) { return S.loaded && !S.frozen && M.isOpen(it) && (S.canManage || !!it.assigned_to_me || !!it.mine); }
+  /** Open comments shown now that this person can resolve ("Resolve all shown"). */
+  function shownOpen() { return listed().filter((it) => quickCan(it) && !earlierHidden(it)); }
+  /** Group actions: managers for everything; anyone for resolving the comments they may resolve. */
+  function canGroup() { return S.loaded && !S.frozen && (S.canManage || S.items.some(quickCan)); }
+  /**
+   * Bulk actions: one call per comment, a few at a time; the result in one line. `ids` defaults to the picked ones.
+   * Resolving offers Undo (owner, 22 Dec 2026: group resolve), which reopens exactly the ones it resolved.
+   */
+  async function bulk(label, fn, ids = [...S.picked], { undo = null } = {}) {
     if (!ids.length) return;
     let ok = 0; let skipped = 0;
+    const done = [];
     const queue = [...ids];
-    const work = async () => { while (queue.length) { const id = queue.shift(); try { await fn(id); ok++; } catch { skipped++; } } };
+    const work = async () => { while (queue.length) { const id = queue.shift(); try { await fn(id); ok++; done.push(id); } catch { skipped++; } } };
     await Promise.all([work(), work(), work(), work()]);
     S.picked.clear();
+    if (S.bulk && undo) S.bulk = false;
     await reload({ quiet: true }).catch(() => {});
     const msg = `${label} ${plural(ok, 'comment')}${skipped ? ` (${skipped} skipped: not allowed or already so)` : ''}.`;
-    say(msg); toast(msg);
+    say(msg);
+    toast(msg, undo && done.length ? { action: 'Undo', ms: 9000, onAction: () => bulk('Reopened', undo, done) } : {});
   }
+  const resolveOne = (id) => API.state(id, { state: 'done' });
+  const reopenOne = (id) => API.state(id, { state: 'open' });
 
   // ---- the thread view
   function drawThreadView() {
@@ -843,7 +1084,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
         <span class="rv-grow"></span>
         <div class="menu rv-menuwrap"><button type="button" class="rv-icon" data-more-menu aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More actions">${raw(I.more)}</button>
           <div class="menu-pop rv-ddpop" role="menu" data-thread-more hidden>${more.map(([k, l, ic]) => html`<button type="button" role="menuitem" data-act="${k}">${raw(ic)} ${l}</button>`)}</div></div>
-        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Close comments">${raw(I.close)}</button>
+        <button type="button" class="rv-icon rv-sheet-x" data-sheet-close aria-label="Hide comments" title="Hide comments">${raw(I.close)}</button>
       </div>
       <div class="rv-tv-actions">
         ${menu.length ? html`<div class="menu rv-menuwrap"><button type="button" class="vbtn rv-ddb rv-status st-${st}" data-status-menu aria-haspopup="menu" aria-expanded="false" aria-label="Status: ${stateLabel(it)}. Change status"><span>${stateLabel(it)}</span>${raw(I.chevron)}</button>
@@ -982,6 +1223,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       else if ((it.anchor.page || 1) !== S.page) { S.page = it.anchor.page || 1; buildPanes(); }
     }
     const fresh = S.sel !== id;
+    if (!S.sel) rememberList(); // opened from the list: Back returns to this spot
     S.sel = id;
     if (fresh) { S.thread = null; S.threadError = null; }
     setUrl(id);
@@ -1010,6 +1252,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     setUrl(null);
     drawMarkers();
     drawPanel();
+    restoreList();
     if (!restore) return;
     const back = (selReturn && $(selReturn, root)) || $(`[data-card="${id}"]`, panel);
     selReturn = null;
@@ -1039,6 +1282,22 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
 
   // ---- panel events
+  panel.addEventListener('click', (e) => {
+    const tb = e.target.closest('[data-ptab]'); if (!tb) return;
+    S.tab = tb.dataset.ptab; drawPanel(); $(`[data-ptab="${S.tab}"]`, panel)?.focus();
+  });
+  panel.addEventListener('keydown', (e) => {
+    if (e.target.matches('[data-conv-in]') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.target.closest('form').requestSubmit(); return; }
+    const tb = e.target.closest('[data-ptab]');
+    if (tb && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); S.tab = S.tab === 'comments' ? 'conversation' : 'comments'; drawPanel(); $(`[data-ptab="${S.tab}"]`, panel)?.focus(); }
+  });
+  panel.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-conv-form]'); if (!f) return;
+    e.preventDefault(); e.stopPropagation();
+    const ta = $('[data-conv-in]', f); const btn = $('[data-conv-send]', f);
+    if (!ta.value.trim()) { ta.focus(); return; }
+    btn.disabled = true; sendMessage(ta.value).finally(() => { btn.disabled = false; });
+  }, true);
   panel.addEventListener('click', async (e) => {
     const t = e.target;
     const f = t.closest('[data-filter]');
@@ -1048,13 +1307,40 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (t.closest('[data-back]')) { deselect(); return; }
     if (t.closest('[data-sheet-close]')) { setPanel(false); return; }
     if (t.closest('[data-show-all]')) { S.only = null; drawPanel(); drawMarkers(); return; }
+    if (t.closest('[data-filters-toggle]')) { S.filtersOpen = !S.filtersOpen; drawPanel(); $('[data-filters-toggle]', panel)?.focus(); return; }
     if (t.closest('[data-clear-filters]')) { Object.assign(S, { q: '', person: '', fPage: '', fType: '', fRound: 'here', group: 'page', limit: PAGE_SIZE }); drawPanel(); drawMarkers(); $('[data-q]', panel)?.focus(); return; }
     if (t.closest('[data-more-list]')) { S.limit += PAGE_SIZE; drawListBody(); return; }
+    if (t.closest('[data-export]')) { exportDialog(); return; }
     if (t.closest('[data-bulk-on]')) { S.bulk = true; S.picked.clear(); drawPanel(); $('[data-pick]', panel)?.focus(); return; }
     if (t.closest('[data-bulk-off]')) { S.bulk = false; S.picked.clear(); drawPanel(); $('[data-bulk-on]', panel)?.focus(); return; }
     if (t.closest('[data-pick-all]')) { listed().slice(0, S.limit).forEach((x) => S.picked.add(x.id)); drawPanel(); $('[data-pick-all]', panel)?.focus(); return; }
     const bk = t.closest('[data-bulk]');
-    if (bk) { const st = bk.dataset.bulk; await bulk(st === 'done' ? 'Resolved' : 'Marked in progress', (id) => API.state(id, { state: st })); return; }
+    if (bk) { const st = bk.dataset.bulk; await bulk(st === 'done' ? 'Resolved' : 'Marked in progress', (id) => API.state(id, { state: st }), [...S.picked], { undo: st === 'done' ? reopenOne : null }); return; }
+    const qr = t.closest('[data-quick-resolve]');
+    if (qr) {
+      // Resolve from the list, without opening the comment; focus moves to the next row's button (or the list).
+      const id = qr.dataset.quickResolve;
+      const next = qr.closest('li')?.nextElementSibling?.querySelector('[data-quick-resolve], [data-card]');
+      const nextKey = next ? (next.dataset.quickResolve ? `[data-quick-resolve="${next.dataset.quickResolve}"]` : `[data-card="${next.dataset.card}"]`) : null;
+      qr.disabled = true;
+      await bulk('Resolved', resolveOne, [id], { undo: reopenOne });
+      ($(nextKey || '[data-rv-list]', panel) || $('[data-rv-list]', panel))?.focus?.();
+      return;
+    }
+    if (t.closest('[data-earlier-toggle]')) { S.showEarlier = !S.showEarlier; drawListBody(); $('[data-earlier-toggle]', panel)?.focus(); return; }
+    if (t.closest('[data-resolve-earlier]')) {
+      const ids = S.items.filter((x) => M.fromEarlier(x, current.id) && quickCan(x)).map((x) => x.id);
+      if (!ids.length) return;
+      if (!(await confirmDialog(`Resolve all ${ids.length} open comments from earlier versions?`, 'They were left on an earlier version. You can undo it straight after.', { ok: `Resolve ${ids.length}` }))) return;
+      await bulk('Resolved', resolveOne, ids, { undo: reopenOne });
+      return;
+    }
+    if (t.closest('[data-resolve-shown]')) {
+      const ids = shownOpen().map((x) => x.id);
+      if (ids.length > 3 && !(await confirmDialog(`Resolve all ${ids.length} comments shown?`, 'Only the comments that match the current filters. You can undo it straight after.', { ok: `Resolve ${ids.length}` }))) return;
+      await bulk('Resolved', resolveOne, ids, { undo: reopenOne });
+      return;
+    }
     if (t.closest('[data-bulk-assign]')) { const f2 = $('[data-bulk-assign-form]', panel); f2.hidden = !f2.hidden; t.closest('[data-bulk-assign]').setAttribute('aria-expanded', String(!f2.hidden)); if (!f2.hidden) $('input', f2).focus(); return; }
     if (t.closest('[data-bulk-assign-cancel]')) { $('[data-bulk-assign-form]', panel).hidden = true; $('[data-bulk-assign]', panel)?.focus(); return; }
     if (t.closest('[data-rv-retry]')) { reload(); return; }
@@ -1244,9 +1530,10 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
 
   // ------------------------------------------------------------------ toolbar: every option visible, grouped, shortcuts in the tooltips
   function drawToolbar() {
+    drawTab();
     const pct = S.view ? Math.round(S.view.s * 100) : 100;
     const n = maxPages();
-    const openCount = M.filterItems(S.items, 'open').length;
+    const openCount = openNow();
     // The toolbar redraws as the view changes (zoom, image loads): an open menu stays open, focus stays put.
     const keepMenu = openMenu && toolbar.contains(openMenu.m) ? (openMenu.m.dataset.ddPop || 'more') : null;
     const keepFocus = focusKey(toolbar);
@@ -1256,13 +1543,13 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
       <div class="rv-tg rv-zoom" role="group" aria-label="Zoom">${tb('data-zoom="out"', 'Zoom out', '−', I.minus)}
         ${dd('zoom', { label: `${pct}%`, aria: `Zoom ${pct}%: choose a zoom level`, items: ZOOMS, value: zoomValue(), onPick: setZoom, up: true, dark: true, cls: 'rv-pct' })}
         ${tb('data-zoom="in"', 'Zoom in', '+', I.plus)}</div>
-      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="Page"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous page ([)" title="Previous page ([)"${S.page <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
-        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">Page </span>${S.page} / ${n}</span>
-        <button type="button" class="rv-tb" data-page="1" aria-label="Next page (])" title="Next page (])"${S.page >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
+      ${n > 1 ? html`<div class="rv-tg rv-pages" role="group" aria-label="${U}"><button type="button" class="rv-tb" data-page="-1" aria-label="Previous ${u} ([)" title="Previous ${u} ([)"${posOf(S.page) <= 1 ? ' disabled' : ''}>${raw(I.prev)}</button>
+        <span class="rv-pg" aria-live="polite"><span class="rv-pgw">${U} </span>${posOf(S.page)} / ${n}${seq() && posOf(S.page) !== S.page ? html`<span class="rv-pgo" title="Original ${u} number"> (${u} ${S.page})</span>` : ''}</span>
+        <button type="button" class="rv-tb" data-page="1" aria-label="Next ${u} (])" title="Next ${u} (])"${posOf(S.page) >= n ? ' disabled' : ''}>${raw(I.next)}</button></div>` : ''}
       <div class="rv-tg">${tb(`data-markup aria-pressed="${String(S.markup)}"`, S.markup ? 'Hide markup' : 'Show markup', 'M', S.markup ? I.eye : I.eyeOff, S.markup ? '' : ' is-on')}</div>
       ${S.version !== current.id ? html`<div class="rv-tg rv-vchip-g"><span class="rv-vchip">Viewing v${vOf(S.version).version} · <button type="button" class="rv-vchip-back" data-back-current>Back to current</button></span></div>` : ''}
       <div class="rv-tg">${tb('data-full', S.full ? 'Exit full screen' : 'Full screen', 'F', I.full, S.full ? ' is-on' : '')}</div>
-      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="Comments: ${openCount} open" title="Comments">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>
+      <div class="rv-tg rv-countg"><button type="button" class="rv-tb rv-count" data-panel-toggle aria-expanded="${String(S.panel)}" aria-controls="rv-panel" aria-label="${S.panel ? 'Hide' : 'Show'} comments (${openCount} open)" title="${S.panel ? 'Hide comments' : 'Show comments'}">${raw(I.chat)}<b>${S.loaded ? openCount : '–'}</b></button></div>
       <div class="rv-tg"><div class="menu rv-more">
         <button type="button" class="rv-tb" data-more aria-haspopup="menu" aria-expanded="false" aria-label="More: versions, compare, shortcuts, tutorial" title="More: versions, compare, shortcuts, tutorial">${raw(I.more)}</button>
         <div class="menu-pop rv-ddpop rv-up" role="menu" aria-label="More" data-more-pop hidden>
@@ -1285,7 +1572,7 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     const keep = (sel) => { const x = $(sel, toolbar); if (x) x.focus(); };
     if (b.dataset.tool) { setTool(b.dataset.tool); keep(`[data-tool="${b.dataset.tool}"]`); }
     else if (b.dataset.zoom) { stepZoom(b.dataset.zoom === 'in' ? 1 : -1); keep(`[data-zoom="${b.dataset.zoom}"]`); }
-    else if (b.dataset.page) { goPage(S.page + +b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
+    else if (b.dataset.page) { step(+b.dataset.page); keep(`[data-page="${b.dataset.page}"]`); }
     else if (b.hasAttribute('data-markup')) { setMarkup(!S.markup); keep('[data-markup]'); }
     else if (b.hasAttribute('data-more')) toggleMenu($('[data-more-pop]', toolbar), b);
     else if (b.dataset.setver) { hideMenus(); chooseVersion(b.dataset.setver); keep('[data-more]'); }
@@ -1306,19 +1593,37 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   }
   function setTool(t) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); drawToolbar(); say(`${TOOL_NAME[t]} tool.`); }
   function setMarkup(on) { S.markup = on; drawMarkers(); drawToolbar(); say(on ? 'Comments shown on the asset.' : 'Comments hidden: a clean view of the asset.'); }
-  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); say(`Page ${n} of ${max}.`); }
+  function goPage(n) { const max = maxPages(); if (n < 1 || n > max || n === S.page) return; S.page = n; buildPanes(); snapToPage(); say(`${U} ${n} of ${max}.`); }
   function setCompare(on) { if (!S.compareWith) return; S.compare = on; buildPanes(); drawPanel(); say(on ? `Comparing v${vOf(S.compareWith).version} with v${vOf(S.version).version}.` : 'Compare off.'); }
   function setPanel(on, { focus = true } = {}) {
     S.panel = on;
+    if (!narrow()) wideOpen = on;
+    if (on && !S.markup) { S.markup = true; drawMarkers(); }
+    // A page that opens on Pan (published: viewing first) gets the comment tool while the comments are open.
+    if (start.tool === 'hand' && !narrow()) {
+      const t = on ? (S.tool === 'hand' ? 'comment' : S.tool) : 'hand';
+      if (t !== S.tool) { S.tool = t; panes.forEach((p) => { p.canvas.className = p.canvas.className.replace(/tool-\w+/, `tool-${t}`); }); }
+    }
     root.classList.toggle('panel-open', on);
     scrim.hidden = !(on && narrow());
     document.documentElement.classList.toggle('rv-sheet-open', on && narrow());
     drawToolbar();
+    drawTab();
+    onPanel(on);
     if (on && narrow() && focus) ($('#rv-tv-h', panel) || $('.rv-seg [aria-checked="true"]', panel) || panel).focus();
     if (!on && narrow() && focus) $('[data-panel-toggle]', toolbar)?.focus();
     requestAnimationFrame(() => layout());
   }
   scrim.addEventListener('click', () => setPanel(false));
+  // The right-edge tab (owner, 23 Dec 2026: "comments need to be a right side tab that can be open and closed").
+  $('.rv-tab', root).addEventListener('click', () => setPanel(true));
+  function drawTab() {
+    const tab = $('.rv-tab', root); if (!tab) return;
+    const n = S.loaded ? openNow() : '–';
+    $('[data-tab-n]', tab).textContent = String(n);
+    tab.setAttribute('aria-label', `Show comments (${n} open)`);
+    tab.setAttribute('aria-expanded', String(S.panel));
+  }
   function setFull(on) {
     S.full = on;
     root.classList.toggle('is-full', on);
@@ -1501,11 +1806,12 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   async function reload({ quiet = false } = {}) {
     try {
       const r = await API.load(a.id);
-      S.items = r.items || []; S.scope = r.scope; S.canManage = !!r.can_manage; S.isAdmin = !!r.is_admin;
+      S.conv = (r.items || []).filter(M.isConversation); S.items = (r.items || []).filter((it) => !M.isConversation(it)); S.scope = r.scope; S.canManage = !!r.can_manage; S.isAdmin = !!r.is_admin;
       S.canPublish = !!r.can_publish; S.visibility = r.visibility || 'own'; S.frozen = !!r.frozen;
       S.review = r.review || null; S.digest = r.digest || null; S.me = r.me || null;
       S.rounds = r.rounds || []; S.digestMe = !!r.digest_me;
       S.numbers = M.numberItems(S.items);
+      S.convMsgs = null; // reloaded when the Conversation tab is shown
       S.loaded = true; S.failed = false;
       // Published: the strip above says so (once); the canvas stays clear of notices.
       notice.hidden = true;
@@ -1550,8 +1856,8 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     if (k === '+' || k === '=') { e.preventDefault(); stepZoom(1); return; }
     if (k === '-' || k === '_') { e.preventDefault(); stepZoom(-1); return; }
     if (k === '0') { e.preventDefault(); fitNow(); return; }
-    if (k === '[') { e.preventDefault(); goPage(S.page - 1); return; }
-    if (k === ']') { e.preventDefault(); goPage(S.page + 1); return; }
+    if (k === '[') { e.preventDefault(); step(-1); return; }
+    if (k === ']') { e.preventDefault(); step(1); return; }
     if (k === 'm') { e.preventDefault(); setMarkup(!S.markup); return; }
     if (k === 'f') { e.preventDefault(); setFull(!S.full); return; }
     if (k === '?') { e.preventDefault(); shortcuts(); return; }
@@ -1568,7 +1874,9 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
   document.addEventListener('keyup', onKeyUp);
   const ro = new ResizeObserver(() => { if (!root.isConnected) { cleanup(); return; } layout(!!S.fitMode); });
   const mqNarrow = matchMedia('(max-width: 999px)');
-  const onMq = () => setPanel(!mqNarrow.matches, { focus: false });
+  // Narrow → wide reopens the panel only if it was open on wide before (or the page opens with it), so a published page's
+  // clean view stays clean when the window is resized.
+  const onMq = () => { if (mqNarrow.matches) { wideOpen = S.panel; setPanel(false, { focus: false }); } else setPanel(wideOpen, { focus: false }); };
   mqNarrow.addEventListener('change', onMq);
   function cleanup() {
     document.removeEventListener('keydown', onKey);
@@ -1602,5 +1910,30 @@ export function mountReview(host, d, { publishAsset = async () => {}, afterPubli
     },
     state: S,
     reload,
+    /** Show page (slide) n, 1-based (the deck's All slides view). */
+    goPage: (n) => goPage(n),
+    /** Open the comments panel (the published page's "Comments" link). */
+    /** Download a deck's slide order changes on their own ('human' .html | 'agent' .md), from All slides. */
+    downloadOrder(kind, order) {
+      const v = vOf(current.id);
+      const ctx = { asset: { id: a.id, title: a.title, type: a.type }, url: `${location.origin}${location.pathname}`, version: { id: v.id, version: v.version }, slideOrder: order, now: new Date().toISOString() };
+      const slug = (a.title || a.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (kind === 'human') saveFile(orderReportHtml(ctx), `${slug}-slide-order-${stamp}.html`, 'text/html');
+      else saveFile(orderReportMd(ctx), `${slug}-slide-order-for-agent-${stamp}.md`, 'text/markdown');
+    },
+    /** The deck's order changed (thumbnails, All slides): redraw the page position. */
+    orderChanged: () => drawToolbar(),
+    /** Hide the comments panel. */
+    closeComments: () => setPanel(false),
+    /** Whether the comments panel is open. */
+    commentsOpen: () => S.panel,
+    openComments: () => { setPanel(true); root.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); },
+    /** Open comments per page on the current version: Map page → count. */
+    pageCounts() {
+      const m = new Map();
+      for (const it of S.items) if (it.anchor && M.onVersion(it, current.id, current.id) && M.isOpen(it)) { const p = it.anchor.page || 1; m.set(p, (m.get(p) || 0) + 1); }
+      return m;
+    },
   };
 }

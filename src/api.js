@@ -1,13 +1,15 @@
 // The JSON API under /api/* (every route needs a signed-in person; state changes also pass the CSRF rule in
 // ./http.js). Roles are checked inside each module.
 import * as A from './assets.js';
+import * as H from './history.js';
+import { changeOrder, getOrder } from './deckorder.js';
 import { atLeast } from './auth.js';
 import { bad, forbidden, HttpError, json, readJson } from './http.js';
 import * as G from './guidelines.js';
 import * as L from './library.js';
 import * as M from './mine.js';
 import { findRendition, getOrCreateRendition, normalizeParams, outputSize, renditionName, transformInput } from './render.js';
-import { emailEnabled } from './notify.js';
+import { bell, emailEnabled, emailSettings, markRead, setEmailSettings, unreadCount } from './notify.js';
 import { getSettings, SETTINGS, setSetting } from './settings.js';
 import { abortUpload, completeUpload, putPart, putSingle, startUpload } from './uploads.js';
 import { isStaging } from './staging.js';
@@ -25,7 +27,7 @@ async function me(env, user, ctx) {
   if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
   const settings = await getSettings(env);
   const out = {
-    email: user.email, name: user.name, role: user.role, counts: {},
+    email: user.email, name: user.name, role: user.role, counts: { notifications: await unreadCount(env, user).catch(() => 0) },
     // owner_only_management stays for pages opened before Dec 2026; asset_managers: 'admins' | 'owners'.
     settings: { require_review: settings.require_review === 1, asset_managers: settings.asset_managers === 1 ? 'owners' : 'admins', owner_only_management: settings.asset_managers === 1 },
     links: { marketing_requests: trimSlashes(env.REQUESTS_URL || 'https://requests.overyondrdev.com') },
@@ -35,6 +37,10 @@ async function me(env, user, ctx) {
     const r = await env.DB.prepare("SELECT SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS drafts, SUM(CASE WHEN status = 'review' THEN 1 ELSE 0 END) AS review FROM assets WHERE created_by = ?").bind(user.email).first();
     out.counts.my_drafts = r.drafts || 0; out.counts.my_review = r.review || 0;
   }
+  // Everything in review: Reviewers and Contributors see it too (src/assets.js canSee).
+  if (atLeast(user, 'reviewer')) out.counts.in_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first()).n;
+  // What they were asked to review (e.g. the asset they requested): everyone.
+  out.counts.to_review = (await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review' AND reviewers LIKE ?").bind(`%\"${user.email}\"%`).first()).n;
   if (atLeast(user, 'admin')) {
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM assets WHERE status = 'review'").first();
     const q = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status IN ('open', 'in_progress')").first();
@@ -87,6 +93,11 @@ export async function handleApi(request, env, ctx, route, user) {
     // The tour: which version this person has seen (src/tour.js; CSRF is checked before handleApi).
     if (R('GET', /^tour$/)) { const r = await tourGet(env.DB, user.email, request.url); return json(r.body, r.status); }
     if (R('POST', /^tour$/)) { const r = await tourSave(env.DB, user.email, await body()); return json(r.body, r.status); }
+    // Notifications (the bell) and Email settings (src/notify.js; the email rule, handbook 06).
+    if (R('GET', /^notifications$/)) return json(await bell(env, user));
+    if (R('POST', /^notifications\/read$/)) return json(await markRead(env, user, await body()));
+    if (R('GET', /^email-settings$/)) return json(await emailSettings(env, user));
+    if (R('PATCH', /^email-settings$/)) { const r = await setEmailSettings(env, user, await body()); if (r.error) throw bad(r.error); return json(r); }
     if (R('GET', /^catalog$/)) {
       const scope = url.searchParams.get('scope') === 'manage' ? 'manage' : 'browse';
       const [assets, collections] = await Promise.all([A.catalog(env, user, scope, url.searchParams.get('vertical') || ''), L.listCollections(env, user)]);
@@ -102,13 +113,19 @@ export async function handleApi(request, env, ctx, route, user) {
     if (seg[0] === 'assets' && seg[1]) {
       const id = seg[1];
       if (seg.length === 2 && method === 'GET') return json(await A.detail(env, user, id, ctx));
+      // The asset's full history (Brand admins and owners; src/history.js).
+      if (seg.length === 3 && seg[2] === 'history' && method === 'GET') return json(await H.history(env, user, id));
       if (seg.length === 2 && method === 'PATCH') return json(await A.updateAsset(env, user, id, await body()));
       if (seg[2] === 'status' && method === 'POST') return json(await A.changeStatus(env, user, id, await body(), ctx));
       if (seg[2] === 'render' && method === 'GET') return await render(request, env, user, id, ctx);
+      // Slide order during a deck's review and its log (src/deckorder.js).
+      if (seg[2] === 'order' && seg.length === 3 && method === 'GET') return json(await getOrder(env, user, id, new URL(request.url).searchParams.get('version')));
+      if (seg[2] === 'order' && seg.length === 3 && method === 'POST') return json(await changeOrder(env, user, id, await body()));
       if (seg[2] === 'guidelines' && seg.length === 3 && method === 'GET') return json(await G.guidelinesFor(env, user, id));
       if (seg[2] === 'versions' && seg.length === 3 && method === 'POST') return json(await A.newVersion(env, user, id, await body()), 201);
       if (seg[2] === 'versions' && seg[4] === 'restore' && method === 'POST') return json(await A.restoreVersion(env, user, id, seg[3]));
       if (seg[2] === 'versions' && seg[4] === 'derivatives' && method === 'POST') return json(await A.attachDerivatives(env, user, id, seg[3], await body()));
+      if (seg[2] === 'versions' && seg[4] === 'pages' && method === 'POST') return json(await A.attachPages(env, user, id, seg[3], await body()));
       if (seg[2] === 'versions' && seg[4] === 'master' && method === 'POST') return json(await A.serverMaster(env, user, id, seg[3]));
       if (seg[2] === 'files' && seg.length === 3 && method === 'POST') return json(await A.addFile(env, user, id, await body()), 201);
       if (seg[2] === 'files' && seg[4] === 'archive' && method === 'POST') return json(await A.archiveFile(env, user, id, seg[3]));

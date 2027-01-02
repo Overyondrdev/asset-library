@@ -13,7 +13,7 @@ import { TOUR_TABLE } from './tour.js';
 // Bump SCHEMA_VERSION whenever SCHEMA, ADDED_COLUMNS or the seeded guidelines (src/guidelines-seed.js) change
 // (test/schema-version.test.js fails until you do): the stored version decides whether an isolate runs the DDL and
 // the seed. It only ever goes up (a rollback never lowers it).
-export const SCHEMA_VERSION = 5; // 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
+export const SCHEMA_VERSION = 9; // 9: assets.reviewers (31 Dec 2026: the requester reviews the asset); // 8: slide order during a deck's review and its log (23 Dec 2026); 7: each person's email choices (email_prefs columns); 6: the email rule's tables (20 Dec 2026); 5: tour_progress (13 Dec 2026); 3: the Exposure and Milling typeface guideline; 4: its wording, "-20"/"-50" name styles (11 Dec 2026)
 
 export const SCHEMA = [
   // One row per key; schema_version = the SCHEMA_VERSION last applied in full.
@@ -256,17 +256,73 @@ export const SCHEMA = [
     refused INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
   )`,
-  // Emails the library decided to send (src/notify.js, src/daily.js): for "at most once" rules (expiry reminders once
-  // per asset and date; review emails at most every 15 minutes per submitter). Written whether or not email is on.
+  // Emails the library decided to send (src/notify.js), one row per item in the email. Written whether or not email is
+  // on.
   `CREATE TABLE IF NOT EXISTS notify_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,                 -- submitted | approved | returned | request_new | request_answer | expiring
+    kind TEXT NOT NULL,                 -- submitted | returned | request_new | expiring | summary (emails sent)
     recipient TEXT NOT NULL,
     ref TEXT,                           -- what it was about, when it must not repeat (e.g. <asset>:<expiry date>)
     actor TEXT,
     at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log(kind, recipient, ref, at)`,
+  // The platform's email rule (handbook 06 "Emails to people", 20 Dec 2026; src/mailrules.js, src/notify.js).
+  // The bell (Notifications): everything the library tells a person, emailed or not. Kept (read_at marks it read).
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient TEXT NOT NULL,
+    kind TEXT NOT NULL,                 -- src/mailrules.js KINDS
+    ref TEXT,                           -- the item: asset:<id> | request:<id> (overdue: <ask kind>:<item>:<round>)
+    actor TEXT,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '/',
+    created_at TEXT NOT NULL,
+    read_at TEXT,
+    summarized_at TEXT                  -- it was in a daily summary
+  )`,
+  `CREATE INDEX IF NOT EXISTS notifications_recipient ON notifications(recipient, created_at)`,
+  // Each person's email settings: the daily summary (off = NULL, or 'HH:00' New York time). Asks are always on.
+  `CREATE TABLE IF NOT EXISTS email_prefs (
+    email TEXT PRIMARY KEY,
+    summary_time TEXT,
+    summary_last TEXT,                  -- New York date the summary last went out (or was skipped as empty)
+    updated_at TEXT NOT NULL
+  )`,
+  // Asks (a person is asked to act): never twice, at most two reminders, then overdue + one bell note to the asker.
+  `CREATE TABLE IF NOT EXISTS email_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,                 -- submitted | request_new | returned | expiring
+    ref TEXT NOT NULL,                  -- the item (asset:<id> | request:<id>)
+    round TEXT NOT NULL,                -- which ask: the time it was made (expiring: the expiry date)
+    recipient TEXT NOT NULL,
+    asker TEXT,                         -- who asked (NULL for the library's own expiry check)
+    label TEXT NOT NULL,
+    path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reminders INTEGER NOT NULL DEFAULT 0,
+    last_reminder_at TEXT,
+    overdue_at TEXT,
+    closed_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS email_asks_once ON email_asks(kind, ref, round, recipient)`,
+  `CREATE INDEX IF NOT EXISTS email_asks_open ON email_asks(closed_at, recipient)`,
+  // Emails to go out (asks and reminders; claimed by sent_at so two requests never send one twice). Asks are due at
+  // once (never held, handbook 06). Sent rows keep sent_at (nothing is deleted).
+  `CREATE TABLE IF NOT EXISTS email_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipient TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    actor TEXT,
+    reminder INTEGER NOT NULL DEFAULT 0, -- 0 = the ask itself, 1 or 2 = a reminder
+    payload TEXT NOT NULL DEFAULT '{}', -- { label, path, note, quote, by, date }
+    due_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue(sent_at, due_at)`,
   // Brand guidelines shown in the "Brand guidelines" modal on asset pages (src/guidelines.js). The modal shows the most
   // specific level that has any: the asset's own (scope 'asset', scope_key = asset id), else its collections'
   // ('collection', collection id), else its type's ('type', e.g. logo). Owners edit them; never deleted (archived_at).
@@ -311,10 +367,32 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS user_collection_items_email ON user_collection_items(email)`,
   // The tour: which version each person has seen (src/tour.js, handbook 13 "Tours").
   TOUR_TABLE,
+  // Slide order during a deck's review and its change log (src/deckorder.js; owner, 23 Dec 2026). Append-only log.
+  `CREATE TABLE IF NOT EXISTS deck_orders (
+    asset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    slide_order TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (asset_id, version_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS deck_order_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asset_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}'
+  )`,
+  `CREATE INDEX IF NOT EXISTS deck_order_log_asset ON deck_order_log(asset_id, version_id, id)`,
 ];
 
 // New nullable columns on existing tables: [table, column, type]. Added once, skipped when present.
 export const ADDED_COLUMNS = [
+  // Who reviews this asset while it's in review, besides Reviewers and Brand admins (owner, 31 Dec 2026: "The
+  // requester reviews the asset"): a JSON array of emails. The person whose request it answers is added automatically.
+  ['assets', 'reviewers', 'TEXT'],
   // Verticals (Education, Entertainment, Commercial) as a JSON array, e.g. ["education"]. NULL = universal: shown in
   // every vertical (public/js/verticals.js). Logos, fonts and colours are universal whatever is stored here.
   ['assets', 'verticals', 'TEXT'],
@@ -328,6 +406,13 @@ export const ADDED_COLUMNS = [
   // SHA-256 of a finished upload, worked out by the Worker from the stored bytes (src/uploads.js, 10 Dec 2026). A new
   // version keeps this one, never a hash the browser claims. NULL for uploads before then.
   ['uploads', 'sha256', 'TEXT'],
+  // Each person's email choices (handbook 06 "Email settings: each person chooses", 20 Dec 2026; src/mailrules.js
+  // effectivePrefs). NULL = the default; an older summary_time maps to "Everything else: Daily roundup at that hour".
+  ['email_prefs', 'asks_mode', 'TEXT'],       // now | twice
+  ['email_prefs', 'updates_mode', 'TEXT'],    // off | daily | weekly
+  ['email_prefs', 'roundup_hour', 'TEXT'],    // 'HH:00' Eastern
+  ['email_prefs', 'roundup_day', 'INTEGER'],  // 0 (Sunday) – 6, weekly roundups
+  ['email_prefs', 'working_days', 'INTEGER'], // 1 = daily roundups only on working days
 ];
 
 async function addMissingColumns(db) {
@@ -412,15 +497,19 @@ export async function upgradeIfNeeded(db, { version = SCHEMA_VERSION, tries = 3,
   return { applied: true, version };
 }
 
-let ready = null;
+// Remember only that the schema is done, never the promise: a promise made in one request can't be awaited by
+// another once the first request ends (workerd: "This promise was created by a request that has since ended"), so
+// a shared promise failed every request waiting on it whenever the first one was cancelled (17 Dec 2026).
+let ready = false;
 /**
  * Once per isolate: read the stored schema version and, only if it is older than SCHEMA_VERSION, create missing
- * tables/columns and seed the guidelines. Concurrent first requests share one promise; two isolates upgrading at once
+ * tables/columns and seed the guidelines. Two requests or isolates upgrading at once
  * is safe (every statement is idempotent, a duplicate column is ignored, the version only goes up).
  */
-export function ensureSchema(db) {
-  if (!ready) ready = upgradeIfNeeded(db).catch((e) => { ready = null; throw e; });
-  return ready;
+export async function ensureSchema(db) {
+  if (ready) return;
+  await upgradeIfNeeded(db);
+  ready = true;
 }
 /**
  * For ordinary requests: the schema already exists in production, so a failed check must not take the site down.
@@ -430,4 +519,4 @@ export async function ensureSchemaSoft(db) {
   try { await ensureSchema(db); } catch (e) { console.error('schema check failed; serving anyway', e); }
 }
 /** For tests: forget that the schema was applied in this isolate (each test uses a fresh database). */
-export function resetSchemaCache() { ready = null; }
+export function resetSchemaCache() { ready = false; }

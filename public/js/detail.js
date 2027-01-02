@@ -15,7 +15,10 @@ import {
 } from './core.js';
 import { reviewVersionsFor } from './review-surface.js';
 import { mountReview } from './review.js';
+import { isBooklet, openBooklet } from './booklet.js';
+import { isDeck, openSlides } from './slides.js';
 import { assetPath, VERTICALS } from './verticals.js';
+import { openHistory, openVersions } from './history.js';
 
 const lines = (s) => String(s || '').split(/\n+/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
 export const fileUrl = (a, which, v, dl) => `/files/a/${a.id}/${which}?v=${v || a.current_version_id || ''}${dl ? '&dl=1' : ''}`;
@@ -47,54 +50,53 @@ export async function assetView(main, id) {
   const drawn = !!(d.review.versions[0] && d.review.versions[0].drawn);
   const reviewable = true;
   siteFeedbackTab(false);
-  const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
+  // Two layouts, by stage (owner, 23 Dec 2026: "When an asset is in review the review and view options are the most
+  // important things to highlight but once it's approved and ready to use the view, download and rules options are far
+  // more important than the comments"). Ready (published and downloadable): the viewer opens clean (no comment markers, the
+  // Pan tool, comments panel closed) with Download, the rules and the rights beside it. In review: the viewer with its
+  // comments panel is the page; the rules and details follow, and downloads say when they open.
+  const ready = a.status === 'published' && d.can.download !== false;
+  const stageLine = ready
+    ? html`<div class="ap-stage is-ready" data-stage-line><span class="ap-pill">${ICON.check} Ready to use</span><span>Approved${a.published_at ? ` and published ${fmtDate(a.published_at)}` : ''}. Choose the file you need and follow its rules.</span></div>`
+    : a.status === 'draft' && a.feedback_open
+      ? html`<div class="ap-stage is-review" data-stage-line data-workflow data-feedback-draft><span class="ap-pill">${ICON.chat} In review</span><span>Click the spot on the design your comment is about. Downloads open once it's published.</span>
+          ${workflowActions(d).length ? html`<span class="ap-stage-acts">${workflowActions(d).map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</span>` : ''}</div>`
+      : statusBanner(d);
+  // The ways to see it (owner, 23 Dec 2026: show which one is being viewed; the default first, left to right; All pages
+  // then a page shows that page on its own). The default is the viewer below; the others open over the page.
+  const deck = isDeck(a, d.pages); const booklet = !deck && isBooklet(d.pages);
+  const defaultView = deck ? 'one' : 'pages';
+  const viewOpts = deck ? [
+    ['one', '<rect x="3" y="5" width="18" height="11" rx="1"/><path d="M8 20h8"/>', 'Slide by slide'],
+    ['all', '<rect x="3" y="4" width="8" height="5" rx="1"/><rect x="13" y="4" width="8" height="5" rx="1"/><rect x="3" y="11" width="8" height="5" rx="1"/><rect x="13" y="11" width="8" height="5" rx="1"/>', 'All slides'],
+  ] : booklet ? [
+    ['pages', '<rect x="6" y="3" width="12" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/>', 'Page by page'],
+    ['all', '<rect x="3" y="4" width="7" height="7" rx="1"/><rect x="14" y="4" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>', 'All pages'],
+    ['book', '<path d="M12 6c-2-1.3-5-2-8-2v14c3 0 6 .7 8 2 2-1.3 5-2 8-2V4c-3 0-6 .7-8 2z"/><path d="M12 6v14"/>', 'Booklet'],
+  ] : [];
+  const views = viewOpts.length ? html`<div class="ap-views" role="group" aria-label="How to view it">
+      ${viewOpts.map(([v, path, label]) => html`<button type="button" class="ap-view" data-view="${v}" aria-pressed="${String(v === defaultView)}"><svg class="i" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${raw(path)}</svg>${label}</button>`)}
+    </div>` : '';
+  const head = html`<div class="title-row"><div class="title-main"><h1>${a.title}</h1>${a.variant && !sameFamily.length ? html`<span class="pill lichen">${a.variant}</span>` : ''}${a.featured ? html`<span class="pill dark">Featured</span>` : ''}</div>
         ${titleActions(d)}</div>
-        ${a.description ? html`<p class="lead">${a.description}</p>` : ''}`;
+        ${stageLine}
+        ${keyFacts(a, d)}
+        ${familySwitch(d)}
+        ${a.description ? html`<div class="ap-desc" data-desc><p class="lead">${a.description}</p><button type="button" class="linkish small" data-desc-more aria-expanded="false" hidden>Read more</button></div>` : ''}`;
   const stageBar = html`<div class="stage-bar">
           <div class="swatches" role="radiogroup" aria-label="Preview background">
             ${STAGE_BGS.map((k) => html`<button type="button" class="swatch ${k === 'checker' ? 'bg-checker' : ''}" role="radio" aria-checked="${String(view.bg === k)}" data-stagebg="${k}" ${k !== 'checker' ? html`data-bg="${BACKGROUNDS[k].hex}"` : ''} aria-label="${STAGE_LABEL[k] || BACKGROUNDS[k].label}" title="${STAGE_LABEL[k] || BACKGROUNDS[k].label}"></button>`)}
           </div>
           <span class="swatch-label" data-bglabel></span>
         </div>`;
-
-  render(main, html`<div class="wrap" data-view-root>
-    <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
-    ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
-    ${statusBanner(d)}
-    ${reviewable ? html`<div class="detail-head">${head}</div>
-      <div class="rv-host" data-rv-host></div>
-      ${(d.pages && d.pages.length) || drawn ? '' : stageBar}` : ''}
-    <div class="detail${reviewable ? ' is-reviewed' : ''}">
-      <div>
-        ${reviewable ? '' : html`${head}
-        ${d.pages && d.pages.length ? pagesView(d) : html`<figure class="stage ${isLogo ? 'vector' : ''}" data-stage aria-label="Preview">
-          ${d.version && (d.version.has_preview || isLogo)
-            ? html`<span class="stage-img-wrap"><img src="${isLogo && d.can.download !== false ? fileUrl(a, 'original') : fileUrl(a, 'preview')}" alt="${a.title}${a.variant ? `, ${a.variant}` : ''}" /></span>`
-            : html`<p class="muted">No preview yet.${d.can.download === false ? '' : ' The file can still be downloaded.'}</p>`}
-        </figure>
-        ${stageBar}`}`}
-        ${d.can.download === false ? '' : html`<a class="btn block jump-dl" href="#dl-panel" data-jump>${ICON.download} Download options</a>`}
-
-        <div class="guide">
-          ${a.use_when || a.dont_use ? html`
-            <div class="card do"><h3>${ICON.check} Use this when…</h3>${lines(a.use_when).length ? html`<ul>${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted">No guidance yet.</p>`}</div>
-            <div class="card dont"><h3>${ICON.x} Don't use it for…</h3>${lines(a.dont_use).length ? html`<ul>${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted">No guidance yet.</p>`}</div>` : ''}
-        </div>
-
-        ${(a.best_on || []).length ? html`<section class="card section" aria-labelledby="bo-h"><h2 id="bo-h" class="h3">Best on</h2>
-          <div class="best-on">${a.best_on.map((b) => html`<span class="b"><span class="dot" data-bg="${BACKGROUNDS[b].hex}"></span>${BACKGROUNDS[b].label}</span>`)}</div></section>` : ''}
-
-        ${isLogo ? html`<section class="card" aria-labelledby="cs-h"><h2 id="cs-h" class="h3">Clear space and minimum size</h2>
-          <dl class="kv"><dt>Clear space</dt><dd>${a.clear_space && !/^see /i.test(a.clear_space) ? a.clear_space : guideButton()}</dd>
-          <dt>Minimum size</dt><dd>${a.min_size && !/^see /i.test(a.min_size) ? a.min_size : guideButton()}</dd></dl></section>` : ''}
-
-        ${(a.colors || []).length ? html`<section class="card" aria-labelledby="col-h"><h2 id="col-h" class="h3">Colour codes</h2><div class="colors">
-          ${a.colors.map((c) => html`<div class="color"><span class="sw" data-bg="${c.hex || '#fff'}" aria-hidden="true"></span><div><b>${c.name}</b><div class="codes">
-            ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
-            ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
-        </div></section>` : ''}
-
-        ${hasRights ? html`<section class="card rights ${a.contains_minors ? 'minors' : ''}" aria-labelledby="r-h"><h2 id="r-h" class="h3">Credit and usage rights</h2>
+  const viewer = html`${views}${deck ? html`<div class="ap-deck"><nav class="ap-thumbs" data-thumbs aria-label="Slides"></nav><div class="rv-host" data-rv-host></div></div>` : html`<div class="rv-host" data-rv-host></div>`}
+      ${isDeck(a, d.pages) && hasNotes(d) ? html`<section class="sl-notes" data-sl-notes aria-labelledby="sl-notes-h"><h2 class="sl-notes-h" id="sl-notes-h">Speaker notes</h2><div data-sl-notes-body aria-live="polite"></div></section>` : ''}
+      ${(d.pages && d.pages.length) || drawn ? '' : stageBar}`;
+  const rules = a.use_when || a.dont_use ? html`<section class="card ap-rules" aria-labelledby="ap-rules-h"><h2 class="h3" id="ap-rules-h">${ready ? 'The rules' : 'How it will be used'}</h2>
+      <h3 class="ap-rules-h">Use it for</h3>${lines(a.use_when).length ? html`<ul class="ap-list do">${lines(a.use_when).map((l) => html`<li>${ICON.check}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No guidance yet.</p>`}
+      <h3 class="ap-rules-h">Don't use it for</h3>${lines(a.dont_use).length ? html`<ul class="ap-list dont">${lines(a.dont_use).map((l) => html`<li>${ICON.x}<span>${l}</span></li>`)}</ul>` : html`<p class="muted small">No restrictions recorded.</p>`}
+    </section>` : '';
+  const rights = hasRights ? html`<section class="card rights ${a.contains_minors ? 'minors' : ''}" aria-labelledby="r-h"><h2 id="r-h" class="h3">Credit and usage rights</h2>
           <dl class="kv">
             ${a.credit ? html`<dt>Credit</dt><dd>${a.credit}</dd>` : ''}
             ${a.rights_holder ? html`<dt>Rights holder</dt><dd>${a.rights_holder}</dd>` : ''}
@@ -102,21 +104,137 @@ export async function assetView(main, id) {
             <dt>Rights expire</dt><dd>${a.rights_expires ? html`${fmtDate(a.rights_expires)} ${a.expired ? html`<span class="pill danger">Expired</span>` : ''}` : 'No expiry recorded'}</dd>
           </dl>
           ${a.contains_minors ? html`<div class="note">${ICON.warn}<span><b>Contains students.</b> ${a.people_note || 'Check consent before any external use.'}</span></div>` : a.people_note ? html`<div class="note">${ICON.info}<span>${a.people_note}</span></div>` : ''}
-        </section>` : ''}
+        </section>` : '';
+  const brand = html`${(a.best_on || []).length ? html`<section class="card" aria-labelledby="bo-h"><h2 id="bo-h" class="h3">Best on</h2>
+          <div class="best-on">${a.best_on.map((b) => html`<span class="b"><span class="dot" data-bg="${BACKGROUNDS[b].hex}"></span>${BACKGROUNDS[b].label}</span>`)}</div></section>` : ''}
+        ${isLogo ? html`<section class="card" aria-labelledby="cs-h"><h2 id="cs-h" class="h3">Clear space and minimum size</h2>
+          <dl class="kv"><dt>Clear space</dt><dd>${a.clear_space && !/^see /i.test(a.clear_space) ? a.clear_space : guideButton()}</dd>
+          <dt>Minimum size</dt><dd>${a.min_size && !/^see /i.test(a.min_size) ? a.min_size : guideButton()}</dd></dl></section>` : ''}
+        ${(a.colors || []).length ? html`<section class="card" aria-labelledby="col-h"><h2 id="col-h" class="h3">Colour codes</h2><div class="colors">
+          ${a.colors.map((c) => html`<div class="color"><span class="sw" data-bg="${c.hex || '#fff'}" aria-hidden="true"></span><div><b>${c.name}</b><div class="codes">
+            ${[['HEX', c.hex], ['RGB', c.rgb], ['CMYK', c.cmyk], ['Pantone', c.pantone]].filter((x) => x[1]).map(([k, v]) => html`<button type="button" class="code-btn" data-copy="${v}" aria-label="Copy ${k} ${v}">${k} ${v}</button>`)}
+            ${!c.cmyk && !c.pantone ? html`<span class="small muted">CMYK and Pantone: see the guidelines</span>` : ''}</div></div></div>`)}
+        </div></section>` : ''}`;
+  const feedbackLine = html`<p class="ap-fb small" data-fb-line>Spotted a problem with it? <button type="button" class="linkish" data-show-comments aria-expanded="false">Show comments</button></p>`;
 
-        ${detailsCard(d)}
-      </div>
-      <aside class="dl" aria-label="Download" id="dl-panel" tabindex="-1" data-dl></aside>
-    </div>
+  render(main, html`<div class="wrap ap ${ready ? 'ap-ready' : 'ap-review'}" data-view-root data-stage="${ready ? 'ready' : 'review'}">
+    <ol class="crumbs" aria-label="Breadcrumb"><li><a href="/" data-link>Library</a></li>${t ? html`<li><a href="/c/${t.path}" data-link>${t.label}</a></li>` : ''}<li>${a.title}</li></ol>
+    ${a.expired ? html`<div class="banner red" role="alert">${ICON.warn}<p><b>The usage rights for this asset expired on ${fmtDate(a.rights_expires)}.</b> Only Brand admins can see it. Don't use it until the rights are renewed.</p></div>` : ''}
+    <div class="detail-head">${head}</div>
+    ${ready ? html`<div class="ap-top">
+        <div class="ap-main">${viewer}${feedbackLine}<div class="ap-more">${rights}${brand}${detailsCard(d)}</div></div>
+        <aside class="ap-side" aria-label="Download and rules">
+          <div class="dl" id="dl-panel" tabindex="-1" data-dl></div>
+          ${rules}
+        </aside>
+      </div>`
+    : html`${viewer}
+      <div class="ap-top ap-after">
+        <div class="ap-main">${rules}<div class="ap-more">${brand}${rights}${detailsCard(d)}</div></div>
+        <aside class="ap-side" aria-label="Download"><div class="dl" id="dl-panel" tabindex="-1" data-dl></div></aside>
+      </div>`}
     ${sameFamily.length ? html`<section class="section" aria-labelledby="fam-h"><div class="section-head"><h2 id="fam-h">${isLogo ? 'Other colours of this logo' : 'Other versions'}</h2></div>${relatedGrid(sameFamily)}</section>` : ''}
     ${others.length ? html`<section class="section" aria-labelledby="rel-h"><div class="section-head"><h2 id="rel-h">${a.type === 'photo' ? 'From the same shoot and collection' : 'Related'}</h2></div>${relatedGrid(others)}</section>` : ''}
   </div>`);
   const root = $('[data-view-root]', main);
   keyboardGrid(root);
   // The review viewer (js/review.js): click the asset to comment; threads, toolbar, versions, review state.
-  const rv = reviewable ? mountFor($('[data-rv-host]', root), d) : null;
+  // A deck's speaker notes (owner, 22 Dec 2026): under the viewer, for the slide being shown.
+  const notesBody = $('[data-sl-notes-body]', root);
+  let thumbsAt = 1; let drawThumbs = () => {};
+  const showNotes = ({ page, total, notes, anyNotes }) => {
+    if (page !== thumbsAt) { thumbsAt = page; drawThumbs(); }
+    if (!notesBody) return;
+    // Only a version whose slides carry notes shows the box (a later export may have none).
+    notesBody.closest('[data-sl-notes]').hidden = !anyNotes;
+    render(notesBody, html`<p class="sl-notes-where small muted">Slide ${page} of ${total}</p>${notes ? html`<div class="sl-notes-text">${notes.split('\n').map((l) => html`<p>${l}</p>`)}</div>` : html`<p class="sl-notes-none small muted">No speaker notes on this slide.</p>`}`);
+  };
+  // A deck's review order (src/deckorder.js), shared by the thumbnails, All slides, previous / next and the export.
+  const deckOrder = { st: null };
+  const rv = reviewable ? mountFor($('[data-rv-host]', root), d, {
+    // The export carries a deck's slide order and its change log (src/deckorder.js).
+    pageOrder: deck ? () => (deckOrder.st ? deckOrder.st.order : null) : null,
+    slideOrder: a.type === 'deck' ? (versionId) => api(`assets/${a.id}/order?version=${encodeURIComponent(versionId || '')}`).catch(() => null) : null, onPage: showNotes, start: ready ? { panel: false, tool: 'hand', markup: false } : {}, onPanel: (open) => { const b = $('[data-show-comments]', root); if (b) { b.textContent = open ? 'Hide comments' : 'Show comments'; b.setAttribute('aria-expanded', String(open)); } } }) : null;
+  // Show comments / Hide comments: every place that opens them also closes them (owner, 23 Dec 2026).
+  $('[data-show-comments]', root)?.addEventListener('click', () => rv && (rv.commentsOpen() ? rv.closeComments() : rv.openComments()));
+  // "Read more" only when the two-line summary is actually cut off.
+  { const more = $('[data-desc-more]', root); const lead = $('[data-desc] .lead', root); if (more && lead) requestAnimationFrame(() => { more.hidden = lead.scrollHeight <= lead.clientHeight + 1; }); }
+  $('[data-desc-more]', root)?.addEventListener('click', (e) => { const open = $('[data-desc]', root).classList.toggle('is-open'); e.currentTarget.setAttribute('aria-expanded', String(open)); e.currentTarget.textContent = open ? 'Show less' : 'Read more'; });
   // #review (Yondr Tasks' "Review in Asset Library"): straight to the review viewer.
   if (rv && location.hash === '#review') requestAnimationFrame(() => rv.root.scrollIntoView({ block: 'start' }));
+  // Booklets (a brochure's pages): "View the interactive brochure" turns the pages like the printed piece
+  // (js/booklet.js); #brochure and #all-pages open it straight away, and the address follows the view.
+  // Decks (js/slides.js): Slide by slide is the review viewer below; All slides shows every slide, and choosing one opens
+  // it in the viewer to comment. #all-slides opens it straight away; #slide-<n> opens a slide.
+  if ((deck || booklet) && rv) {
+    const n = d.pages.length; const unit = deck ? 'slide' : 'page';
+    const tiles = d.pages.map((p, i) => ({ src: `/files/f/${p.id}`, alt: `${a.title}, ${unit} ${i + 1} of ${n}`, width: p.width, height: p.height, notes: !!p.notes }));
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const setHash = (h) => { try { history.replaceState(history.state, '', `${location.pathname}${location.search}${h}`); } catch { /* ignore */ } };
+    const pressed = (v) => $$('[data-view]', root).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    const toViewer = (k) => {
+      pressed(defaultView);
+      if (k) rv.goPage(k);
+      const host = $('[data-rv-host]', root);
+      if (host) host.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      setHash(k ? `#${unit}-${k}` : '');
+    };
+    // ---- a deck's thumbnails beside the slide-by-slide viewer (owner, 23 Dec 2026: drag and drop to reorder there too)
+    async function loadOrder() { deckOrder.st = await api(`assets/${a.id}/order?version=${encodeURIComponent(a.current_version_id || '')}`).catch(() => null); orderChanged(deckOrder.st); }
+    function changeOrder(body) { return api(`assets/${a.id}/order`, { method: 'POST', body: { version: deckOrder.st && deckOrder.st.version, ...body } }); }
+    function orderChanged(st) { if (st) deckOrder.st = st; drawThumbs(); rv.orderChanged(); }
+    const thumbsEl = $('[data-thumbs]', root);
+    let tBusy = false; let tDrag = null;
+    async function tMove(k, to, focus) {
+      if (tBusy || !deckOrder.st) return; tBusy = true;
+      try { orderChanged(await changeOrder({ action: 'move', slide: k, to, expect: deckOrder.st.order })); }
+      catch (e) { if (e && e.status === 409 && e.data && e.data.order) { orderChanged(e.data); toast('Someone changed the order meanwhile: this is the latest.'); } else showError(e); }
+      finally { tBusy = false; if (focus) $(`[data-tgo="${k}"]`, thumbsEl)?.focus(); }
+    }
+    drawThumbs = () => {
+      if (!thumbsEl) return;
+      const st = deckOrder.st; const o = st && st.order && st.order.length === n ? st.order : tiles.map((_, i) => i + 1);
+      const canEdit = !!(st && st.can_edit); const moved = o.filter((k, i) => k !== i + 1).length;
+      render(thumbsEl, html`<p class="ap-thumbs-h"><b>Slides</b>${moved ? html`<span class="pill warn">${moved} moved</span>` : ''}</p>
+        <ol class="ap-tlist">${o.map((k, i) => html`<li${canEdit ? html` draggable="true" data-tdrag="${k}"` : ''} data-tpos="${i + 1}"${k === thumbsAt ? ' class="is-here"' : ''}>
+          <button type="button" class="ap-thumb" data-tgo="${k}" aria-label="Slide ${k}${k !== i + 1 ? `, now position ${i + 1}` : ''} of ${n}${canEdit ? '. Drag to move, or Alt and the arrow keys' : ''}"${k === thumbsAt ? ' aria-current="true"' : ''}>
+            <img src="${tiles[k - 1].src}" alt="" loading="lazy" decoding="async" draggable="false" /><span class="ap-tn">${i + 1}${k !== i + 1 ? html`<small>Slide ${k}</small>` : ''}</span></button></li>`)}</ol>`);
+      const here = $('.is-here', thumbsEl); if (here) here.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    if (thumbsEl) {
+      thumbsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-tgo]'); if (b) rv.goPage(+b.dataset.tgo); });
+      thumbsEl.addEventListener('keydown', (e) => {
+        const b = e.target.closest('[data-tgo]'); if (!b || !e.altKey || !deckOrder.st || !deckOrder.st.can_edit || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault(); const k = +b.dataset.tgo; const pos = deckOrder.st.order.indexOf(k) + 1; const to = pos + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+        if (to >= 1 && to <= n) tMove(k, to, true);
+      });
+      thumbsEl.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-tdrag]'); if (!li) return; tDrag = +li.dataset.tdrag; li.classList.add('is-dragging'); try { e.dataTransfer.setData('text/plain', String(tDrag)); e.dataTransfer.effectAllowed = 'move'; } catch { /* ignore */ } });
+      thumbsEl.addEventListener('dragend', (e) => { const li = e.target.closest('[data-tdrag]'); if (li) li.classList.remove('is-dragging'); $$('.is-over', thumbsEl).forEach((x) => x.classList.remove('is-over')); tDrag = null; });
+      thumbsEl.addEventListener('dragover', (e) => { const li = e.target.closest('[data-tpos]'); if (!li || tDrag == null) return; e.preventDefault(); $$('.is-over', thumbsEl).forEach((x) => x !== li && x.classList.remove('is-over')); li.classList.add('is-over'); });
+      thumbsEl.addEventListener('drop', (e) => { const li = e.target.closest('[data-tpos]'); if (!li || tDrag == null) return; e.preventDefault(); const k = tDrag; tDrag = null; tMove(k, +li.dataset.tpos); });
+      drawThumbs(); loadOrder();
+    }
+    const all = async () => {
+      pressed('all'); setHash(deck ? '#all-slides' : '#all-pages');
+      const portrait = !!(tiles[0].width && tiles[0].height && tiles[0].height > tiles[0].width);
+      // Decks: the review's slide order and its log (src/deckorder.js); if it can't be read, the original order.
+      let order = null;
+      if (deck) {
+        if (!deckOrder.st) await loadOrder();
+        if (deckOrder.st) order = { state: deckOrder.st, change: changeOrder, onChange: orderChanged, download: (kind, st) => rv.downloadOrder(kind, st) };
+      }
+      openSlides({ title: a.title, slides: tiles, unit: deck ? 'Slide' : 'Page', portrait, order, counts: rv.pageCounts(), current: rv.state.page, onPick: (k) => toViewer(k), onClose: () => { pressed(defaultView); setHash(''); } });
+    };
+    const book = () => {
+      pressed('book');
+      openBooklet({ title: a.title, pages: tiles, view: 'book', onView: (v) => { if (!v) { pressed(defaultView); setHash(''); } else setHash(v === 'all' ? '#brochure-spreads' : '#brochure'); } });
+    };
+    $$('[data-view]', root).forEach((b) => b.addEventListener('click', () => (b.dataset.view === 'all' ? all() : b.dataset.view === 'book' ? book() : toViewer(rv.state.page))));
+    const m = /^#(?:slide|page)-(\d+)$/.exec(location.hash);
+    if (location.hash === '#all-slides' || location.hash === '#all-pages') requestAnimationFrame(all);
+    else if (booklet && /^#brochure/.test(location.hash)) requestAnimationFrame(book);
+    else if (m && +m[1] >= 1 && +m[1] <= n) requestAnimationFrame(() => toViewer(+m[1]));
+  }
 
   // Stage background
   const stage = $('[data-stage]', root);
@@ -165,9 +283,12 @@ function pagesView(d) {
 function titleActions(d) {
   // Round icon buttons beside the title (UI kit: little text); each keeps its name for screen readers and as a tooltip.
   return html`<div class="title-actions">
+    ${d.can && d.can.manage ? html`<button type="button" class="btn sm primary" data-manage aria-haspopup="dialog">${ICON.settings} Manage</button>` : ''}
     <button type="button" class="btn icon-only" data-copylink="${d.share_path || assetPath(d.asset)}" aria-label="Copy link" title="Copy link">${ICON.link}</button>
     <button type="button" class="btn icon-only" data-addmine aria-label="Add to my collection" title="Add to my collection">${ICON.bookmark}</button>
     <button type="button" class="btn icon-only" data-guidelines aria-label="Brand guidelines" title="Brand guidelines">${ICON.book}</button>
+    ${d.version_list && d.version_list.length > 1 ? html`<button type="button" class="btn sm" data-versions>Versions (${d.version_list.length})</button>` : ''}
+    ${d.can && d.can.publish ? html`<button type="button" class="btn sm" data-history>History</button>` : ''}
   </div>`;
 }
 const guideButton = () => html`<button type="button" class="link" data-guidelines>See the brand guidelines</button>`;
@@ -175,6 +296,10 @@ function bindPageActions(root, d) {
   root.addEventListener('click', (e) => {
     if (e.target.closest('[data-addmine]')) addToMyCollection(d.asset).catch(showError);
     if (e.target.closest('[data-guidelines]')) openGuidelines(d.asset);
+    if (e.target.closest('[data-versions]')) openVersions(d);
+    if (e.target.closest('[data-history]')) openHistory(d);
+    // Owners (and asset managers) manage it right here (owner, 1 Jan 2027).
+    if (e.target.closest('[data-manage]')) import('./manage-panel.js').then((m) => m.openManagePanel(d, { runWorkflow, workflowActions })).catch(showError);
   });
   const banner = $('[data-workflow]', root);
   if (banner) banner.addEventListener('click', async (e) => {
@@ -239,7 +364,17 @@ function statusBanner(d) {
       <p class="small">Not available to download until it's published: every member of staff can see it and comment here.</p>
       <p class="chips"><button type="button" class="btn sm primary" data-rv-start>${ICON.chat} Comment on this design</button>${acts.map(([k, l]) => html`<button type="button" class="btn sm" data-act="${k}">${l}</button>`)}</p></div></div>`;
   }
-  return html`<div class="banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p>This asset is <b>${STATUS_LABEL[a.status]}</b>${a.status === 'archived' ? html` and hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}` : ': only its uploader and Brand admins can see it until it is approved.'}</p>
+  // Not live, and why (owner, 31 Dec 2026: "It needs to be clear that they are viewing unapproved and not live assets
+  // and why"): what state it's in, who can see it, what happens next, and its latest change with the note.
+  const ch = d.status_change;
+  const by = ch ? html` <span class="small">(${ch.action === 'return' ? 'returned' : ch.action === 'unpublish' ? 'unpublished' : ch.action === 'submit' ? 'submitted' : ch.action === 'archive' ? 'archived' : ch.action === 'withdraw' ? 'withdrawn' : ch.action === 'create' ? 'uploaded' : ch.action} ${fmtDate(ch.at)}${ch.who ? ` by ${ch.who}` : ''})</span>` : '';
+  const WHO = {
+    review: `${(a.reviewers || []).length ? `Waiting for ${a.reviewers.map((e) => e.split('@')[0].replace(/[._-]+/g, ' ')).join(', ')} (who asked for it) to review it, then a Brand admin to approve it.` : 'Waiting for a Brand admin to approve it.'} Reviewers, contributors and Brand admins can see it; everyone else will once it’s approved. Nobody can download it until then.`,
+    draft: 'Only its uploader and Brand admins can see it. It needs to be submitted and approved before anyone else sees it or downloads it.',
+    archived: `Hidden from everyone but Brand admins.${d.can.manage ? ' Restore it in Manage.' : ''}`,
+  };
+  return html`<div class="banner warn-banner" role="status" data-workflow>${ICON.info}<div class="banner-body"><p><b>Not live: ${STATUS_LABEL[a.status].toLowerCase()}.</b>${by} ${WHO[a.status] || ''}</p>
+    ${ch && ch.note ? html`<p class="small">Note: “${ch.note}”</p>` : ''}
     ${acts.length ? html`<p class="chips">${acts.map(([k, l]) => html`<button type="button" class="btn sm ${k === 'archive' ? 'danger' : ''}" data-act="${k}">${l}</button>`)}</p>` : ''}</div></div>`;
 }
 /** Ask what needs changing before returning an asset to draft. Resolves to the note ('' allowed), or null if cancelled. */
@@ -272,9 +407,13 @@ export async function runWorkflow(d, action, btn) {
 }
 
 /** Mount the review viewer for an asset page (any type; README "Asset review"). */
-function mountFor(host, d) {
+/** Does any version of this deck have speaker notes on its slides? */
+function hasNotes(d) { return ((d.review && d.review.versions) || []).some((v) => (v.pages || []).some((p) => p.notes)); }
+
+function mountFor(host, d, extra = {}) {
   const a = d.asset;
   return mountReview(host, d, {
+    ...extra,
     // Publish from the review (owners, once Approved; README "Asset review"): the approved version becomes the official asset.
     publishAsset: ({ version, forced }) => api(`assets/${a.id}/status`, { method: 'POST', body: { action: 'publish_review', version, forced } }),
     afterPublish: () => { invalidate(); if (hooks.refreshHeader) hooks.refreshHeader(); hooks.route(); },
@@ -347,6 +486,34 @@ const FMT_HINT = {
 const BG_CHOICES = ['transparent', 'white', 'paper', 'off-white', 'lichen', 'dark-green', 'off-black', 'black'];
 const bgName = (hex) => (Object.values(BACKGROUNDS).find((b) => b.hex.toLowerCase() === String(hex).toLowerCase()) || {}).label || hex;
 
+/** The key points at a glance (owner, 23 Dec 2026: the summary was too long for the key points): format and size, the
+ * edition, the version and when it was published or updated, from the asset's details. */
+function keyFacts(a, d) {
+  const m = a.meta || {};
+  const facts = [
+    m.format || (d.version && d.version.width && a.type !== 'flyer' ? `${d.version.width} × ${d.version.height} px` : ''),
+    m.language || '',
+    m.version || '',
+    a.status === 'published' ? '' : a.updated_at ? `Updated ${fmtDate(a.updated_at)}` : '', // published: the stage line says when
+  ].filter(Boolean);
+  return facts.length ? html`<ul class="ap-facts" aria-label="Key facts">${facts.map((f) => html`<li>${f}</li>`)}</ul>` : '';
+}
+/** The other members of the family (other colours of a logo, other language editions of a brochure), in the page head so
+ * each one links to the others, drafts included (owner, 23 Dec 2026). */
+function familySwitch(d) {
+  const a = d.asset;
+  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
+  if (!siblings.length) return '';
+  const dots = !!(a.is_vector || (a.colors || []).length);
+  const dot = (hex) => (dots ? html`<span class="dot" data-bg="${hex || '#fff'}" aria-hidden="true"></span>` : '');
+  // Which one you're looking at is filled and ticked (owner, 23 Dec 2026: "isn't clear which one I'm looking at").
+  return html`<div class="ap-family" role="group" aria-labelledby="ap-fam-h"><span class="ap-label" id="ap-fam-h">${dots ? 'Colour' : 'Edition'}</span>
+    <span class="ap-seg">
+      <span class="ap-ed is-current" aria-current="page">${ICON.check}${dot((a.colors[0] || {}).hex)}${a.variant || a.title}<span class="sr"> (this one)</span></span>
+      ${siblings.map((r) => html`<a class="ap-ed" href="${assetPath(r)}" data-link>${dot(r.hex)}${r.variant || r.title}</a>`)}
+    </span>
+  </div>`;
+}
 /**
  * One download panel. Kinds: 'logo' (a vector, rasterised in the browser), 'image' (resized by Cloudflare Images on the
  * server, through the cost guard), 'file' (downloaded as it is). Approved alternate files (Manage asset → Extra files)
@@ -369,14 +536,83 @@ function downloadPanel(el, d) {
   const bestHex = ((a.best_on || []).map((b) => BACKGROUNDS[b]).find(Boolean) || BACKGROUNDS.white).hex.toLowerCase();
   const alts = d.files.filter((f) => f.kind !== 'font');
   const formats = [
-    ...(kind === 'logo' ? [['png', 'PNG'], ['jpeg', 'JPG'], ['svg', 'SVG']] : kind === 'image' ? [['jpeg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['original', `Original ${fmtLabel(v && v.original_type)}`]] : v ? [['original', fmtLabel(v.original_type) || 'Original']] : []),
+    ...(kind === 'logo' ? [['png', 'PNG'], ['jpeg', 'JPG'], ['svg', 'SVG']] : kind === 'image' ? [['jpeg', 'JPG'], ['png', 'PNG'], ['webp', 'WebP'], ['original', `Original ${fmtLabel(v && v.original_type)}`]] : v ? [['original', (a.meta && a.meta.original_label) || fmtLabel(v.original_type) || 'Original']] : []),
     ...alts.map((f) => [`f:${f.id}`, f.label]),
   ];
   const sizes = kind === 'logo' ? LOGO_SIZES : PHOTO_SIZES;
-  const s = { fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
-  const siblings = d.related.filter((r) => r.same_family && r.type === a.type);
+  const s = { use: null, more: false, pop: null, fmt: formats.length ? formats[0][0] : '', size: kind === 'logo' ? 'large' : 'web', w: '', h: '', unit: 'px', dpi: 300, lock: true, fit: 'contain', bg: 'transparent', q: 85, pad: 0, info: null, busy: false };
   const altOf = (id) => alts.find((f) => `f:${f.id}` === id);
+  // Files with a stated purpose (owner, 23 Dec 2026: "explain to users which to download for what purpose and make it
+  // clear so that nothing is used incorrectly"): each file says what it is for (meta.use) and what not to use it for
+  // (meta.not); the main file's come from the asset (meta.original_use / original_not). Then the panel asks "Which file do
+  // you need?" and lists them by purpose instead of by format.
+  const purpose = (k) => {
+    if (k === 'original') return { use: (a.meta && a.meta.original_use) || '', not: (a.meta && a.meta.original_not) || '' };
+    const f = altOf(k);
+    return { use: (f && f.meta && f.meta.use) || '', not: (f && f.meta && f.meta.not) || '' };
+  };
+  const guided = kind === 'file' && formats.some(([k]) => purpose(k).use);
+  // A file's key details for its info popup (owner, 23 Dec 2026: "a mouse over and an info button that shows the details
+  // of the file they are selecting"): what the file is (format, size, name, date) plus the specs stored with it
+  // (meta.specs on an extra file, meta.original_specs on the asset for the main file: [label, value] pairs).
+  const fileRows = (k) => {
+    const rows = [];
+    const add = (label, val) => { if (val && !rows.some((r) => r[0] === label)) rows.push([label, String(val)]); };
+    const specs = (list) => (Array.isArray(list) ? list : []).forEach((r) => Array.isArray(r) && add(r[0], r[1]));
+    if (k === 'original') {
+      if (!v) return rows;
+      add('Format', fmtLabel(v.original_type)); add('File size', fmtBytes(v.original_size));
+      specs(a.meta && a.meta.original_specs);
+      if ((d.pages || []).length > 1) add('Pages', d.pages.length);
+      if (v.width) add((d.pages || []).length > 1 ? 'Page images' : 'Pixels', `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px`);
+      add('File name', v.original_name); add('Version', `v${v.version}`); add('Added', v.created_at ? fmtDate(v.created_at) : '');
+    } else {
+      const f = altOf(k); if (!f) return rows;
+      add('Format', fmtLabel(f.type)); add('File size', fmtBytes(f.size));
+      specs(f.meta && f.meta.specs); add('Details', f.meta && f.meta.note);
+      add('File name', f.name); add('Added', f.created_at ? fmtDate(f.created_at) : '');
+    }
+    return rows;
+  };
   const resizable = () => (kind === 'logo' && ['png', 'jpeg'].includes(s.fmt)) || (kind === 'image' && ['jpeg', 'png', 'webp'].includes(s.fmt));
+
+  // What's it for? (owner, 31 Dec 2026: "When the user selects download they need to be given the options for what they
+  // need to download. The danger here is that they download and print the wrong files with the wrong guidelines. We
+  // want to give them the right file to make them successful.") Every download starts with the use; that picks the
+  // file, format and size, says why and what not to do, and points to this asset's brand guidelines. The detailed
+  // choices stay under "Change the file".
+  const altMatch = (re) => alts.find((f) => re.test(`${f.label || ''} ${f.name || ''} ${(f.meta && f.meta.use) || ''}`));
+  const printAlt = altMatch(/print|cmyk|press|eps|bleed|pantone/i);
+  const screenAlt = altMatch(/web|screen|digital|email|rgb|online/i);
+  const editAlt = altMatch(/editable|source|indesign|\.indd|illustrator|\.ai\b|figma|template|canva/i);
+  const origIsPdf = !!(v && /pdf/i.test(v.original_type || ''));
+  const inches = (px) => Math.round((px / 300) * 10) / 10;
+  const NO_PRINT = 'Don’t send a PNG or JPG to a printer: they blur when enlarged and the colours shift.';
+  const USES = kind === 'logo' ? [
+    { id: 'print', label: 'Professional printing', sub: 'Printers, signs, banners, booths, merch', apply: () => applyFormat(printAlt ? `f:${printAlt.id}` : 'svg'),
+      why: printAlt ? `${printAlt.label}: the brand team’s print file.` : 'SVG (vector): sharp at any size. It’s the file printers and sign makers need.', warn: `Send this file to the printer as it is. ${NO_PRINT} Use the CMYK or Pantone colours from the colour notes.` },
+    { id: 'office', label: 'Office printer', sub: 'Letters and handouts printed in-house', apply: () => { applyFormat('png'); applySize('large'); s.bg = '#ffffff'; }, why: 'A large PNG on white: prints crisply on an office printer.' },
+    { id: 'web', label: 'Website or email', sub: 'Web pages, newsletters, signatures', apply: () => { applyFormat('png'); applySize('medium'); s.bg = 'transparent'; }, why: 'A PNG 1,000 px wide with a transparent background: light and sharp on screens.' },
+    { id: 'slides', label: 'Slides or documents', sub: 'Presentations, Word, Google Docs', apply: () => { applyFormat('png'); applySize('large'); s.bg = 'transparent'; }, why: 'A PNG 2,000 px wide with a transparent background: stays sharp on a projector.' },
+    { id: 'social', label: 'Social media', sub: 'Profile pictures and posts', apply: () => { applyFormat('png'); applySize('social'); s.bg = bestHex; }, why: 'A 1080 × 1080 square on the background this logo is designed for, with clear space around it.' },
+    { id: 'video', label: 'Video or motion', sub: 'Editing software, title cards', apply: () => { applyFormat('png'); applySize('large'); s.bg = 'transparent'; }, why: 'A large PNG with transparency. Motion designers may want the SVG instead (Change the file).' },
+  ] : kind === 'image' ? [
+    { id: 'print', label: 'Professional printing', sub: 'Brochures, posters, signs, booths', apply: () => applyFormat('original'),
+      why: `The original, full-resolution file${srcW ? `: at 300 dpi it prints up to ${inches(srcW)} × ${inches(srcH)} in` : ''}.`, warn: 'Larger than that needs a higher-resolution file: ask the brand team. Don’t send a resized web copy to a printer.' },
+    { id: 'office', label: 'Office printer', sub: 'Handouts printed in-house', apply: () => { applyFormat('jpeg'); applySize('custom'); s.w = Math.min(srcW || 3000, 3000); s.h = srcW && srcH ? Math.round((s.w * srcH) / srcW) : ''; }, why: 'A high-quality JPG up to 3,000 px wide: enough for a full page.' },
+    { id: 'web', label: 'Website', sub: 'Web pages and blogs', apply: () => { applyFormat('jpeg'); applySize('web'); }, why: 'A JPG 1,600 px wide: sharp and quick to load.' },
+    { id: 'email', label: 'Email', sub: 'Newsletters and email headers', apply: () => { applyFormat('jpeg'); applySize('email'); }, why: 'A JPG 600 px wide, the width email layouts use.' },
+    { id: 'slides', label: 'Slides or documents', sub: 'Presentations and documents', apply: () => { applyFormat('jpeg'); applySize('slide'); }, why: 'A 1920 × 1080 JPG cropped around the focal point: fills a slide.' },
+    { id: 'social', label: 'Social media', sub: 'Posts, stories, LinkedIn', apply: () => { applyFormat('jpeg'); applySize('social'); }, why: 'A 1080 × 1080 square cropped around the focal point. For a story or LinkedIn, pick that size under Change the file.' },
+  ] : [
+    { id: 'print', label: 'Printing', sub: 'Sending it to a printer or printing it out', apply: () => applyFormat(printAlt ? `f:${printAlt.id}` : 'original'),
+      why: printAlt ? `${printAlt.label}: the brand team’s print-ready file.` : origIsPdf ? 'The original PDF. Ask the printer for a proof before they print.' : 'The original file.',
+      warn: printAlt || origIsPdf ? 'Print it as it is: don’t resize, re-colour or edit it.' : 'There’s no print-ready file for this yet. Ask the brand team (Can’t find it?) before sending it to a printer.' },
+    { id: 'screen', label: 'On screen', sub: 'Email, the web, sharing a link or a file', apply: () => applyFormat(screenAlt ? `f:${screenAlt.id}` : 'original'),
+      why: screenAlt ? `${screenAlt.label}: made for screens.` : 'The original file.', warn: printAlt && !screenAlt ? 'Don’t send the print file by email: it’s large and its colours are for print.' : '' },
+    ...(editAlt ? [{ id: 'edit', label: 'Editing it', sub: 'Changing the design (brand team and agencies)', apply: () => applyFormat(`f:${editAlt.id}`), why: `${editAlt.label}: the editable file.`, warn: 'Edits need the brand team’s approval before anything is used.' }] : []),
+  ];
+  const useOf = () => USES.find((u) => u.id === s.use) || null;
 
   const applySize = (id) => {
     s.size = id;
@@ -432,13 +668,21 @@ function downloadPanel(el, d) {
     const both = t.w && t.h;
     const alt = altOf(s.fmt);
     const showBg = resizable() && (kind === 'logo' || (both && s.fit === 'pad'));
+    const u = useOf();
     render(el, html`<div class="card dl-card">
       <h2>Download</h2>
-      ${siblings.length ? html`<div class="field"><span class="label" id="dl-cw">Colour</span><div class="cways" role="group" aria-labelledby="dl-cw">
-        <span class="cway" aria-current="true"><span class="dot" data-bg="${(a.colors[0] || {}).hex || '#fff'}" aria-hidden="true"></span>${a.variant || a.title}</span>
-        ${siblings.map((r) => html`<a class="cway" href="${assetPath(r)}" data-link><span class="dot" data-bg="${r.hex || '#fff'}" aria-hidden="true"></span>${r.variant || r.title}</a>`)}
-      </div></div>` : ''}
-      ${formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
+      <div class="field"><span class="label" id="dl-use">What’s it for?</span><div class="presets dl-uses" role="radiogroup" aria-labelledby="dl-use">
+        ${USES.map((x) => radio('use', x.id, x.label, x.sub, s.use === x.id, 'preset'))}</div></div>
+      ${u ? html`<div class="dl-rec" data-rec><p><b>For ${u.label.toLowerCase()}:</b> ${u.why}</p>${u.warn ? html`<p class="warn">${u.warn}</p>` : ''}
+        <p><button type="button" class="link" data-guidelines>Read the brand guidelines for using it</button></p></div>`
+      : html`<p class="hint">Choose what it’s for, and you get the right file for it.</p>`}
+      ${u ? html`<details class="dl-more" data-more ${s.more ? 'open' : ''}><summary>Change the file</summary>
+      ${guided ? html`<div class="field"><span class="label" id="dl-fmt">Which file do you need?</span><div class="presets dl-files" role="radiogroup" aria-labelledby="dl-fmt">
+        ${formats.map(([k, l], i) => html`<div class="dl-opt">${radio('fmt', k, l, purpose(k).use, s.fmt === k, 'preset')}
+          <button type="button" class="dl-info" data-info="${k}" aria-expanded="${String(s.pop === k)}" aria-controls="dl-pop-${i}" aria-label="Details of ${l}" title="Details">${ICON.info}</button>
+          <div class="dl-pop" id="dl-pop-${i}" role="tooltip"${s.pop === k ? ' data-open' : ''}><p class="dl-pop-h">${l}</p><dl class="kv">${fileRows(k).map(([kk, vv]) => html`<dt>${kk}</dt><dd>${vv}</dd>`)}</dl></div></div>`)}</div>
+</div>` : ''}
+      ${!guided && formats.length > 1 ? html`<div class="field"><span class="label" id="dl-fmt">Format</span><div class="seg" role="radiogroup" aria-labelledby="dl-fmt">
         ${formats.map(([k, l]) => radio('fmt', k, l, null, s.fmt === k, ''))}</div>
         <p class="hint">${alt ? `${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}: an approved file from the brand team.` : FMT_HINT[s.fmt] || ''}</p></div>` : ''}
       ${resizable() ? html`<div class="field"><span class="label" id="dl-size">Size</span><div class="presets" role="radiogroup" aria-labelledby="dl-size">
@@ -464,6 +708,7 @@ function downloadPanel(el, d) {
         ${kind === 'logo' && (s.fit === 'pad' || !both) ? html`<div class="field"><label for="dl-pad">Clear space around the logo</label><div class="range"><input id="dl-pad" type="range" min="0" max="35" value="${s.pad}" data-pad /><output for="dl-pad">${s.pad}%</output></div></div>` : ''}
         ${['jpeg', 'webp'].includes(s.fmt) ? html`<div class="field"><label for="dl-q">Quality</label><div class="range"><input id="dl-q" type="range" min="40" max="100" value="${s.q}" data-q /><output for="dl-q">${s.q}</output></div></div>` : ''}
       </details>` : ''}
+      </details>` : ''}
       <div class="summary" data-summary aria-live="polite"></div>
       <button type="button" class="btn primary block" data-download>${ICON.download} <span data-dllabel>Download</span></button>
       ${kind === 'file' && !v ? html`<p class="small muted section">No file yet.</p>` : ''}
@@ -477,13 +722,23 @@ function downloadPanel(el, d) {
     const box = $('[data-summary]', el);
     if (!box) return;
     const btn = $('[data-download]', el); const label = $('[data-dllabel]', el);
+    if (!s.use) { box.hidden = true; btn.disabled = true; label.textContent = 'Choose what it’s for'; return; }
+    box.hidden = false;
+    renderSummaryFor(box, btn, label);
+  };
+  const renderSummaryFor = (box, btn, label) => {
     const alt = altOf(s.fmt);
-    if (alt) { render(box, html`<b>${alt.label}</b><br />${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`); label.textContent = `Download ${fmtLabel(alt.type)}`; btn.disabled = false; return; }
+    // Files listed by purpose: their details are in each option's info popup, so no box here; the size is on the button.
+    box.hidden = guided;
+    if (alt) {
+      render(box, html`<b>${alt.label}</b><br />${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`);
+      label.textContent = `Download ${fmtLabel(alt.type)} · ${fmtBytes(alt.size)}`; btn.disabled = false; return;
+    }
     if (s.fmt === 'original' || s.fmt === 'svg' || kind === 'file') {
       if (!v) { render(box, html`Nothing to download yet.`); btn.disabled = true; label.textContent = 'Download'; return; }
       const f = s.fmt === 'svg' ? 'SVG' : fmtLabel(v.original_type);
       render(box, html`<b>${f}</b> · ${s.fmt === 'svg' ? 'vector, any size' : v.width ? `${v.width.toLocaleString('en-US')} × ${v.height.toLocaleString('en-US')} px` : 'original file'} · ${fmtBytes(v.original_size)}`);
-      label.textContent = `Download ${f}`; btn.disabled = false; return;
+      label.textContent = `Download ${f} · ${fmtBytes(v.original_size)}`; btn.disabled = false; return;
     }
     const p = params();
     if (!p.w && !p.h) { render(box, html`Enter a width or a height.`); btn.disabled = true; return; }
@@ -539,7 +794,9 @@ function downloadPanel(el, d) {
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.fmt) { applyFormat(b.dataset.fmt); renderPanel(); refocus(`[data-fmt="${s.fmt}"]`); }
+    if (b.dataset.use) { s.use = b.dataset.use; s.pop = null; useOf().apply(); renderPanel(); refocus(`[data-use="${s.use}"]`); return; }
+    if (b.dataset.info) { s.pop = s.pop === b.dataset.info ? null : b.dataset.info; renderPanel(); refocus(`[data-info="${b.dataset.info}"]`); return; }
+    if (b.dataset.fmt) { s.pop = null; applyFormat(b.dataset.fmt); renderPanel(); refocus(`[data-fmt="${s.fmt}"]`); }
     if (b.dataset.size) { applySize(b.dataset.size); renderPanel(); refocus(`[data-size="${s.size}"]`); }
     if (b.dataset.unit) { s.unit = b.dataset.unit; s.w = ''; s.h = ''; renderPanel(); refocus('#dl-w'); }
     if (b.hasAttribute('data-lock')) { s.lock = !s.lock; renderPanel(); refocus('[data-lock]'); }
@@ -547,8 +804,11 @@ function downloadPanel(el, d) {
     if (b.dataset.dlbg) { s.bg = b.dataset.dlbg; renderPanel(); refocus(`[data-dlbg="${s.bg}"]`); }
     if (b.hasAttribute('data-download')) doDownload();
   });
-  // Radio groups: arrow keys move the choice (roving tabindex).
+  // "Change the file" stays open across redraws once someone opens it.
+  el.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('[data-more]')) s.more = e.target.open; }, true);
+  // Radio groups: arrow keys move the choice (roving tabindex). Escape closes an open file-details popup.
   el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && (s.pop || e.target.closest('[data-info]'))) { const k = s.pop || e.target.closest('[data-info]').dataset.info; s.pop = null; renderPanel(); refocus(`[data-fmt="${k}"]`); return; }
     const b = e.target.closest('[role=radio]');
     if (!b || !['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();

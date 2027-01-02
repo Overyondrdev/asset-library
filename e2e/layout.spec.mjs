@@ -53,6 +53,8 @@ for (const width of WIDTHS) {
       ['curated collections', '/collections?v=all'],
       ...['logo', 'photo'].filter(one).map((t) => [`manage a ${t}`, `/manage/asset/${one(t).id}`]),
       ['brand guidelines (owners)', '/manage/guidelines'],
+      ['notifications', '/notifications'],
+      ['profile and email settings', '/me#email'],
     ];
     const problems = [];
     for (const [label, path] of pages) {

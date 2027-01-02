@@ -44,7 +44,20 @@ The older Browse by type cards, Featured collections, Most used, Recently added 
 ## Asset pages and the download panel
 
 One calm **Download** panel per asset (`public/js/detail.js` `downloadPanel`, `fontPanel`), with smart defaults, one
-primary **Download** button and a summary of exactly what you'll get:
+primary **Download** button and a summary of exactly what you'll get.
+
+**What's it for? comes first** (owner, 31 Dec 2026: "The danger here is that they download and print the wrong files
+with the wrong guidelines. We want to give them the right file to make them successful."). Nothing downloads until the
+person says what it's for; the answer picks the file, format and size, says why, warns against the usual mistake (a
+PNG or JPG sent to a printer, a resized web copy printed large, a print file emailed) and links this asset's brand
+guidelines. The choices below stay under **Change the file**.
+
+| Asset | Uses | Recommends |
+| --- | --- | --- |
+| Logo | Professional printing · Office printer · Website or email · Slides or documents · Social media · Video or motion | the print alternate (or the SVG) · PNG 2,000 px on white · PNG 1,000 px transparent · PNG 2,000 px transparent · 1080 square on its best background · PNG 2,000 px transparent |
+| Photo | Professional printing · Office printer · Website · Email · Slides or documents · Social media | the original (with how large it prints at 300 dpi) · JPG up to 3,000 px · JPG 1,600 px · JPG 600 px · 1920 × 1080 · 1080 square |
+| Files (flyers, decks, documents) | Printing · On screen · Editing it (when there's an editable file) | the alternate whose label or purpose says print / web / editable, else the original (with "no print-ready file yet: ask the brand team" when there isn't one) |
+
 
 | Asset | Choices | Default |
 | --- | --- | --- |
@@ -58,11 +71,15 @@ and quality. Logos are rasterised in the browser; photos through Cloudflare Imag
 (`getOrCreateRendition`; nothing else calls `env.IMAGES`). **Approved alternates** are an asset's extra files (owners
 add and remove them in Manage asset); the font weights are offered by the font panel instead.
 
-Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. There is no Manage button (owner, 8 Dec
-2026: *"I don't think Manage as a button is a useful option, remove it"*): Brand admins and owners open Manage asset from
-**Review & manage** (each row's *Manage* link; *Manage* in the sidebar), or **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review show their review buttons in the status banner (Edit details, Submit for review,
-Withdraw, Approve & publish, Return to draft), so uploads and the review queue work as before. Versions, extra files and
-"Manage this asset" are no longer on the asset page.
+Also on the page: *Copy link*, **Add to my collection** and **Brand guidelines**. **Manage** (owner, 1 Jan 2027: *"I
+should be able to manage the asset right from the asset view in the library if I am an owner"*; replaces the 8 Dec 2026
+"no Manage button"): for whoever may manage the asset (owners, and Brand admins unless the owner setting says owners
+only), a panel on the asset page itself (`public/js/manage-panel.js`) with its status and the actions it allows (Approve &
+publish, Return to draft, Unpublish, Archive, Restore, Open or close for feedback, Feature on home), **Upload a new
+version** (a PDF builds its slides; select the PowerPoint too for speaker notes), Versions and **Edit details &
+guidance**; *Extra files, verticals and guidelines* opens the full Manage asset page, also reached from **Review &
+manage** and **Manage this asset** in the review toolbar's ⋯ menu. Drafts and items in review also show their review
+buttons in the status banner (Edit details, Submit for review, Withdraw, Approve & publish, Return to draft).
 
 ## Manage asset (Brand admins and owners)
 
@@ -204,6 +221,26 @@ Seeded collections for the approved photography: Ravenscroft — approved select
 selects from existing assets, Product shots — Laptop bag / Studio (type *Product shot*). All photo collections default
 their rights to "Approved for Yondr marketing use — confirm before external paid use".
 
+
+### PDFs become pages automatically (owner, 1 Jan 2027)
+
+Uploading a PDF (a new asset on *Upload*, or **Upload a new version** in Manage asset) builds its **page images** for
+the review in the uploader's browser: page 1 becomes the preview and thumbnail, then every page is rendered (longest
+side 1920 px, WebP or JPEG on Safari), uploaded and attached to that version (`POST
+/api/assets/<id>/versions/<vid>/pages`, once per version, only for who may change the asset's files; audited
+`asset.pages`). A deck's pages are "Slide n". A 48-slide, 53 MB deck takes about 12 seconds.
+
+**Speaker notes**: pick the deck's **PowerPoint file (.pptx) with the PDF** (select both in *Upload a new version*; on
+*Upload*, a .pptx with the same name as the PDF). Its notes go on the matching slides; hidden slides are skipped, as PDF
+exports skip them, and a different slide count is flagged. A PDF alone has no notes.
+
+**pdf.js** (Mozilla, Apache-2.0, owner-approved 1 Jan 2027) reads the PDFs. It is not a package dependency and not in
+`public/`: `scripts/vendor-pdfjs.mjs --staging | --remote` downloads the pinned npm release (6.5.438), checks its
+published integrity hash and puts the needed files in the library's bucket under `vendor/pdfjs/<version>/`; the Worker
+serves them to signed-in people only (`src/vendor.js`). It runs without eval and without WebAssembly, so the CSP is
+unchanged. The staging reset keeps `vendor/`. `scripts/add-deck-pages.mjs` builds the pages of a version uploaded
+before this existed (used for the education deck's version 6).
+
 ## Data
 
 - **D1 `yondr-asset-library`** (`4737d454-1d83-49c4-b5c9-22566efa1d2e`), schema in `src/schema.js` (applied
@@ -219,7 +256,8 @@ their rights to "Approved for Yondr marketing use — confirm before external pa
 - **R2 `yondr-asset-library`** (private): `u/…` uploads (originals, thumbnails, previews, masters, extra files),
   `m/…` server-made masters, `renditions/…` cached derivatives, `seed/…` seeded logos and fonts.
 - Workflow: Draft → In review → Published → Archived (a draft can be **open for feedback**: below). Nothing is hard-deleted. `notify_log` records who was emailed
-  about what (for the "at most once" rules below); `settings` also holds `job:daily` (the day the daily jobs last ran).
+  about what; `notifications` (the bell), `email_prefs`, `email_asks` and `email_queue` hold the email rule's state
+  (README "Notifications and email"); `settings` also holds `job:daily` and `job:tick`.
 
 **Brief hiccups** (`src/util.js` `retry`/`quietly`; the 4 Dec 2026 incident). A passing D1 or R2 error doesn't show an
 error page:
@@ -272,6 +310,57 @@ without it belongs to the current version. The asset page, the catalogue and the
 version's pages (`pageVersionOf` / `isCurrentPage` in `src/assets.js`), so a flyer's v1 and v2 pages never mix, and
 *Make current* on an older version brings that version's pages back. The app's own *Upload a new version* makes no
 page images; a new version's pages are added with a one-off script, tagged with their version.
+**Booklets** (Dec 2026): an asset with 4 or more page images, in an even number (a brochure: front cover, spreads, back
+cover), also gets **See it as: Booklet · All pages · Page by page** under its description (`public/js/booklet.js`; Page by page
+scrolls to the review viewer: one page at a time, zoom and comments).
+A full-screen viewer turns the pages like the printed piece (‹ / ›, a click on either half, ← / →, a swipe, or the
+spread labels Front cover · Pages 2–3 … Back cover), and *All pages* shows every spread at once (select one to open it).
+`#brochure` and `#all-pages` on the asset link open it straight away. It uses only the page images the app already
+serves: uploaded HTML viewers are never run (stored-file sandbox). The phone free schools brochure options were added
+with the one-off `scripts/add-brochure-options.mjs --option 6|7|8` (Option 6 Mix, Option 7 Playful, Option 8 School
+newspaper): drafts open for feedback, with the design handoffs' open items in "Don't use it for…", together in the
+curated collection "Phone free schools brochure: design options" (`/collections/phone-free-schools-brochure-design-options`,
+the compare view). On 18 Dec 2026 (owner's request) Options 6, 7 and 8 were archived (owners only, audited `asset.archive`) and
+replaced by the final Option 8 package, `--option 8-final` (asset `brochurepfs8f`, "Phone free schools brochure", a draft
+open for feedback with its six review notes, not in the collection). Its version 2 (18 Dec 2026: page 7's new headline "A partner, not just a
+pouch" and recoloured photo; the other pages unchanged) was added with `scripts/add-flyer-version.mjs --asset brochurepfs8f`,
+and the page 7 composite note in "Don't use it for…" now mentions the recoloured background (audit `asset.edit`). Version 3 (19 Dec 2026) is **Option 8.1**, the requested changes
+(pages 1, 2, 3, 5, 6 and 7: no partner logo zone, a QR code to Harvard's research on page 5, "students and teachers"),
+added the same way, with the details from its handoff (description, review notes, tags `harvard` in and `co-branded` out;
+audit `asset.edit`). The **UK English edition** is its own asset (`--option 8-uk`, `brochurepfs8uk`, with the two extra
+notes on A5 printing and British wording), linked to the US edition as a language variant: both have the family
+`brochure-pfs-option8`, variants *US English* and *UK English*, so each shows the other under *Other versions*.
+On 22 Dec 2026 (owner's request) the UK edition was replaced by the package with **UK school photos**, its own asset
+(`--option 8-uk-photos`, `brochurepfs8uk2`, same family and variant, so it pairs with the US edition), and the earlier
+`brochurepfs8uk` was archived (audited `asset.archive`; Restore brings it back). Its photos on pages 1, 2, 3, 4 and 6 are
+unlicensed stock comps: it stays a draft, internal only, with that blocker first in "Don't use it for…". The package's
+HTML viewer was not uploaded (the library never runs uploaded HTML; the booklet viewer does the same from the page
+images). Its version 2 (23 Dec 2026, the tk3 package: the official UK school photos) was added with
+`scripts/add-flyer-version.mjs --asset brochurepfs8uk2`, with the package's print master attached as an extra file
+"Print-ready PDF" (kind `format`; downloads once published, like every file of a draft); the comps blocker was taken
+out of "Don't use it for…" and the tag `comp photos` removed (audited `asset.edit`, `asset.file_add`).
+
+**Decks** (owner, 21 Dec 2026: *"a slide by slide view and a see all slides view which can be clicked on and then
+commented on"*): a deck-type asset with 2 or more page images gets **See it as: Slide by slide · All slides** under its
+description (`public/js/slides.js`). *Slide by slide* is the review viewer (one slide at a time, ‹ / ›, zoom, click to
+comment); *All slides* shows every slide in order with its number and its open comment count, and choosing one opens
+it in the viewer, ready to comment. `#all-slides` and `#slide-<n>` on the asset link open them straight away. For decks
+the viewer says Slide instead of Page (toolbar, filter, comment labels). The **Yondr Education Pitch Deck**
+(`deckedupitch`, the Deck Builder's published template, version 2, rep-only guide slides left out) was added on 21 Dec
+2026 with the one-off `scripts/add-deck-review.mjs` as a draft open for feedback: its 34 slides were rendered by the
+Deck Builder's own renderer with the brand fonts (the images and the licensed fonts are not in this repository). Its version 2 (22 Dec 2026, the owner's 38-slide PDF from
+Drive, rep-only guide and section-divider slides included) was added with `scripts/add-flyer-version.mjs --asset
+deckedupitch --label Slide` (`--label` names a deck's page images "Slide n"). Version 3 (22 Dec 2026, "with speaker notes-tk3", 42 slides) was added with
+`scripts/add-deck-version.mjs`: each page of that PDF is a slide with a "Speaker notes" strip under it, so the slides
+were cut out as the page images and the notes (on 5 slides) read from the strips into `asset_files.meta.notes`. Version 4
+(22 Dec 2026, "tk4", 51 slides, no speaker notes) was added with `scripts/add-flyer-version.mjs --label Slide`.
+The deck's **feedback review** (the stakeholder feedback and what changed, review of 21 Dec 2026, 30 slides) is its own
+asset for separate review (owner, 22 Dec 2026): `deckedureview`, added with `scripts/add-deck-review.mjs --deck review`
+as a draft open for feedback, internal only.
+**Speaker notes** (owner, 22 Dec 2026: *"Include areas in the presentation that show the speaker notes"*): a deck
+whose slides carry notes shows a **Speaker notes** box under the viewer for the slide being shown ("No speaker notes
+on this slide" otherwise; hidden for a version with no notes at all; the review viewer reports the page with `onPage`), and All slides marks the slides that have
+notes. The asset API returns `notes` on those pages.
 
 The three flyer options were added with the one-off `scripts/add-flyer-options.mjs` (the PDFs are internal design
 files and are not in this repository): what an upload writes (R2 under `u/…`, `uploads`, asset, version 1, thumbnail
@@ -300,33 +389,80 @@ flyer: new design options", opens as a **compare view** instead of the tile grid
 unchanged. The staging sample library has a fictional collection "Sample flyer: design options" (`smpopt1`–`3`,
 Commercial) for `e2e/compare.spec.mjs`.
 
-## Notifications (email)
+## Notifications and email (the email rule)
 
-Sent by `src/notify.js` through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6),
-from **"Yondr Asset Library" <assets@overyondrdev.com>**, one email per person, replies going to the person who acted.
-The library has no in-app inbox: the counts in the sidebar (Manage, Requests) are the in-app side.
+The library follows the platform's email rule (overyondr-website-v1 handbook 06 "Emails to people: one rule for every
+portal"; owner's decision, 20 Dec 2026: *"I want to ensure that people aren't receiving too many emails"*). **An email
+has to need the person**; everything else goes to **Notifications** (the bell: the sidebar's *Notifications* item with
+its unread count, `/notifications`). Rules in `src/mailrules.js`, applied by `src/notify.js` and `src/daily.js`; tests in
+`test/email-rule.test.js`.
 
-| When | Who is told |
-| --- | --- |
-| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners (at most one email per person submitting every 15 minutes; it says more may follow) |
-| Someone asks for an asset ("Can't find it?") | Brand admins and owners |
-| An asset is published | Its uploader (one email for a bulk approval) |
-| An asset is returned to draft | Its uploader, with the Brand admin's note |
-| A request gets a new reply, or is marked done / declined | The person who asked |
-| A published asset's rights end within **14 days** | Its uploader, Brand admins and owners: once per asset and expiry date, one email per person listing them |
+| When | Who | Kind | Email |
+| --- | --- | --- | --- |
+| An asset is submitted for review (or uploaded as "Submit for review") | Brand admins and owners | Asked to act (review it) | Right away (a bulk submission: one email listing them) |
+| An asset someone asked for is submitted for review (`review_requested`) | Its reviewers (the person whose request it answers, and anyone a Brand admin added) | Asked to act (review it) | Right away; closed when it's approved or returned |
+| Someone asks for an asset ("Can't find it?") | Brand admins and owners | Asked to act (answer it) | Right away |
+| An asset is returned to draft | Its uploader, with the Brand admin's note | Asked to act (changes requested) | Right away |
+| A published asset's rights end within **14 days** (checked once per working day) | Its uploader, Brand admins and owners | Asked to act (renew or archive) | Once per asset and expiry date, one email per person listing them |
+| An asset is published | Its uploader (one entry for a bulk approval) | Everything else | No by default: Notifications; a daily or weekly roundup if the person chooses one |
+| A request gets a new reply, or is marked done / declined | The person who asked | Everything else | No by default: Notifications; a daily or weekly roundup if the person chooses one |
+| An ask is still open after two reminders | The person who asked (one note) | Everything else | No: Notifications |
 
-Nobody is emailed about their own action. **Email is off until the owner adds the key**: `EMAIL_ENABLED` is `"on"` in
-`wrangler.jsonc`, but nothing is sent while the `RESEND_API_KEY` secret is missing (Settings & usage → Email
-notifications shows which). Turning it on later doesn't send a backlog: every notification is logged in `notify_log`
-whether or not it was sent. **Owner steps**: Resend → API Keys → *Create API key*, permission **Sending access**, domain
-`overyondrdev.com`, name `yondr-asset-library` → Cloudflare → Workers → yondr-asset-library → Settings → Variables and
-Secrets → *Add*, type **Secret**, name `RESEND_API_KEY` (or `npx wrangler secret put RESEND_API_KEY`). If work inboxes
-don't receive the emails, Google Workspace needs `overyondrdev.com` on its approved-senders list (IT: Admin console →
-Gmail → Spam).
+- **Asks** can't be switched off (Email settings shows them locked, with the reason). **Reminders** only for asks, at
+  most two: after 2 working days, then after 5, on working days 8:00–18:00 Eastern only; then the ask shows as
+  **Overdue** under *Waiting for you* in Notifications and the person who asked gets one Notifications note. An ask
+  ends as soon as someone acts (approved, returned, withdrawn, archived, answered, expiry date changed): no reminder
+  after that.
+- **Never** an email (or a Notifications entry) about your own action. The same ask is never sent twice. **Asks are
+  never held** by the rule's "one email per item per person per hour" limit (handbook 06, PR #148): an ask goes right
+  away even if another email about the same asset went out minutes before. That limit is for mentions and updates,
+  and the library emails neither (updates are Notifications).
+- **Mentions** in asset review comments are emailed by the review (the feedback tool), not by the library: people
+  choose *Each update* or *One daily digest* in the email menu of an asset's comments panel. The library sends none.
+- **Email settings: each person chooses** (handbook 06; owner, 20 Dec 2026: *"options in their profile for how they
+  want to receive emails and how frequently"*). Shown in place on the profile (*You*, `/me#email`), which the
+  person's picture at the foot of the sidebar opens (owner, 20 Dec 2026: *"my profile access should be through my profile
+  picture in the bottom of the nav"*); every email's footer links there, and the old `/email-settings` opens it too. Three rows, one choice each; the roundup fields show only when a roundup is picked:
 
-**Daily jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
-so the rights-expiry check runs once per UTC day on the first API request of the day, in the background. A row in
-`settings` (`job:daily`) makes sure only one request a day runs it.
+  | Row | Choices (default first) |
+  | --- | --- |
+  | Asked to act | Email right away · Email twice a day (9:00 and 14:00 Eastern, working days: everything waiting goes in one email, reminders too). Never off |
+  | Mentioned | Not emailed by the library: mentions in asset review comments are the feedback tool's, with its own Email settings (`https://feedback.overyondrdev.com/email`, linked) |
+  | Everything else | Off (Notifications only) · Daily roundup (hour 08:00–17:00 Eastern, default 09:00; *Only on working days*, default on) · Weekly roundup (day and hour, default Monday 09:00) |
+
+  A roundup is one email listing what you haven't seen in Notifications since the last one; never sent empty. It goes
+  out at (or with the first request after) the chosen time, as the library has no cron. **Subscribe** = picking a
+  roundup here; the roundup's one-click unsubscribe sets *Everything else* back to Off. Stored per person in D1
+  `email_prefs` (`asks_mode`, `updates_mode`, `roundup_hour`, `roundup_day`, `working_days`; NULL = default). An older
+  *Daily summary at H* (`summary_time`) reads as *Daily roundup at H, working days* and is rewritten on the next save.
+- **Every email**: a subject that names the item and what is needed (*Review: Concert crowd*, *Changes requested: …*,
+  *Answer request: …*, *Renew or archive by 2026-12-30: …*, *Reminder: …*), one button to the item, a plain-text part,
+  *You're getting this because …*, a footer link to Email settings, From **"Yondr Asset Library"
+  <assets@overyondrdev.com>**, Reply-To the person who acted. `List-Unsubscribe`: for asks the Email settings page; for
+  the *Everything else* roundup a signed one-click link (`POST /email/unsubscribe?t=…`, with `List-Unsubscribe-Post:
+  List-Unsubscribe=One-Click`, RFC 8058) that sets *Everything else* to Off for that person. That endpoint is the one path
+  besides the public files that needs no sign-in (mail providers POST it without cookies); its HMAC-signed token can
+  only turn one person's roundup off, and a GET only redirects to Email settings. The signing key is derived
+  from the existing `RESEND_API_KEY` secret (SHA-256 of a fixed label and the key; no new secret). Without that key
+  (staging, or email off) the roundup's `List-Unsubscribe` just opens Email settings. Rotating the Resend key retires
+  old one-click links (they answer "not valid"; Email settings still works).
+
+Sent through **Resend** (the platform's email service; overyondr-website-v1 docs/PLATFORM.md §6). **Email is off until
+the owner adds the key**: `EMAIL_ENABLED` is `"on"` in `wrangler.jsonc`, but nothing is sent while the
+`RESEND_API_KEY` secret is missing (Settings & usage → Email notifications shows which). Notifications work either way.
+Turning email on later doesn't send a backlog: every email decision (and reminder) is logged in `notify_log` /
+`email_queue` whether or not it was sent. **Owner steps**: Resend → API Keys → *Create API key*, permission **Sending
+access**, domain `overyondrdev.com`, name `yondr-asset-library` → Cloudflare → Workers → yondr-asset-library → Settings →
+Variables and Secrets → *Add*, type **Secret**, name `RESEND_API_KEY` (or `npx wrangler secret put RESEND_API_KEY`). If
+work inboxes don't receive the emails, Google Workspace needs `overyondrdev.com` on its approved-senders list (IT: Admin
+console → Gmail → Spam).
+
+**Timed jobs** (`src/daily.js`): the library has no cron trigger (the account's cron triggers are kept for other tools),
+so they run on API requests, in the background: at most every 5 minutes (one request claims it, `settings` key
+`job:tick`) anything still queued goes out and, on working days 8:00–18:00 Eastern, reminders and daily summaries; once per working
+day inside those hours (`job:daily`, the New York date) the rights-expiry check. On a quiet day they run with the first
+request after they are due. The staging tools' *Run daily jobs* runs them all at once (reminders and summaries still
+keep to working hours).
 
 ## "Can't find it?" and Marketing Requests
 
@@ -454,7 +590,10 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **The panel**, built for hundreds of comments: **search**; a segmented control **Open · For me · Waiting · Resolved ·
   All**; filter menus **Round** (this round, a round, all), **Page**, **Person** (incl. *Mine*), **Type**; **Group** by
   page (then *From earlier versions*, *General (no exact spot)*), person or status, or newest first; *Clear*. The list
-  is paged (40, more as you scroll). Brand admins and owners **Select several** and **Assign**, mark **In progress** or
+  is paged (40, more as you scroll). Grouped by page, the list **follows the page being viewed** (owner, 19 Dec 2026):
+  turning the page scrolls that page's comments to the top (the next page with comments if it has none; more of the list
+  is loaded if needed) and marks its heading; never while a thread is open. **← Comments** returns to the same spot in
+  the list the comment was opened from. Brand admins and owners **Select several** and **Assign**, mark **In progress** or
   **Resolve** them at once. The email menu chooses **Each update** or **One daily digest**.
   A card shows the avatar, name, time, two lines of the comment, reply and agree counts, and a chip only when the state
   is not plain Open. Clicking a card or a marker opens the **thread in the panel**: **← Comments** (back; Escape too),
@@ -492,6 +631,93 @@ review rounds, every tool on the toolbar, real zoom, the site's dropdowns, a tut
 - **Who sees comments** (owner, 7 Dec 2026: *"for now … allow everyone to see everyones comments and feedback. We will
   create a hierarchy later"*): everyone signed in, by default (the feedback tool's setting `review_visibility_assets`;
   `own` brings back "the brand team sees all, others their own").
+- **The page follows the asset's stage** (owner, 23 Dec 2026: in review, viewing and commenting lead; once approved,
+  viewing, downloading and the rules lead and comments step back). **Ready to use** (published, downloadable): a "Ready
+  to use" badge; the viewer opens clean (no markers, the Pan tool, no review tools or round strip, comments panel
+  closed; `mountReview(..., { start: { panel, tool, markup } })`), with Download, the rules ("Use it for" / "Don't use it
+  for"), the rights and a Feedback box beside it; opening the comments (toolbar button or "Show comments") brings the
+  markers and tools back and moves Download below. **In review**: an "In review" badge with the workflow buttons, the
+  viewer with its comments panel, then the rules, details and the download note. Both: the viewing options as one row
+  above the viewer and the Edition / Colour switch in the head. The panel no longer reopens itself when the window
+  crosses the narrow breakpoint.
+  Every control that shows the comments also hides them (owner, 23 Dec 2026): the toolbar's comments button (on every
+  screen, "Show comments" / "Hide comments" with the open count), the panel's "Hide comments" button (desktop too), and
+  the ready page's "Show comments" link, which reads "Hide comments" while they are open (`mountReview` `onPanel`,
+  `closeComments()`, `commentsOpen()`).
+  Comments are a right-side tab (owner, 23 Dec 2026): closed, a "Comments" tab styled like the feedback tool's "Give
+  feedback" tab (fixed to the window's right edge, Dark Green with Lichen capitals, the open count; that tab steps aside on
+  asset pages) opens the panel; the panel's "Hide" closes it. The panel: one header row (Comments, the open count, a ⋯
+  menu with the email choice and Export feedback, Hide), search with a Filter button (page, person, type, round and
+  grouping folded under it, with the number set), the status tabs, Select · Resolve all only when two or more are open,
+  and plain empty states (no comments yet / no open comments / no comments match).
+  Second pass (owner, 23 Dec 2026): the Edition / Colour switch fills and ticks the one you're viewing; key facts (format,
+  edition, version) as tags and the description clamped to two lines with "Read more" when cut off; the viewing options
+  are one switch with the default first (Page by page · All pages · Booklet; decks Slide by slide · All slides) and the
+  one being viewed filled; a brochure's All pages is a grid of single pages, and choosing one shows it in the page viewer
+  (`openSlides({ unit: 'Page' })`; `#all-pages`, `#page-<n>`, `#brochure`); the right column holds only Download and
+  the rules, with rights and details under the viewer.
+- **All slides: size** (owner, 23 Dec 2026: *"a zoom so people can see the slides in different sizes … zoom all the way out
+  and see all the slides … a slider … type a number and fit to modal"*): a Size slider (10–250%, 100% = 220 px tiles),
+  − / + buttons, a typed percentage, and **Fit all n**, which picks the largest size at which every slide fits in the
+  dialog without scrolling. Remembered in the browser (`slides.zoom`); small sizes keep only the slide number.
+- **Comments from earlier versions** (owner, 23 Dec 2026: *"the feedback that I already resolved is showing back up … any new
+  feedback still needs to be shown"*): resolved comments stay resolved on every version. On a new version, comments still
+  open from earlier versions fold into one line ("n open comments from earlier versions · Show") under the new version's
+  comments, and are left out of the counts (tab, toolbar, right-edge tab) and out of "Resolve all"; Show lists them,
+  with "resolve all n" for the ones the new version deals with.
+- **Conversation** (owner, 23 Dec 2026: *"a tab for a running conversation where people can leave comments without having
+  to comment on the asset specifically"*): the comments panel has two tabs, **Comments** (pinned to a spot) and
+  **Conversation** (one running thread for the asset, oldest first, Ctrl + Enter sends). It lives in the feedback tool like
+  every comment: the first message creates one item for the asset with no spot, titled "Conversation" (topic
+  `conversation`, type `other`); every later message is a reply in it. That item is kept out of the comments list and its
+  counts (`isConversation` in `review-model.js`). The same visibility rule as comments; read-only once the review is
+  closed. **Export feedback** adds it to both reports as a "General conversation" section (context for an agent).
+- **Slide order during a deck's review** (owner, 23 Dec 2026: *"see the slides in their order and adjust the order"*,
+  then *"drag and drop from the all slides view … thumbnails on the side … drag and droppable … The log only needs to
+  tell me where the slide started when the deck was first uploaded and where it moved to … an option to download with or
+  separately from the feedback log"*). **All slides** shows the slides in the review's order and they drag straight to a
+  new place (Alt + arrow keys on a focused slide). **Slide by slide** has the thumbnails beside the slide, in the same
+  order: click to go, drag to move (Alt + arrow keys); previous / next and the position ("2 / 42 (slide 5)") follow the
+  order. Slides keep their original numbers, so comments stay on the right slide. One order per version, shared by
+  everyone reviewing; while in review anyone who can see the deck may change it, once published Brand admins and owners
+  only; a change from an older view answers 409 with the latest. **The changes** are the net result only: each moved
+  slide's place in the upload and its place now (All slides: "n slides moved", Reset to the original order, and
+  **Download the order changes** for people .html or an agent .md). **Export feedback** for a deck with changes asks:
+  feedback and the slide order changes, feedback only, or the slide order changes only. The stored files never change.
+  Data: `deck_orders` and the append-only `deck_order_log` (every move, kept for the record; `src/deckorder.js`,
+  `GET/POST /api/assets/:id/order`; audited `asset.slide_order`; SCHEMA_VERSION 8). Builders: `orderChanges`,
+  `orderReportHtml`, `orderReportMd` in `public/js/review-export.js`.
+- **Which file to download** (owner, 23 Dec 2026: *"explain to users which to download for what purpose and make it
+  clear so that nothing is used incorrectly"*): when an asset's files carry a purpose, the download panel asks **Which
+  file do you need?** and lists them by purpose, each with what it's for (the page's rules carry the don'ts; the panel's
+  own "Don't use it for" box was removed, owner, 23 Dec 2026). Each option has an info button (ⓘ): hover (mouse) or tap shows the
+  file's key details (format, size, name, date, plus `meta.specs` on an extra file or `meta.original_specs` on the asset
+  for the main file, as [label, value] pairs); Escape or a second tap closes it. No separate summary box: the size is on
+  the Download button. An extra file's purpose is `meta.use` / `meta.not` (Manage asset or a script); the main file's label and purpose
+  are the asset's `meta.original_label` / `original_use` / `original_not`. Without them the panel shows Format as before.
+  Used by the phone free schools brochures (US `brochurepfs8f`, UK `brochurepfs8uk2`): **Digital PDF** (the main file,
+  for screens), **Digital brochure (HTML)** (the page-turning viewer as one file: header without review wording, no web
+  fonts; HTML always downloads, never runs in the library), **Print-ready PDF** and **Print specifications (PDF)** (the
+  printer's package, under the file names the specifications give; 23 Dec 2026). The UK's earlier copy of the same print
+  PDF was archived (soft) in favour of that name.
+- **Export feedback** (owner, 22 Dec 2026: *"export the feedback as a report for humans to read and a report for an
+  agent to implement it … the option to export all feedback or just the feedback that I have agreed with"*): the
+  comments panel's export button opens **Export feedback** for the version being viewed. Choose **All feedback** or
+  **Only feedback I agreed with** (your Agree vote) and **Every status** or **Open comments only**, then
+  **Report for people (.html)**: a standalone page (prints to PDF) with a summary, contents, each page or slide's
+  picture with numbered markers and area boxes, and every comment with its kind, status, exact spot in words, votes and
+  who cast them, assignee and full thread; or **Report for an agent (.md)**: how to use it and the rules (open comments
+  to do, resolved and won't-change ones as context, unanswered questions to list, keep the brand, never invent facts,
+  report back per comment), every change page by page with its exact spot and thread, then all of it as JSON
+  (coordinates as fractions of the page). Only the comments you can see; one thread request per comment and one
+  picture per page with comments. Builders: `public/js/review-export.js` (pure; `test/review-export.test.js`).
+- **Resolve without opening, and in groups** (owner, 22 Dec 2026: *"resolve comments … without having to click on the
+  specific feedback. I also need a group resolve"*): each open comment you may resolve (Brand admins and owners: any;
+  others: their own and those assigned to them; the feedback tool decides) has a round ✓ on its row in the list.
+  **Select to resolve several** ticks comments and resolves them together (Assign and In progress stay for Brand
+  admins and owners), and **Resolve all N shown** resolves every comment the current filters show (confirmed when more
+  than three). Each offers **Undo**, which reopens exactly the comments it resolved. One call per comment to the
+  feedback tool's existing `POST /api/feedback/:id/state` (no change there).
 - **Comments are handled by people** (the code-oriented Implement / Later / Deny / Reject stay for site feedback):
   **Assign to…** (directory picker; Brand admins and owners; the person is emailed and sees *Assigned to you* and the
   **For me** filter), states **Open → In progress → Resolved**, or **Won't change** with a reason the author sees. The
@@ -557,7 +783,8 @@ Both use the library's usual visibility rules (`canSee`, `catalog`) and are serv
 | Role | Who | Can |
 | --- | --- | --- |
 | Viewer | every signed-in @overyondr.com person | browse, search, download, request, personal collections; see and comment on drafts open for feedback (no download) |
-| Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw |
+| Reviewer | given by a Brand admin or Owner (owner, 31 Dec 2026) | + see every asset **in review** (sidebar *In review*), comment on it and see everyone's comments on it; never edit, approve or download anything unpublished |
+| Contributor | given by a Brand admin or Owner | + upload, edit own drafts, submit / withdraw; see every asset in review |
 | Brand admin | given by an **Owner only** | + approve/publish/return, edit drafts and items in review, open a draft for feedback, feature assets, **Manage asset** (versions, extra files, published and archived assets, unpublish/archive/restore, verticals), curated collections, requests, Insights, give/remove Contributor |
 | Owner | `OWNER_EMAILS` secret, or given by an Owner | + who is a Brand admin or owner, brand guidelines, Settings (incl. **Who manages assets**) |
 
@@ -568,7 +795,40 @@ People & roles shows non-owners every role read-only with that note. Every role 
 `role.remove`, Settings & usage → Recent changes). With **Who manages assets** set to Owners only, Brand admins lose
 Manage asset (table in "Manage asset").
 
-Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do.
+Roles are enforced in the Worker (`src/assets.js`, `src/library.js`); the page only hides what you can't do. **Access
+follows the asset's status** (`canSee` / `canDownload`, worked out on every request from the status now): moving an
+asset from published back to draft or review takes it away from Viewers at once (page, files, resized copies,
+catalogue, collections, the home page and links from Marketing Requests and Yondr Tasks), and approving it gives it back
+(`test/status-access.test.js`).
+
+### The requester reviews the asset (owner, 31 Dec 2026)
+
+Each asset has its **reviewers** (`assets.reviewers`): the person whose library request it answers is added
+automatically when a Brand admin links the asset to their request (Requests → the asset; audited
+`asset.reviewer_add`), and Brand admins add or remove others in *Edit details* (*Who reviews it*). While the asset is
+**in review** its reviewers see it (sidebar **To review**), comment on it and are asked by email when it's submitted
+(`review_requested`, an ask under the email rule, closed when it's approved or returned); they never download it before
+it's published. The banner names them: "Waiting for … (who asked for it) to review it, then a Brand admin to approve it."
+
+**Nothing unpublished is ever out of sight for Brand admins and owners** (1 Jan 2027): Browse and search show them
+drafts and assets in review too, each marked with its status (still no download), and *Review & manage* opens on
+**In review** only when something is waiting, otherwise on **All**; an empty tab links to the drafts.
+
+**Sent back to draft** from review, an asset is **open for feedback again** if it was open when it was submitted (the
+submit's log entry remembers it), so undoing a submission never hides a draft people were commenting on (1 Jan 2027).
+
+### Not live, versions and history (owner, 31 Dec 2026)
+
+- **Not live, and why**: a draft, an item in review or an archived asset shows "Not live: in review" (or draft,
+  archived) with its latest change (who and when, and the note, e.g. why it was returned or unpublished), who can see it
+  and what happens next. `GET /api/assets/<id>` answers `status_change` for Reviewers and up.
+- **Versions** (Reviewers and up; `version_list`): every version, which one is **live**, the current one that is not
+  live yet, and earlier ones marked **Previous, not live** with when and by whom they were replaced. Open them in the
+  review to compare; nothing there downloads.
+- **History** (Brand admins and owners; `GET /api/assets/<id>/history`, `src/history.js`, `public/js/history.js`): one
+  timeline, oldest first: uploaded, every detail change with before and after (`asset.edit` now records `changes`),
+  submitted, returned with the note, unpublished, approved, versions, extra files, opened for feedback, and the review
+  comments from the feedback tool, so you can see how the final asset got approved.
 People & roles uses the shared directory picker.
 
 ### Roles from Yondr Ops
@@ -593,8 +853,9 @@ made it.
 
 - Every request (pages, files, API) checks the Yondr session (`src/yondr-session.js`, an **unchanged copy** of
   `overyondr-website-v1/auth/src/session.js`; CI compares them byte for byte). Signed out: pages 302 to
-  `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, and the
-  token-only `GET /api/ops/usage`.
+  `https://auth.overyondrdev.com/login?return=…`, API 401 JSON. Public: `/robots.txt`, `/brand/*`, the
+  token-only `GET /api/ops/usage`, and `/email/unsubscribe` (the roundup's signed one-click link: it can only
+  turn that person's roundup off; a GET redirects to Email settings; README "Notifications and email").
 - Static files are bundled into the Worker (`scripts/build-static.mjs` → `src/static.generated.js`), so they are
   gated too, and deploys work from Claude cloud sessions.
 - CSRF: every state change needs `X-Yondr-Assets: 1` and this site's `Origin` (or, for `PUT /api/ops/roles` only,
@@ -688,6 +949,13 @@ Checks: `npm run check` (bundle, syntax, Wrangler safety, additive SQL, CSP rule
 staging guard rails), `npm test` (Worker end-to-end, render rules, TIFF decoder against libtiff-written files, importer
 helpers, notifications and the review setting, the staging twin), `npm run deploy:dry`.
 
+**One class, one layout** (owner's screenshot, 25 Dec 2026: an open comment's name, text, spot and Agree buttons were
+squeezed side by side because the Conversation tab had reused the class `.rv-msg` with another layout further down
+`app.css`): `npm run check` fails when a bare class selector gets two different `display` values in the same stylesheet
+and @media context (`scripts/css-conflicts.mjs`, `test/css-conflicts.test.js`); give a new component its own class or
+scope the rule (`.notes > .note`). The staging test *an open comment reads top to bottom* (`e2e/review.spec.mjs`, at
+1000, 1440 and 375 px) checks the open comment's parts stack at full width, then runs the shared layout check.
+
 ## Staging
 
 **https://staging-assets.overyondrdev.com** is the staging twin: Worker `yondr-asset-library-staging` (`env.staging` in
@@ -729,7 +997,8 @@ then the end-to-end tests run, then it goes live. Everything staging-only is in 
 
 **End-to-end tests** (`e2e/`, Playwright): `journey.spec.mjs` (viewer search + custom-size download, contributor upload
 → submit, Brand admin approves → visible to viewers, rights expiry warning and hiding, "Can't find it?" and its answer,
-the review setting) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
+the review setting), `email.spec.mjs` (the email rule: an ask in the Outbox and under *Waiting for you*, the answer in
+Notifications only, Email settings at 375 px, the one-click link refusing a bad token) and `permissions.spec.mjs` (each role through the API and UI, signed out, the live site refusing a
 test session), `rework.spec.mjs` (one download panel per kind and downloads, the guidelines modal with "Coming soon"
 and seeded content, add to my collection → home, a Brand admin features an asset → Featured assets, a Brand admin uploads a
 version in Manage asset, contributors and viewers kept out of management, People & roles read-only for a Brand admin
@@ -752,6 +1021,12 @@ The workflow `.github/workflows/e2e-staging.yml` runs them after each staging de
 it is skipped with a notice until the repository secret exists. **The one owner step**: open
 https://staging-assets.overyondrdev.com/__staging/ signed in with your own account → **Create a CI key** → GitHub →
 Settings → Secrets and variables → Actions → New repository secret `STAGING_TEST_SESSION_KEY`, paste.
+
+**One end-to-end run at a time** (26 Dec 2026): the feedback tool's staging twin is shared by its own suite and the
+Asset Library's review suite, and a reset by one wiped the other's data mid-run (a different test failed on each run).
+Every run now claims the twin's lock first (`POST /__staging/lock` with a CI key and an `owner`; held → 423, the run
+waits up to 25 minutes) and releases it at the end (`POST /__staging/unlock`; global-setup / global-teardown). A
+crashed run's lock expires by itself after 30 minutes; the lock survives a reset.
 
 ## Deploy
 
@@ -797,16 +1072,25 @@ The Asset Library's tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): the UI k
 `yondr-tour.css` (unchanged copies of overyondr-website-v1 `scripts/shared/`, CI compares). It shows **once, on a
 person's first visit**, tracked by login in D1 (`tour_progress`, `GET`/`POST /api/tour`, `src/tour.js`; CSRF on
 `POST`); **Skip** and Escape count as seen; **Tour** in the sidebar and **Tutorial** in the review toolbar's ⋯ menu replay
-it. Steps (`TOUR_STEPS` in `public/app.js`; the tour opens the first published asset for steps 2 and 3, then returns):
+it. Steps (`TOUR_STEPS` in `public/app.js`, `TOUR_VERSION` 2 since 23 Dec 2026; the tour opens the first published asset
+for the asset-page steps, then returns). People who saw version 1 get the new steps once, as a "New" mini tour:
 
 | # | Who | Title | Text |
 | --- | --- | --- | --- |
 | 1 | everyone | Find any asset | Search by name, or pick your vertical in the sidebar. Press / anywhere. |
-| 2 | everyone | Download the right file | Every asset page has its sizes and formats. Drafts never download. |
-| 3 | everyone | Comment on the spot | Click the asset to comment. Reply, agree, or @mention a colleague. |
-| 4 | everyone | Keep your favourites | Save the assets you use most in a collection. |
-| 5 | Contributors | Add new assets | Upload here. A Brand admin approves them before anyone sees them. |
-| 5 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
+| 2 | everyone | Download the right file | Choose the file or size you need; the ⓘ beside a file shows its details. Drafts never download. |
+| 3 | everyone | Comment on the spot | Click the asset to comment on that spot. Reply, agree, or @mention a colleague. |
+| 4 | everyone | Comments and conversation | Comments open from the tab on the right. The Conversation tab is for anything about the whole asset; export both, with any slide order changes, from the ⋯ menu. (v2) |
+| 5 | everyone | Keep your favourites | Save the assets you use most in a collection. |
+| 6 | Contributors | Add new assets | Upload here. A Brand admin approves them before anyone sees them. |
+| 6 | Brand admins, owners | Approve uploads | New uploads and review rounds wait here for your approval. |
+
+Minor steps (v2, `major: false`: in the "New" mini tour where their part of the page is there, not the full tour):
+**See it your way** ("Slide by slide, or every slide at once (brochures also turn like a booklet). The view you are in is filled.") on decks and
+brochures, and **Reorder a deck** ("Drag the slide thumbnails, or the slides in All slides, to change the order. The
+changes go with the feedback.") on decks.
+Asset-page steps wait until their target has stopped moving (`settle` in `public/app.js`: fonts, "Read more", thumbnails
+and comments arrive after the first draw) so the highlight lines up (owner, 23 Dec 2026).
 
 **A new feature:** add a step with `since: TOUR_VERSION + 1` and bump `TOUR_VERSION`: people who saw the tour get a mini
 tour of only the new steps, once. `major: false` keeps a step out of the full tour (put its text in this README).

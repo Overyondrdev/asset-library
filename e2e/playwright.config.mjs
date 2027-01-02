@@ -9,6 +9,7 @@ export default defineConfig({
   testDir: '.',
   testMatch: /.*\.spec\.mjs$/,
   globalSetup: './global-setup.mjs',
+  globalTeardown: './global-teardown.mjs',
   timeout: 120_000,
   expect: { timeout: 20_000 },
   workers: 1,
