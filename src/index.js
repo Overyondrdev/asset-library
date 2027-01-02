@@ -45,8 +45,8 @@ const FEEDBACK = 'https://feedback.overyondrdev.com';
 const STAGING_FEEDBACK = 'https://staging-feedback.overyondrdev.com';
 export function csp(staging = false) {
   const fb = staging ? STAGING_FEEDBACK : FEEDBACK;
-  return `default-src 'none'; script-src 'self' ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
-    `font-src 'self' ${fb}; connect-src 'self' ${PEOPLE} ${fb}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  return `default-src 'none'; script-src 'self' https://static.cloudflareinsights.com ${PEOPLE} ${fb}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${fb} ${PHOTOS}; ` +
+    `font-src 'self' ${fb}; connect-src 'self' https://cloudflareinsights.com ${PEOPLE} ${fb}; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
 const APP_FILE = /^\/(app\.(js|css)|yondr-(type|ui|icons|tour)\.css|yondr-(shell|avatar|icons|tour)\.js|js\/[a-z-]+\.js)$/;
 

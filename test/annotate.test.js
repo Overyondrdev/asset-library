@@ -53,8 +53,8 @@ test('staging loads the feedback tool\'s staging twin (script and CSP); producti
   assert.match(html, /<script src="https:\/\/staging-feedback\.overyondrdev\.com\/widget\.js" data-project="assets" defer>/);
   assert.doesNotMatch(html, /https:\/\/feedback\.overyondrdev\.com\/widget\.js/);
   const csp = page.res.headers.get('content-security-policy');
-  assert.match(csp, /script-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/staging-feedback\.overyondrdev\.com;/);
-  assert.match(csp, /connect-src 'self' https:\/\/auth\.overyondrdev\.com https:\/\/staging-feedback\.overyondrdev\.com;/);
+  assert.match(csp, /script-src 'self' https:\/\/static\.cloudflareinsights\.com https:\/\/auth\.overyondrdev\.com https:\/\/staging-feedback\.overyondrdev\.com;/);
+  assert.match(csp, /connect-src 'self' https:\/\/cloudflareinsights\.com https:\/\/auth\.overyondrdev\.com https:\/\/staging-feedback\.overyondrdev\.com;/);
   assert.doesNotMatch(csp, / https:\/\/feedback\.overyondrdev\.com/);
 });
 
