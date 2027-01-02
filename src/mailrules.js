@@ -18,6 +18,8 @@ export const REMINDER_DAYS = [2, 5]; // reminders only for asks, at most two: af
  */
 export const KINDS = {
   submitted: { cls: 'ask', label: 'Review an asset', asker: true },
+  // The person who asked for an asset reviews it when it's ready (owner, 31 Dec 2026).
+  review_requested: { cls: 'ask', label: 'Review an asset you asked for', asker: true },
   request_new: { cls: 'ask', label: 'Answer an asset request', asker: true },
   returned: { cls: 'ask', label: 'Changes requested', asker: true },
   expiring: { cls: 'ask', label: 'Renew or archive (rights ending)', asker: false },

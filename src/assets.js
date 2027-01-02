@@ -2,7 +2,9 @@
 // extra files. Roles are enforced here (server-side); the browser only hides what people can't do.
 //   Workflow: draft → review → published → archived (soft; nothing is ever hard-deleted). With the owner setting
 //   "Require review before publishing" (require_review) on, Brand admins can only publish assets that are In review.
-//   Viewers see published assets whose rights haven't expired. Contributors also see their own drafts.
+//   Viewers see published assets whose rights haven't expired. Reviewers and Contributors also see every asset in
+//   review (to review it; never to download it); Contributors their own drafts too. Access is worked out on every
+//   request from the asset's status now, so moving an asset between published and review changes who sees it at once.
 //   Brand admins and owners see everything (expired and archived assets flagged).
 //   "Draft: open for feedback" (assets.feedback_open = 1 on a draft; owner's request, Dec 2026): a draft that a Brand
 //   admin or owner shares with every signed-in member of staff for comments with the Feedback button. Everyone can see
@@ -34,10 +36,18 @@ export const openForFeedback = (a) => !!a && a.status === 'draft' && Number(a.fe
 /** SQL for "what browsing shows": published, plus drafts open for feedback. */
 const BROWSABLE = "(a.status = 'published' OR (a.status = 'draft' AND a.feedback_open = 1))";
 
+/** The people asked to review this asset (its requester first; Brand admins add others). */
+export const reviewersOf = (a) => (a ? parseJson(a.reviewers, []).filter((e) => typeof e === 'string') : []);
+
 export function canSee(user, a) {
   if (!a) return false;
   if (atLeast(user, 'admin')) return true;
   if ((a.status === 'published' || openForFeedback(a)) && !isExpired(a)) return true;
+  // Assets in review: everyone who reviews or edits (Reviewers, Contributors; owner, 31 Dec 2026). Never downloadable
+  // (canDownload). Drafts stay with their uploader until submitted (or opened for feedback).
+  if (a.status === 'review' && atLeast(user, 'reviewer')) return true;
+  // The person who asked for it (and anyone else named as its reviewer) reviews it while it's in review.
+  if (a.status === 'review' && reviewersOf(a).includes(user.email)) return true;
   return atLeast(user, 'contributor') && a.created_by === user.email && (a.status === 'draft' || a.status === 'review');
 }
 /** May this person download the asset's files (original, web master, extra files, resized copies)? Only once it is
@@ -177,10 +187,15 @@ function light(a, tags, cols, user, pages) {
 export async function catalog(env, user, scope = 'browse', vertical = '') {
   let where; const binds = [];
   if (scope === 'manage') {
-    if (!atLeast(user, 'contributor')) throw forbidden();
     if (atLeast(user, 'admin')) where = '1 = 1';
-    else { where = 'a.created_by = ? AND a.status != \'archived\''; binds.push(user.email); }
-  } else if (atLeast(user, 'admin')) where = BROWSABLE;
+    // Viewers: the assets in review they were asked to review (e.g. the one they requested).
+    else if (!atLeast(user, 'reviewer')) { where = 'a.status = \'review\' AND a.reviewers LIKE ?'; binds.push(`%"${user.email}"%`); }
+    // Reviewers: everything in review. Contributors: their own (not archived) and everything in review.
+    else if (!atLeast(user, 'contributor')) where = 'a.status = \'review\'';
+    else { where = '((a.created_by = ? AND a.status != \'archived\') OR a.status = \'review\')'; binds.push(user.email); }
+  // Brand admins and owners find everything that isn't archived, drafts and in review included, each marked with its
+  // status (1 Jan 2027: a draft deck was nowhere the owner looked). Nothing unpublished downloads (canDownload).
+  } else if (atLeast(user, 'admin')) where = "a.status IN ('published', 'draft', 'review')";
   else { where = `${BROWSABLE} AND (a.rights_expires IS NULL OR a.rights_expires = \'\' OR a.rights_expires >= ?)`; binds.push(today()); }
   const rows = (await env.DB.prepare(`SELECT a.*, v.id AS vid, v.thumb_key FROM assets a LEFT JOIN asset_versions v ON v.id = a.current_version_id WHERE ${where} ORDER BY a.featured DESC, a.sort ASC, a.published_at DESC, a.created_at DESC LIMIT 5000`).bind(...binds).all()).results;
   const ids = new Set(rows.map((r) => r.id));
@@ -202,7 +217,7 @@ function full(a) {
   return {
     ...a, best_on: parseJson(a.best_on, []), colors: parseJson(a.colors, []), meta: parseJson(a.meta, {}),
     is_vector: !!a.is_vector, has_alpha: !!a.has_alpha, contains_minors: !!a.contains_minors, featured: !!a.featured,
-    expired: isExpired(a), verticals: cleanVerticals(a.verticals), universal: isUniversal(a), feedback_open: openForFeedback(a),
+    expired: isExpired(a), verticals: cleanVerticals(a.verticals), universal: isUniversal(a), feedback_open: openForFeedback(a), reviewers: reviewersOf(a),
   };
 }
 function versionView(v) {
@@ -263,8 +278,30 @@ export async function detail(env, user, id, ctx) {
     },
     review_required: pol.requireReview,
     owner_only: pol.ownerOnly,
+    // Why it isn't live (owner, 31 Dec 2026): its latest status change, with who and the note. Reviewers and up.
+    status_change: a.status !== 'published' && atLeast(user, 'reviewer') ? await lastChange(env, a.id) : null,
+    // Every version, labelled live or previous (replaced when, by whom), for reviewers, contributors and admins: they
+    // can open earlier versions in the review viewer; nobody downloads them from here.
+    version_list: atLeast(user, 'reviewer') ? versionList(a, (await env.DB.prepare('SELECT id, version, created_by, created_at, original_name, original_type FROM asset_versions WHERE asset_id = ? ORDER BY version').bind(a.id).all()).results) : null,
     render: { server: !inputInfo.problem, reason: inputInfo.problem || null, vector: !!a.is_vector },
   };
+}
+
+/** The latest status change of an asset (audit): { action, who, at, note }. */
+async function lastChange(env, id) {
+  const r = await env.DB.prepare("SELECT at, actor, action, detail FROM audit WHERE target = ? AND action IN ('asset.create', 'asset.submit', 'asset.withdraw', 'asset.return', 'asset.unpublish', 'asset.archive', 'asset.restore', 'asset.approve', 'asset.publish_review', 'asset.bulk') ORDER BY at DESC, id DESC LIMIT 1").bind(id).first().catch(() => null);
+  if (!r) return null;
+  const d = parseJson(r.detail, {});
+  return { action: r.action.replace('asset.', ''), who: r.actor, at: r.at, note: d.note || null };
+}
+/** Versions oldest first, each with whether it is the live one and, for earlier ones, when and by whom it was replaced. */
+export function versionList(a, rows) {
+  return rows.map((v, i) => {
+    const next = rows[i + 1] || null;
+    const current = v.id === a.current_version_id;
+    return { id: v.id, version: v.version, created_by: v.created_by, created_at: v.created_at, original_name: v.original_name, current,
+      live: current && a.status === 'published', replaced_at: !current && next ? next.created_at : null, replaced_by: !current && next ? next.created_by : null };
+  });
 }
 
 /** Manage asset (Brand admins and owners): the asset page's data plus every version and the asset's own guidelines. */
@@ -338,6 +375,11 @@ export function fieldsFrom(b, user, { creating = false } = {}) {
   if (has('meta')) f.meta = JSON.stringify(b.meta && typeof b.meta === 'object' && !Array.isArray(b.meta) ? b.meta : {}).slice(0, 8000);
   for (const k of ['focal_x', 'focal_y']) if (has(k)) { const n = Number(b[k]); if (!(n >= 0 && n <= 1)) throw bad('Focal point must be between 0 and 1.'); f[k] = n; }
   // "Draft: open for feedback": Brand admins and owners only, and only on drafts (checked in updateAsset/bulk).
+  if (has('reviewers')) {
+    if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins and owners choose who reviews an asset.');
+    const list = (Array.isArray(b.reviewers) ? b.reviewers : []).map((e) => String(e || '').trim().toLowerCase()).filter((e) => /^[^@\s]+@overyondr\.com$/.test(e));
+    f.reviewers = list.length ? JSON.stringify([...new Set(list)].slice(0, 20)) : null;
+  }
   if (has('feedback_open')) {
     if (!atLeast(user, 'admin')) throw forbidden('Only Brand admins and owners can open a draft for feedback.');
     f.feedback_open = b.feedback_open ? 1 : null;
@@ -430,7 +472,10 @@ export async function updateAsset(env, user, id, b) {
   }
   if (Array.isArray(b.tags)) await setTags(env, a.id, cleanTags(b.tags));
   if (Array.isArray(b.collections)) await setCollections(env, a.id, b.collections.map(String).slice(0, 20));
-  await audit(env.DB, user.email, 'asset.edit', a.id, { fields: Object.keys(f).filter((k) => !k.startsWith('updated_')) });
+  // What changed, before and after (the asset's history shows it; owner, 31 Dec 2026: "understand the changes").
+  const short = (x) => (x == null ? null : String(x).slice(0, 300));
+  const changes = Object.keys(f).filter((k) => !k.startsWith('updated_') && short(a[k]) !== short(f[k])).slice(0, 20).map((k) => ({ field: k, from: short(a[k]), to: short(f[k]) }));
+  await audit(env.DB, user.email, 'asset.edit', a.id, { fields: Object.keys(f).filter((k) => !k.startsWith('updated_')), changes, ...(Array.isArray(b.tags) ? { tags: cleanTags(b.tags) } : {}) });
   if ('feedback_open' in f && !!f.feedback_open !== openForFeedback(a)) await audit(env.DB, user.email, f.feedback_open ? 'asset.feedback_open' : 'asset.feedback_close', a.id, {});
   return { ok: true };
 }
@@ -460,10 +505,18 @@ async function transition(env, user, a, action, note, { requireReview = false, o
   if (t.to === 'review') sets.submitted_at = now;
   if (t.to === 'published') { sets.published_at = now; sets.published_by = user.email; }
   if (t.to === 'archived') sets.archived_at = now;
-  // Leaving draft (submitted, published, archived) ends "open for feedback"; a later draft starts closed again.
+  // Leaving draft (submitted, published, archived) ends "open for feedback". Sent back to draft from review, it opens
+  // again if it was open when it was submitted (1 Jan 2027: a submit undone seconds later hid a deck everyone was
+  // commenting on); the submit's log entry remembers it (`feedback_open`).
   if (a.feedback_open) sets.feedback_open = null;
+  let reopened;
+  if (t.to === 'draft' && a.status === 'review') {
+    const sub = await env.DB.prepare("SELECT detail FROM audit WHERE target = ? AND action = 'asset.submit' ORDER BY at DESC LIMIT 1").bind(a.id).first();
+    if (sub && parseJson(sub.detail, {}).feedback_open) { sets.feedback_open = 1; reopened = true; }
+  }
   await env.DB.prepare(`UPDATE assets SET ${Object.keys(sets).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...Object.values(sets), a.id).run();
-  await audit(env.DB, user.email, `asset.${action}`, a.id, { from: a.status, to: t.to, note: str(note, 500) || undefined });
+  await audit(env.DB, user.email, `asset.${action}`, a.id, { from: a.status, to: t.to, note: str(note, 500) || undefined,
+    feedback_open: (action === 'submit' && a.feedback_open) || reopened || undefined });
   return t.to;
 }
 
@@ -578,6 +631,36 @@ export async function attachDerivatives(env, user, id, vid, b) {
   if (sets.width && v.id === a.current_version_id) await env.DB.prepare('UPDATE assets SET width = ?, height = ?, orientation = ? WHERE id = ?').bind(sets.width, sets.height, orientationOf(sets.width, sets.height), a.id).run();
   await audit(env.DB, user.email, 'asset.derivatives', a.id, { version: v.version, added: Object.keys(sets) });
   return { ok: true };
+}
+
+/**
+ * The page images of a PDF version, made in the browser when it is uploaded (public/js/pdfpages.js; owner, 1 Jan 2027:
+ * slides and speaker notes built automatically): body { pages: [{ upload, width, height, notes? }] }, in page order.
+ * Once per version (a second call is a 409: the pages are there). Who may change the asset's files may do this.
+ */
+export async function attachPages(env, user, id, vid, b) {
+  const a = await loadFinishable(env, user, id);
+  const v = await loadVersion(env, a, vid);
+  if (v.original_type !== 'application/pdf') throw bad('Only a PDF has pages.');
+  const list = Array.isArray(b.pages) ? b.pages : [];
+  if (!list.length || list.length > 300) throw bad('Send between 1 and 300 pages.');
+  const have = await env.DB.prepare("SELECT COUNT(*) AS n FROM asset_files WHERE asset_id = ? AND kind = 'page' AND archived_at IS NULL AND json_extract(meta, '$.version') = ?").bind(a.id, v.id).first();
+  if (have.n) throw new HttpError(409, 'This version already has its pages.');
+  const now = nowIso();
+  const rows = [];
+  for (const [i, p] of list.entries()) {
+    const w = Number(p.width); const h = Number(p.height);
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 4096 || h > 4096) throw bad(`Page ${i + 1} has no size.`);
+    const u = await claimUpload(env, user, p.upload);
+    if (!['image/webp', 'image/jpeg', 'image/png'].includes(u.type)) throw bad(`Page ${i + 1} isn't an image.`);
+    const notes = typeof p.notes === 'string' ? p.notes.trim().slice(0, 5000) : '';
+    const meta = { page: i + 1, width: w, height: h, version: v.id, ...(notes ? { notes } : {}) };
+    rows.push(env.DB.prepare("INSERT INTO asset_files (id, asset_id, kind, label, key, name, type, size, meta, sort, created_by, created_at) VALUES (?, ?, 'page', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(newId(), a.id, `${a.type === 'deck' ? 'Slide' : 'Page'} ${i + 1}`, u.key, u.name, u.type, u.size, JSON.stringify(meta), i + 1, user.email, now));
+  }
+  await env.DB.batch(rows);
+  await audit(env.DB, user.email, 'asset.pages', a.id, { version: v.version, pages: list.length, notes: list.filter((p) => p.notes).length });
+  return { ok: true, pages: list.length };
 }
 
 /** Server-made web master (Cloudflare Images) for TIFF/HEIC originals up to 20 MB. Counts as one transformation. */

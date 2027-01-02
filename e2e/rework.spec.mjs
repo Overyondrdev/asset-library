@@ -20,30 +20,41 @@ test('a viewer sees one download panel with choices that suit the asset, and dow
   await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
   const panel = page.locator('[data-dl]');
   await expect(page.locator('[data-dl]')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: /^Download/ }).and(page.locator('.btn.primary'))).toHaveCount(1);
   for (const gone of ['Versions', 'Manage this asset', 'Extra files', 'Other formats']) await expect(page.getByRole('heading', { name: gone })).toHaveCount(0);
   await expect(page.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
-  await expect(panel.getByRole('radio', { name: 'JPG' })).toHaveAttribute('aria-checked', 'true');
+  // What's it for? first: the button waits for the answer, which picks the right file and says why.
+  await expect(panel.locator('[data-download]')).toBeDisabled();
+  await expect(panel.locator('[data-download]')).toHaveText(/Choose what it’s for/);
+  await panel.getByRole('radio', { name: /^Website/ }).click();
+  await expect(panel.locator('[data-rec]')).toContainText('For website');
+  await expect(page.getByRole('button', { name: /^Download/ }).and(page.locator('.btn.primary'))).toHaveCount(1);
   await expect(panel.locator('[data-summary-line]')).toHaveText('JPG · 1,600 × 1,000 px');
   const [photoDl] = await Promise.all([page.waitForEvent('download'), panel.locator('[data-download]').click()]);
   expect(photoDl.suggestedFilename()).toMatch(/^sample-photo-lichen-field-1600x1000\.jpg$/);
 
   // A logo: PNG, 2000 px, transparent by default; colourways; an approved alternate file as a format
   await page.goto(`/a/${LOGO.id}`);
+  await panel.getByRole('radio', { name: /^Slides or documents/ }).click();
   await expect(panel.locator('[data-summary-line]')).toHaveText(/^PNG · 2,000 × \d[\d,]* px · transparent$/);
   // Colourways sit with the asset's key facts at the top (asset page by stage, 23 Dec 2026), not in the download panel.
   await expect(page.getByRole('group', { name: 'Colour' }).getByRole('link', { name: 'Lichen' })).toBeVisible();
+  await panel.getByRole('radio', { name: /^Social media/ }).click();
+  await panel.getByText('Change the file').click();
   await panel.getByRole('radio', { name: 'Social square' }).click();
   await panel.getByRole('radio', { name: 'Dark Green' }).click();
   await expect(panel.locator('[data-summary-line]')).toHaveText('PNG · 1,080 × 1,080 px · on Dark Green');
   const [logoDl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PNG' }).click()]);
   expect(logoDl.suggestedFilename()).toBe('yondr-wordmark-dark-green-1080x1080.png');
-  await panel.getByRole('radio', { name: 'PDF (print)' }).click();
+  // Professional printing picks the brand team's print file, and warns against PNG or JPG for print.
+  await panel.getByRole('radio', { name: /^Professional printing/ }).click();
+  await expect(panel.locator('[data-rec]')).toContainText('PDF (print)');
+  await expect(panel.locator('[data-rec] .warn')).toContainText('Don’t send a PNG or JPG');
   const [pdfDl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PDF' }).click()]);
   expect(pdfDl.suggestedFilename()).toBe('yondr-dark-green.pdf');
 
   // A deck: the file as it is
   await page.goto(`/a/${DECK.id}`);
+  await panel.getByRole('radio', { name: /^On screen/ }).click();
   await expect(panel.locator('.summary')).toContainText('PDF');
   const [deckDl] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Download PDF' }).click()]);
   expect(deckDl.suggestedFilename()).toBe(`${DECK.id}.pdf`);
@@ -158,8 +169,15 @@ test('a Brand admin manages an asset: "Manage this asset" in the ⋯ menu (no Ma
   await owner.goto(`/a/${PHOTO.id}`);
   // the asset page itself has no management section
   for (const gone of ['Versions', 'Extra files', 'Manage this asset']) await expect(owner.getByRole('heading', { name: gone })).toHaveCount(0);
-  // No Manage button on the asset page (owner, 8 Dec 2026); Brand admins and owners have it in the review's ⋯ menu.
-  await expect(owner.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
+  // Manage right on the asset page (owner, 1 Jan 2027; replaces 8 Dec 2026): status actions, a new version, details.
+  await owner.locator('#main').getByRole('button', { name: 'Manage', exact: true }).click();
+  const panel = owner.getByRole('dialog', { name: PHOTO.title });
+  await expect(panel.getByText('Live', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Unpublish' })).toBeVisible();
+  await expect(panel.getByText('Upload a new version')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Edit details & guidance' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  // The full page is still in the review's ⋯ menu.
   await owner.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
   await owner.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' }).click();
   await expect(owner).toHaveURL(new RegExp(`/manage/asset/${PHOTO.id}$`));
@@ -185,6 +203,7 @@ test('contributors and viewers can’t reach management', async ({ browser }) =>
     await page.goto(`/a/${PHOTO.id}`);
     await expect(page.getByRole('heading', { level: 1, name: PHOTO.title })).toBeVisible();
     await expect(page.locator('#main').getByRole('link', { name: 'Manage', exact: true })).toHaveCount(0); // the asset page (the sidebar has Manage for Brand admins)
+    await expect(page.locator('#main').getByRole('button', { name: 'Manage', exact: true })).toHaveCount(0); // only who may manage it
     await page.locator('[data-rv-toolbar]').getByRole('button', { name: 'More: versions, compare, shortcuts, tutorial' }).click();
     await expect(page.locator('[data-more-pop]').getByRole('menuitem', { name: 'Manage this asset' })).toHaveCount(0);
     await page.goto('/manage/guidelines');
@@ -202,7 +221,7 @@ test('admin access: a Brand admin sees roles read-only and can’t change anyone
   await admin.goto('/people');
   await expect(admin.getByText('Only owners can change admin access.')).toBeVisible();
   await expect(admin.locator('select[data-role]')).toHaveCount(0);
-  await expect(admin.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Contributor/]);
+  await expect(admin.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Reviewer/, /^Contributor/]);
   await admin.goto('/manage/guidelines');
   await expect(admin.getByRole('heading', { level: 1, name: 'Owners only' })).toBeVisible();
   await admin.context().close();
@@ -212,6 +231,6 @@ test('admin access: a Brand admin sees roles read-only and can’t change anyone
   await expect(owner.getByRole('heading', { level: 1, name: 'People & roles' })).toBeVisible();
   await expect(owner.getByText('Only owners can change admin access.')).toHaveCount(0);
   await expect(owner.locator(`select[data-role="${P.admin}"]`)).toHaveValue('admin');
-  await expect(owner.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Contributor/, /^Brand admin/, /^Owner/]);
+  await expect(owner.getByLabel('Role', { exact: true }).locator('option')).toHaveText([/^Reviewer/, /^Contributor/, /^Brand admin/, /^Owner/]);
   await owner.context().close();
 });
