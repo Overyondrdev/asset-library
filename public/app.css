@@ -511,6 +511,9 @@ fieldset.custom .field { margin-bottom: 0; }
 details.finetune { border-top: 1px solid var(--mist); padding-top: 8px; margin-top: 4px; }
 details.finetune summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; font-weight: 400; color: var(--forest); font-size: 14px; }
 details.finetune[open] summary { margin-bottom: 8px; }
+/* An asset's tags: folded, for finding rather than reading (owner, 19 Dec 2026) */
+details.tags-fold summary { cursor: pointer; color: var(--forest); text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
+details.tags-fold[open] summary { margin-bottom: 8px; }
 .summary [data-summary-line] { overflow-wrap: anywhere; }
 .snippet-code { margin: 4px 0 0; background: var(--forest); color: var(--offwhite); padding: 14px 16px; border-radius: 12px; overflow-x: auto; font-size: 13px; line-height: 1.5; max-width: 100%; }
 .title-actions .btn { white-space: nowrap; }
