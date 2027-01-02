@@ -15,7 +15,7 @@ import { currentUser, roleOf } from './auth.js';
 import { maybeRunDaily, runDaily } from './daily.js';
 import { oneClickOff, SETTINGS_PATH } from './notify.js';
 import { serveFiles } from './files.js';
-import { COMMON, csrfProblem, json } from './http.js';
+import { COMMON, csrfProblem, etagMatches, json } from './http.js';
 import { ensureSchema, ensureSchemaSoft } from './schema.js';
 import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
@@ -25,6 +25,8 @@ import { opsUsage } from './usage.js';
 import { retry, safeEqual } from './util.js';
 import { loginUrl } from './yondr-session.js';
 import { HUB_PREFIX } from './hub.js';
+
+
 // The Yondr home's hub API (src/hub.js) lives on the binding-only entrypoint `Hub`: a Worker needs a service binding with
 // { entrypoint: "Hub" } to reach it; on the public host /api/hub/* is a plain 404.
 export { Hub } from './hub.js';
@@ -67,7 +69,7 @@ function serveStatic(request, path, env = {}) {
   if (!f) return notFound();
   const headers = { ...COMMON, 'content-type': f.type, 'cache-control': cacheControl(path, new URL(request.url).searchParams.has('v')), etag: f.etag };
   if (path.endsWith('.html')) { headers['content-security-policy'] = csp(isStaging(env)); headers['x-frame-options'] = 'DENY'; }
-  if (request.headers.get('if-none-match') === f.etag) return new Response(null, { status: 304, headers });
+  if (etagMatches(request.headers.get('if-none-match'), f.etag)) return new Response(null, { status: 304, headers });
   return new Response(request.method === 'HEAD' ? null : fileBody(path, f), { headers });
 }
 function notFound() {
