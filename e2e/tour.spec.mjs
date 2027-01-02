@@ -58,6 +58,8 @@ test('first visit: the full tour shows once, walks the real UI and comes back; n
   await page.keyboard.press('ArrowLeft');
   await expect(title(page)).toHaveText('Download the right file');
   await page.keyboard.press('ArrowRight');
+  // Wait for the step to settle: a click while the tour is still moving to it is ignored (a flaky run, 2 Jan 2027).
+  await expect(title(page)).toHaveText('Comment on the spot');
   await page.locator('[data-yt-next]').click();
   await expect(title(page)).toHaveText('Comments and conversation');
   await page.locator('[data-yt-next]').click();
